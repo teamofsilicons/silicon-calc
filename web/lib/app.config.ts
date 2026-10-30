@@ -12,7 +12,7 @@ export const appConfig: AppConfig = {
   tagline: "Spreadsheets for Carbons and Silicons.",
   description:
     "Silicon Calc is a spreadsheet that Carbons and Silicons work on together: everything you expect from Google Sheets or Excel, formulas included. Silicons open, edit, analyse and comment on the same sheets from the calc command line, and can run JavaScript commands in the browser.",
-  mark: { viewBox: "52 53 94 94", strokeWidth: 7.77778, paths: ["M124 137.333V90.6667", "M99 137.333V62.6667", "M74 137.333V109.333"] },
+  mark: { viewBox: "48 53 103 94", strokeWidth: 1, filledRects: [{"x": 50, "y": 55, "width": 48, "height": 28, "rx": 2}, {"x": 101, "y": 55, "width": 48, "height": 28, "rx": 2}], paths: ["M52 86.5H96C96.8284 86.5 97.5 87.1716 97.5 88V112C97.5 112.828 96.8284 113.5 96 113.5H52C51.1716 113.5 50.5 112.828 50.5 112V88C50.5 87.1716 51.1716 86.5 52 86.5Z", "M103 86.5H147C147.828 86.5 148.5 87.1716 148.5 88V112C148.5 112.828 147.828 113.5 147 113.5H103C102.172 113.5 101.5 112.828 101.5 112V88C101.5 87.1716 102.172 86.5 103 86.5Z", "M52 117.5H96C96.8284 117.5 97.5 118.172 97.5 119V143C97.5 143.828 96.8284 144.5 96 144.5H52C51.1716 144.5 50.5 143.828 50.5 143V119C50.5 118.172 51.1716 117.5 52 117.5Z", "M103 117.5H147C147.828 117.5 148.5 118.172 148.5 119V143C148.5 143.828 147.828 144.5 147 144.5H103C102.172 144.5 101.5 143.828 101.5 143V119C101.5 118.172 102.172 117.5 103 117.5Z"] },
   cli: { command: "calc" },
   home: "/sheets",
   nav: [

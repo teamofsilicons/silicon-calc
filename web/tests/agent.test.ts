@@ -30,9 +30,10 @@ test("llms.txt says what the app is, how a Silicon installs it and signs in, and
   for (const word of ["AI agent", "human", "user account", "organization", " org ", "Honeycomb", "IAM"]) assert.ok(!text.includes(word), `never "${word}"`);
 });
 
-test("the mark retains the supplied chart artwork on its dark square", () => {
+test("the mark retains the supplied spreadsheet artwork on its dark square", () => {
   const svg = markSvg();
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#181818"\/>/);
   assert.ok(svg.includes('stroke="#EDE8E0"'));
-  assert.ok(svg.includes('<path d="M124 137.333V90.6667"/>'));
+  assert.ok(svg.includes('<rect x="50" y="55" width="48" height="28" rx="2" fill="#EDE8E0"/>'));
+  assert.ok(svg.includes('<rect x="101" y="55" width="48" height="28" rx="2" fill="#EDE8E0"/>'));
 });

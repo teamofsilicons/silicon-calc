@@ -13,8 +13,9 @@ const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&q
 
 /** Preserve the supplied artwork's scale, spacing, and colours for every icon size. */
 export function markSvg(): string {
+  const rects = (appConfig.mark.filledRects ?? []).map(rect => `<rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="${rect.rx}" fill="${ICON_INK}"/>`).join("");
   const paths = appConfig.mark.paths.map(d => `<path d="${escape(d)}"/>`).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="${ICON_PAPER}"/><g fill="none" stroke="${ICON_INK}" stroke-width="${appConfig.mark.strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${paths}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="${ICON_PAPER}"/>${rects}<g fill="none" stroke="${ICON_INK}" stroke-width="${appConfig.mark.strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${paths}</g></svg>`;
 }
 
 export const svgDataUri = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;

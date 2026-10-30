@@ -1,5 +1,5 @@
 /**
- * The supplied chart mark, in theme-aware ink beside the name like DM's navigation mark. Plain SVG,
+ * The supplied spreadsheet mark, in theme-aware ink beside the name like DM's navigation mark. Plain SVG,
  * server-rendered, shared by the landing page, the sign-in page and the signed-in shell.
  *
  *   <AppMark />                 28 px, the bars' size
@@ -13,6 +13,7 @@ import styles from "./app-mark.module.css";
 export function AppGlyph({ size = 18 }: { size?: number }) {
   return (
     <svg viewBox={appConfig.mark.viewBox} width={size} height={size} fill="none" stroke="currentColor" strokeWidth={appConfig.mark.strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {appConfig.mark.filledRects?.map(rect => <rect key={`${rect.x}:${rect.y}`} {...rect} fill="currentColor" stroke="none" />)}
       {appConfig.mark.paths.map(d => <path key={d} d={d} />)}
     </svg>
   );
