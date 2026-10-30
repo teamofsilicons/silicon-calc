@@ -1,0 +1,36 @@
+{
+  "verified_at": "2026-10-30T10:11:03.580411+00:00",
+  "source_revision": "5c2c90af0dc9ec82c24de7bd42052926bb65b026",
+  "release": "source-cd3183cd49ec91895cbb",
+  "baseline_release": "source-2b9081c59296e376cf41",
+  "url": "https://calc.teamofsilicons.com",
+  "asset": "calc-logo-1.svg",
+  "original_sha256": "0bf8150c6e8fd04cecdef3c10af31ccf2c8b16640fa3aab06bce84c4d95934cd",
+  "favicon_href": "/icon.svg?icon.22-bbtyr6c8y8.svg",
+  "favicon_sha256": "edd5636a170cc70830fd88e8fd768bbb2594faec77702b014b7a855946e30416",
+  "artwork": "Supplied 1px outlined spreadsheet cells and solid headers retained. Theme-adaptive transparent favicon; original dark tile for install and social icons.",
+  "checks": {
+    "typecheck": true,
+    "lint": true,
+    "unit_tests": 56,
+    "local_build": true,
+    "linux_arm64_build": true,
+    "public_browser_tests": 2,
+    "local_tile_pixel_identical_to_supplied_svg": true,
+    "favicon_16_32_64px_light_dark_rendering": true,
+    "live_navigation_screenshot": "live-landing.jpg",
+    "live_original_matches_supplied": true,
+    "live_favicon_matches_source": true,
+    "live_png_icons_and_og_visually_checked": true,
+    "candidate_and_live_routing": true
+  },
+  "native_binaries_changed": false,
+  "deployment_backup": {
+    "name": "backup-20261030T100901Z-7db7ed87",
+    "s3_prefix": "s3://silicon-calc-production-artifacts-kjimieyvqzeh/backups/backup-20261030T100901Z-7db7ed87/",
+    "archive_sha256": "65b9ddd6bc205085b75e352d2c8b9be7173b703b00b5f35ccc51b43c02529cc9",
+    "postgres_sha256": "6bd286de4bf60fc02fa42a430ed966c3c198a577f76283d5742397eb923d3853",
+    "created_at": "20261030T100901Z"
+  },
+  "evidence": ".dev/logo-20261030"
+}
