@@ -16,6 +16,7 @@ export const NUMBER_FORMATS: NumberFormatPreset[] = [
   { id: "text", label: "Plain text", code: "@", example: "1000.12" },
   { id: "number", label: "Number", code: "#,##0.00", example: "1,000.12" },
   { id: "integer", label: "Whole number", code: "#,##0", example: "1,000" },
+  { id: "indian", label: "Indian number", code: "[$-en-IN]#,##,##0.00", example: "12,34,567.89" },
   { id: "percent", label: "Percent", code: "0.00%", example: "10.12%" },
   { id: "scientific", label: "Scientific", code: "0.00E+00", example: "1.01E+03" },
   { id: "currency", label: "Currency", code: "$#,##0.00", example: "$1,000.12" },
@@ -23,7 +24,7 @@ export const NUMBER_FORMATS: NumberFormatPreset[] = [
   { id: "accounting", label: "Accounting", code: '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)', example: "$ (1,000.12)" },
   { id: "financial", label: "Financial", code: '#,##0.00;(#,##0.00);"–"', example: "(1,000.12)" },
   { id: "euro", label: "Euro", code: "€#,##0.00", example: "€1,000.12" },
-  { id: "rupee", label: "Indian rupee", code: "₹#,##0.00", example: "₹1,000.12" },
+  { id: "rupee", label: "Indian rupee", code: "[$-en-IN]₹#,##,##0.00", example: "₹12,34,567.89" },
   { id: "fraction", label: "Fraction", code: "# ?/?", example: "1 1/2" },
   { id: "date", label: "Date", code: "yyyy-mm-dd", example: "2026-10-17" },
   { id: "time", label: "Time", code: "hh:mm:ss", example: "14:05:09" },
@@ -34,16 +35,18 @@ export const NUMBER_FORMATS: NumberFormatPreset[] = [
 export const DATE_FORMATS = ["yyyy-mm-dd", "dd/mm/yyyy", "mm/dd/yyyy", "d mmm yyyy", "mmmm d, yyyy", "dddd, mmmm d, yyyy", "yyyy-mm-dd hh:mm:ss", "h:mm AM/PM", "hh:mm:ss", "[h]:mm:ss", "[m]:ss", "[s]"];
 
 export function currencyFormat(currency: string, decimals: number, display: "symbol" | "code", accounting = false): string {
-  const parts = new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: display }).formatToParts(0);
+  const indian = currency === "INR";
+  const locale = indian ? "[$-en-IN]" : "";
+  const parts = new Intl.NumberFormat(indian ? "en-IN" : "en-US", { style: "currency", currency, currencyDisplay: display }).formatToParts(0);
   const symbol = parts.find(part => part.type === "currency")?.value ?? currency;
   const literal = `"${symbol.replace(/"/g, '""')}"${display === "code" ? " " : ""}`;
-  const number = `#,##0${decimals > 0 ? `.${"0".repeat(Math.min(10, Math.max(0, decimals)))}` : ""}`;
-  return accounting ? `${literal}${number};(${literal}${number});${literal}"–"` : `${literal}${number}`;
+  const number = `${indian ? "#,##,##0" : "#,##0"}${decimals > 0 ? `.${"0".repeat(Math.min(10, Math.max(0, decimals)))}` : ""}`;
+  return accounting ? `${locale}${literal}${number};${locale}(${literal}${number});${locale}${literal}"–"` : `${locale}${literal}${number}`;
 }
 
 /** The preset a code is, if any. */
 export function presetOf(code: string | null | undefined): NumberFormatPreset | null {
-  const clean = code && code.toLowerCase() !== "general" ? code : null;
+  const clean = code === "₹#,##0.00" ? "[$-en-IN]₹#,##,##0.00" : code && code.toLowerCase() !== "general" ? code : null;
   return NUMBER_FORMATS.find(preset => preset.code === clean) ?? null;
 }
 

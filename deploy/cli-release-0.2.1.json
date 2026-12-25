@@ -1,0 +1,393 @@
+{
+  "app_id": "calc",
+  "version": "0.2.1",
+  "published_at": "2026-11-07T09:24:35.567066630+00:00",
+  "verified_at": "2026-11-07T09:27:39.507448+00:00",
+  "publisher": "si:saket-agents",
+  "catalog_url": "https://apps.teamofsilicons.com/apps/calc",
+  "source_fingerprint": "8f4e5df02ecddc6ad38b10734b8b95d611a33159731ef0ce261c983e955e3ce7",
+  "source_files": {
+    "Cargo.lock": "fd9ff679ce9d883f53c8d30aaafa4292bc336615c89b47d9a820df181ed6a5b9",
+    "Cargo.toml": "28ded6db75aeea411d860c298170e085b74605912337267021514d56653b5a0d",
+    "crates/calc-cli/Cargo.toml": "f2303d3bf223b5985c23cb24c34b1fcfb93e8aa0b0a95c2055800944bad7c6e3",
+    "crates/calc-cli/src/auth.rs": "584001d5932155b16017b3a766771d252f3f9933e2cd0308214221c8dcfedbfc",
+    "crates/calc-cli/src/cmd_cells.rs": "d6628ee73c6f7931a80b0da501cbd3844c5d89eb7457e897e3542748cd30d8db",
+    "crates/calc-cli/src/cmd_comments.rs": "7bb4f9905f6021839cc71250984d30a984c138b0993f910e1388c59bc9bb91f7",
+    "crates/calc-cli/src/cmd_copies.rs": "9e319668d81c9759a1d03756c177f436b761ddb758fc321fbdf03ededef0e248",
+    "crates/calc-cli/src/cmd_files.rs": "a47a60c13f6bfb9e47e809e707148b29ce6babe2f8d5adab0d31079c62d61c35",
+    "crates/calc-cli/src/cmd_library.rs": "885c21bf45dd72223ca92efb7295451bd53f6f9671b5bfc1beb768458aa92e82",
+    "crates/calc-cli/src/cmd_tabs.rs": "64c69bec95a7564e2d1a9afb990ecba9b9603a3d425818446684577f2d911d48",
+    "crates/calc-cli/src/cmd_versions.rs": "c9c7ffb716836a9a3ebf678cdf2d0d402ee49ace27098339fd85dcf9d2e19607",
+    "crates/calc-cli/src/cmd_watch.rs": "37c536474e2c39b62a6cab21750ce2ba1a77993c6e458ac2e403c44e55a3ed14",
+    "crates/calc-cli/src/ctx.rs": "5abc48d9251d3965c0fdd9a250fc88f3361840437ec5c3693b4363dc53603f11",
+    "crates/calc-cli/src/error.rs": "83f4527529026a62669eead10130ce0162d8e596438a1e73c03fa29b3adb013c",
+    "crates/calc-cli/src/main.rs": "933128b5371f56ba901a64be52948cba56beb835c9d44f797cf9bf40c6e3bb6d",
+    "crates/calc-cli/src/output.rs": "efdd08534b3ce567158966eb4dafbfed3d0638d124019f4dea5b25a99fae2854",
+    "crates/calc-cli/src/resolve.rs": "4aa30e205c2f11bd4d94e8127a63056b75037af35666f67ccba4d5ed3492aa75",
+    "crates/calc-cli/src/session.rs": "29049a80143478a0f81aaa85e6a7f3968346daaf38c58b1deb619bd93589dc9f",
+    "crates/silicon-calc-client/Cargo.toml": "dcfb16da89df076b2728f3f0793ffd8b222f62af6d174e3ff01e6a67e1330be1",
+    "crates/silicon-calc-client/src/a1.rs": "20bc66fcf94b52974f4fb592ff824ffbbca015df6add62e5a6cab49694b25022",
+    "crates/silicon-calc-client/src/client.rs": "19aeb5d41cc0ba090da28ce84e643a14182bd59bb87839d082e1a1fae1c7b609",
+    "crates/silicon-calc-client/src/error.rs": "309a5768d305ba295e449b16ca03329a5d965c622051ccc7b5ec2968269e7be7",
+    "crates/silicon-calc-client/src/events.rs": "d2338deaa5cac3b1ec91eb3cfbd3e21622562fa2274e4e20244c89b2f24b9e47",
+    "crates/silicon-calc-client/src/lib.rs": "47948626e14bbba861f5db8c66f908ba687ea57319d8c72281f64efe8757d1f6",
+    "crates/silicon-calc-client/src/types.rs": "f5d5ce8d8d0e51c336cb21451f65d46b500b556e9c4d8283d28ee1e5f40e7e9e",
+    "crates/silicon-calc-client/tests/mock.rs": "133baae41056decb1e3b265c1734aad7ce72bc8421f529fd98c6387c4507fd51",
+    "docs/CLI.md": "79f9818d321902551d61502b915dffa4db529ee5e76592258a414772d658fb75"
+  },
+  "development_release_id": "67ca2db5-822d-4838-9172-8d7f20f9dbc8",
+  "production_release_id": "fe629afe-aec1-4c43-8b87-e2cbb42969dc",
+  "notes": "Share one tab or several using repeatable --tab options on share add, share role and share public. New shares include all tabs by default; --all-tabs includes future tabs. Private-tab dependencies retain their calculated values, and exports materialize formulas whose sources are not shared, with a short notice.",
+  "artifacts": [
+    {
+      "target": "macos-aarch64",
+      "package_id": "96bd8003-960c-4fc5-bc4d-3ce6037b8807",
+      "archive_sha256": "575dc037a005ac7179f1155e9f65056f70a4c95f727179e60a5cfc3b9551ff19",
+      "archive_bytes": 5193452,
+      "binary_sha256": "0c8a32c4eeaa0a036cae72425cf9c29e5ed7ee8e7b6d63bfe3a5d762271eedf9",
+      "build_command": [
+        "cargo",
+        "build",
+        "--locked",
+        "--release",
+        "-p",
+        "calc-cli",
+        "--bin",
+        "calc",
+        "--jobs",
+        "4",
+        "--target-dir",
+        "/Users/codanium/Documents/silicon/silicon-calc/target"
+      ],
+      "upload_validation": [
+        {
+          "command": "--help",
+          "exit_code": null,
+          "passed": true,
+          "source": "uploader_confirmation",
+          "execution": "not_run"
+        },
+        {
+          "command": "accounts --json",
+          "exit_code": null,
+          "passed": true,
+          "source": "uploader_confirmation",
+          "execution": "not_run"
+        },
+        {
+          "command": "login status --json",
+          "exit_code": null,
+          "passed": true,
+          "source": "uploader_confirmation",
+          "execution": "not_run"
+        }
+      ]
+    },
+    {
+      "target": "linux-aarch64",
+      "package_id": "68e62893-09d4-48df-a1a2-bcf01f8ddab7",
+      "archive_sha256": "5fea7d228dd3ada8763b9d8ae717249db338d357fa06dcc387f00921065eb399",
+      "archive_bytes": 4927583,
+      "binary_sha256": "e83b6a9d1a1a49d2ada9da67709f06d2c1b0ca1768501cebe42444ca0ad4e271",
+      "build_command": [
+        "cargo",
+        "zigbuild",
+        "--locked",
+        "--release",
+        "-p",
+        "calc-cli",
+        "--bin",
+        "calc",
+        "--jobs",
+        "4",
+        "--target-dir",
+        "/Users/codanium/Documents/silicon/silicon-calc/target",
+        "--target",
+        "aarch64-unknown-linux-gnu.2.28"
+      ],
+      "upload_validation": [
+        {
+          "command": "--help",
+          "exit_code": 0,
+          "passed": true
+        },
+        {
+          "command": "accounts --json",
+          "exit_code": 0,
+          "passed": true
+        },
+        {
+          "command": "login status --json",
+          "exit_code": 0,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "target": "linux-x86_64",
+      "package_id": "28675931-2cbf-46b2-baea-2cfc03888723",
+      "archive_sha256": "93a15a76e44b988ae759eeca7149f40bc937889cd7a26fcd2a5ee2d0db60978f",
+      "archive_bytes": 5358184,
+      "binary_sha256": "8a485a2048dcdf26d4fd6cbc0a35d3681b43fb9abe48ef6b34949b6d04b5d524",
+      "build_command": [
+        "cargo",
+        "zigbuild",
+        "--locked",
+        "--release",
+        "-p",
+        "calc-cli",
+        "--bin",
+        "calc",
+        "--jobs",
+        "4",
+        "--target-dir",
+        "/Users/codanium/Documents/silicon/silicon-calc/target",
+        "--target",
+        "x86_64-unknown-linux-musl"
+      ],
+      "upload_validation": [
+        {
+          "command": "--help",
+          "exit_code": 0,
+          "passed": true
+        },
+        {
+          "command": "accounts --json",
+          "exit_code": 0,
+          "passed": true
+        },
+        {
+          "command": "login status --json",
+          "exit_code": 0,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "target": "windows-x86_64",
+      "package_id": "4348a0a8-fc92-4c46-8f5f-27d99cec2510",
+      "archive_sha256": "ff892b1d455f5c7a3c0cc04c069c8cd828e52812300db919f9510a62fb1dbb5f",
+      "archive_bytes": 5263578,
+      "binary_sha256": "cc486f76d2f54c4fb944dc7a4279405ffa0c0db7a58edd1955cccb91809988eb",
+      "build_command": [
+        "cargo",
+        "xwin",
+        "build",
+        "--locked",
+        "--release",
+        "-p",
+        "calc-cli",
+        "--bin",
+        "calc",
+        "--jobs",
+        "4",
+        "--target-dir",
+        "/Users/codanium/Documents/silicon/silicon-calc/target",
+        "--target",
+        "x86_64-pc-windows-msvc"
+      ],
+      "upload_validation": [
+        {
+          "command": "--help",
+          "exit_code": null,
+          "passed": true,
+          "source": "uploader_confirmation",
+          "execution": "not_run"
+        },
+        {
+          "command": "accounts --json",
+          "exit_code": null,
+          "passed": true,
+          "source": "uploader_confirmation",
+          "execution": "not_run"
+        },
+        {
+          "command": "login status --json",
+          "exit_code": null,
+          "passed": true,
+          "source": "uploader_confirmation",
+          "execution": "not_run"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "cli_client_tests_passed": 75,
+    "release_tool_tests_passed": 5,
+    "native_macos": {
+      "target": "macos-aarch64",
+      "platform": "native macOS ARM64",
+      "binary_sha256": "0c8a32c4eeaa0a036cae72425cf9c29e5ed7ee8e7b6d63bfe3a5d762271eedf9",
+      "checks": [
+        {
+          "command": "--version",
+          "exit_code": 0,
+          "passed": true
+        },
+        {
+          "command": "--help",
+          "exit_code": 0,
+          "passed": true
+        },
+        {
+          "command": "accounts --json",
+          "exit_code": 0,
+          "passed": true
+        },
+        {
+          "command": "login status --json",
+          "exit_code": 0,
+          "passed": true
+        },
+        {
+          "command": "share add --help",
+          "exit_code": 0,
+          "passed": true
+        },
+        {
+          "command": "share role --help",
+          "exit_code": 0,
+          "passed": true
+        },
+        {
+          "command": "share public --help",
+          "exit_code": 0,
+          "passed": true
+        }
+      ],
+      "passed": true
+    },
+    "native_windows": {
+      "passed": true,
+      "archive_sha256": "ff892b1d455f5c7a3c0cc04c069c8cd828e52812300db919f9510a62fb1dbb5f",
+      "architecture": "AMD64",
+      "checks": [
+        {
+          "passed": true,
+          "command": "--version",
+          "exit_code": 0
+        },
+        {
+          "passed": true,
+          "command": "--help",
+          "exit_code": 0
+        },
+        {
+          "passed": true,
+          "command": "accounts --json",
+          "exit_code": 0
+        },
+        {
+          "passed": true,
+          "command": "login status --json",
+          "exit_code": 0
+        },
+        {
+          "passed": true,
+          "command": "share add --help",
+          "exit_code": 0
+        },
+        {
+          "passed": true,
+          "command": "share role --help",
+          "exit_code": 0
+        },
+        {
+          "passed": true,
+          "command": "share public --help",
+          "exit_code": 0
+        }
+      ],
+      "binary_sha256": "cc486f76d2f54c4fb944dc7a4279405ffa0c0db7a58edd1955cccb91809988eb",
+      "platform": "Microsoft Windows NT 10.0.26100.0",
+      "target": "windows-x86_64",
+      "command_id": "9ea39337-0ef9-4ed8-9376-2324feda74ec",
+      "instance_id": "i-0087567f6f39a8ce0"
+    },
+    "live_cli": {
+      "version": "0.2.1",
+      "checked_at": "2026-11-07T09:15:01.063380+00:00",
+      "checks": [
+        "Default public sharing includes all tabs",
+        "Repeated --tab shares multiple selected tabs and conceals private tab",
+        "Anonymous CLI download exports updated hidden dependency as 52 with disclaimer and no private formula",
+        "Single-tab scope works",
+        "--all-tabs includes tabs added later"
+      ],
+      "sheet_id": "wru5bau9dzge",
+      "passed": true,
+      "public_disabled": true,
+      "temporary_sheet_trashed": true
+    },
+    "development_install": {
+      "phase": "development",
+      "version": "0.2.1",
+      "release_id": "67ca2db5-822d-4838-9172-8d7f20f9dbc8",
+      "passed": true,
+      "binary_sha256": "0c8a32c4eeaa0a036cae72425cf9c29e5ed7ee8e7b6d63bfe3a5d762271eedf9",
+      "install_home": "/Users/codanium/Documents/silicon/silicon-calc/.dev/cli-release-0.2.1/development-install-home",
+      "daemon_disabled": true
+    },
+    "upgrade_from_020": {
+      "phase": "upgrade",
+      "version": "0.2.1",
+      "release_id": "fe629afe-aec1-4c43-8b87-e2cbb42969dc",
+      "passed": true,
+      "binary_sha256": "0c8a32c4eeaa0a036cae72425cf9c29e5ed7ee8e7b6d63bfe3a5d762271eedf9",
+      "install_home": "/Users/codanium/Documents/silicon/silicon-calc/.dev/cli-release-0.2.1/upgrade-install-home",
+      "daemon_disabled": true
+    },
+    "public_downloads_and_signatures": {
+      "checked_at": "2026-11-07T09:27:01.851Z",
+      "checks": [
+        {
+          "target": "linux-aarch64",
+          "release_id": "fe629afe-aec1-4c43-8b87-e2cbb42969dc",
+          "version": "0.2.1",
+          "archive_sha256": "5fea7d228dd3ada8763b9d8ae717249db338d357fa06dcc387f00921065eb399",
+          "signature_verified": true,
+          "download_verified": true
+        },
+        {
+          "target": "macos-aarch64",
+          "release_id": "fe629afe-aec1-4c43-8b87-e2cbb42969dc",
+          "version": "0.2.1",
+          "archive_sha256": "575dc037a005ac7179f1155e9f65056f70a4c95f727179e60a5cfc3b9551ff19",
+          "signature_verified": true,
+          "download_verified": true
+        },
+        {
+          "target": "windows-x86_64",
+          "release_id": "fe629afe-aec1-4c43-8b87-e2cbb42969dc",
+          "version": "0.2.1",
+          "archive_sha256": "ff892b1d455f5c7a3c0cc04c069c8cd828e52812300db919f9510a62fb1dbb5f",
+          "signature_verified": true,
+          "download_verified": true
+        },
+        {
+          "target": "linux-x86_64",
+          "release_id": "fe629afe-aec1-4c43-8b87-e2cbb42969dc",
+          "version": "0.2.1",
+          "archive_sha256": "93a15a76e44b988ae759eeca7149f40bc937889cd7a26fcd2a5ee2d0db60978f",
+          "signature_verified": true,
+          "download_verified": true
+        }
+      ],
+      "passed": true
+    },
+    "git_diff_check": "passed"
+  },
+  "build_warnings": [
+    "Zig linker reports a deprecated optimization setting; binaries passed validation.",
+    "Windows SDK static CRT debug PDBs are unavailable; the release executable does not require them and passed native Windows checks."
+  ],
+  "temporary_windows_cleanup": {
+    "instance_id": "i-0087567f6f39a8ce0",
+    "terminated": true,
+    "encrypted_root_disk_deleted": true,
+    "temporary_security_group_removed": true,
+    "temporary_iam_profile_and_role_removed": true,
+    "private_validation_archive_version_deleted": true
+  },
+  "web_api_redeployed": false
+}

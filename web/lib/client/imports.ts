@@ -4,6 +4,7 @@
  * request safe to replay even where Web Locks are unavailable. */
 import { api } from "./api";
 import { ApiError } from "../errors";
+import { openImportNotifications } from "./import-notifications";
 
 export interface ImportDestination { sheet?: string; copy?: string | null; folder_id?: string | null }
 interface ImportRequest extends ImportDestination { filename: string; size: number }
@@ -29,6 +30,7 @@ const jobs = new Map<string, ImportJob>();
 const notices = new Map<string, string>();
 const progress = new Map<string, number>();
 let active: AbortController | null = null;
+let stopNotifications: (() => void) | null = null;
 let uploading = false;
 let timer: ReturnType<typeof setInterval> | null = null;
 let visibilityTimer: ReturnType<typeof setTimeout> | null = null;
@@ -79,6 +81,13 @@ function emit() {
   });
   if (Number.isFinite(nextExpiry)) visibilityTimer = setTimeout(emit, nextExpiry - now);
   for (const listener of listeners) listener();
+  const pending = !!owner && Array.from(jobs.values()).some(job => ["uploading", "queued", "processing"].includes(job.state));
+  if (pending && !stopNotifications) {
+    const account = owner!, epoch = generation;
+    stopNotifications = openImportNotifications(() => {
+      if (epoch === generation) void refresh(account, epoch).catch(() => undefined);
+    });
+  } else if (!pending && stopNotifications) { stopNotifications(); stopNotifications = null; }
 }
 export const subscribeImports = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 export const importSnapshot = () => snapshot;
@@ -189,6 +198,7 @@ function tick() {
 }
 export function startImports(account: string | null) {
   if (owner === account) return;
+  stopNotifications?.(); stopNotifications = null;
   owner = account; generation++; active?.abort();
   if (timer) clearInterval(timer);
   jobs.clear(); sources.clear(); durable.clear(); progress.clear(); notices.clear(); completed.clear(); saving.clear(); emit();

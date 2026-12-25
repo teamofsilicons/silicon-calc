@@ -99,6 +99,22 @@ async fn replay_from_log(state: &AppState, line_id: &str, since: i64) -> ApiResu
         .collect())
 }
 
+async fn check_stream_access(state: &AppState, caller: Option<&Caller>, sheet: &str, headers: &HeaderMap, original: &crate::perms::SheetAccess) -> ApiResult<()> {
+    let fresh = caller.map(Caller::fresh);
+    if let Some(c) = &fresh { state.accounts.verify(&c.token).await?; }
+    let current = crate::perms::sheet_access(state, fresh.as_ref(), sheet).await?;
+    if current.tab_ids != original.tab_ids || current.role != original.role {
+        return Err(ApiError::not_allowed("Sharing has changed.", "Reload this sheet."));
+    }
+    crate::visitors::ensure(state, caller, &current.sheet, headers, false).await
+}
+fn visible_presence(mut v: Value, scope: &Option<Vec<u32>>) -> Value {
+    if let (Some(ids), Some(viewers)) = (scope, v["viewers"].as_array_mut()) {
+        viewers.retain(|p| p["tab"].as_u64().is_some_and(|t| ids.contains(&(t as u32))));
+    }
+    v
+}
+
 async fn events(
     State(state): State<AppState>,
     MaybeCaller(caller): MaybeCaller,
@@ -122,7 +138,7 @@ async fn events(
     let mut first: Vec<Event> = Vec::new();
     let mut last = head;
     if let Some(s) = since {
-        if s > head || head - s > REPLAY_MAX {
+        if ctx.access.tab_ids.is_some() || s > head || head - s > REPLAY_MAX {
             first.push(sse("reset", &json!({"version": head})));
         } else if s < head {
             let replay: Vec<Value> = match shared.recent_since(s, head) {
@@ -136,15 +152,15 @@ async fn events(
             }
         }
     }
-    first.push(sse("presence", &presence_event(&state, &shared).await));
+    first.push(sse("presence", &visible_presence(presence_event(&state, &shared).await, &ctx.access.tab_ids)));
     let stream = async_stream::stream! {
         // The handle keeps the line open while someone watches.
         let _handle = handle;
-        for e in first {
-            if let Err(error) = crate::visitors::live_access(&state, caller.as_ref(), &p.sheet, &headers).await {
+        if let Err(error) = check_stream_access(&state, caller.as_ref(), &p.sheet, &headers, &ctx.access).await {
                 yield Ok(sse("access", &json!({"code": error.code})));
-                return;
-            }
+            return;
+        }
+        for e in first {
             yield Ok(e);
         }
         if *closed.borrow() {
@@ -154,7 +170,7 @@ async fn events(
         loop {
             tokio::select! {
                 ev = rx.recv() => {
-                    if let Err(error) = crate::visitors::live_access(&state, caller.as_ref(), &p.sheet, &headers).await {
+                    if let Err(error) = check_stream_access(&state, caller.as_ref(), &p.sheet, &headers, &ctx.access).await {
                         yield Ok(sse("access", &json!({"code": error.code})));
                         break;
                     }
@@ -166,11 +182,16 @@ async fn events(
                             continue;
                         }
                         last = version;
-                        yield Ok(change(&v));
+                        if ctx.access.tab_ids.is_some() { yield Ok(sse("reset", &json!({"version": version}))); }
+                        else { yield Ok(change(&v)); }
                     }
-                    Ok(LineEvent::Presence(v)) => yield Ok(sse("presence", &v)),
-                    Ok(LineEvent::Comment(v)) => yield Ok(sse("comment", &v)),
-                    Ok(LineEvent::Copy(v)) => yield Ok(sse("copy", &v)),
+                    Ok(LineEvent::Presence(v)) => yield Ok(sse("presence", &visible_presence(v, &ctx.access.tab_ids))),
+                    Ok(LineEvent::Comment(v)) => {
+                        if ctx.access.tab_ids.is_none() || v["thread"]["tab"].as_u64().is_some_and(|t| ctx.access.allows_tab(t as u32)) {
+                            yield Ok(sse("comment", &v));
+                        }
+                    },
+                    Ok(LineEvent::Copy(v)) => { if ctx.access.tab_ids.is_none() { yield Ok(sse("copy", &v)); } },
                     Ok(LineEvent::Reset) => {
                         last = shared.version();
                         yield Ok(sse("reset", &json!({"version": last})));
@@ -184,7 +205,7 @@ async fn events(
                     }
                 },
                 _ = ping.tick() => {
-                    if let Err(error) = crate::visitors::live_access(&state, caller.as_ref(), &p.sheet, &headers).await {
+                    if let Err(error) = check_stream_access(&state, caller.as_ref(), &p.sheet, &headers, &ctx.access).await {
                         yield Ok(sse("access", &json!({"code": error.code})));
                         break;
                     }
@@ -229,6 +250,7 @@ async fn presence(
         Some(t) => Some(handle.read(move |wb, _| view::find_tab(wb, &t).map(|t| t.id)).await??),
         None => None,
     };
+    if tab.is_some_and(|t| !ctx.access.allows_tab(t)) { return Err(ApiError::not_found("This tab")); }
     let key = format!("{}:{client_id}", caller.uuid);
     let changed = {
         let mut map = handle.shared.presence.lock().expect("presence lock");

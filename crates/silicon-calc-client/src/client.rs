@@ -770,6 +770,39 @@ impl Client {
         self.execute(build).await
     }
 
+    /// Call a JSON operation in the versioned interface API using this client's Calc session.
+    pub async fn interface_json(&self, method: Method, path: &str, data: Option<Json>, key: Option<&str>) -> Result<Option<Json>> {
+        let invalid = || Error::invalid_input("Choose a Calc API resource.", "Use a relative /v1/ path and authorize with the current session.");
+        if !path.starts_with("/v1/") { return Err(invalid()); }
+        let url = self.base.join(path).map_err(|_| invalid())?;
+        if url.origin() != self.base.origin() || !url.path().starts_with("/v1/") || url.fragment().is_some()
+            || url.query_pairs().any(|(name, _)| name == "access_token") {
+            return Err(invalid());
+        }
+        let build = self.request(method, url, Vec::new(), Payload::json(data), true);
+        let res = self.execute(|http| {
+            let request = build(http)?;
+            Ok(match key { Some(key) => request.header("Idempotency-Key", key), None => request })
+        }).await?;
+        decode_optional(res).await
+    }
+
+    /// Saved durable imports owned by this account (including recent results).
+    pub async fn import_jobs(&self) -> Result<Vec<Json>> {
+        #[derive(serde::Deserialize)]
+        struct Reply { imports: Vec<Json> }
+        let value: Reply = self.get(self.url(&["v1", "imports"]), Vec::new()).await?;
+        Ok(value.imports)
+    }
+
+    /// Open a Ting-backed import hint stream once. Reconcile `import_jobs` on
+    /// ready, hints, reconnection, and periodically; hints are not job receipts.
+    pub async fn import_job_events(&self) -> Result<Download> {
+        let url = self.url(&["v1", "imports", "events"]);
+        let response = self.execute(move |http| Ok(http.get(url.clone()).header(reqwest::header::ACCEPT, "text/event-stream"))).await?;
+        Ok(Download::new(response))
+    }
+
     // ── Meta ─────────────────────────────────────────────────────────────────────────────────────────────
 
     /// `GET /healthz`: `Ok` when the service is up.
@@ -1037,6 +1070,21 @@ impl Client {
         let url = self.url(&["v1", kind, id, "sharing", account_uuid]);
         self.send_optional(Method::PATCH, url, Vec::new(), Some(json!({"role": role})))
             .await
+    }
+
+    /// Change role and optionally tab scope; Some(None) restores all-tab access.
+    pub async fn set_member_access(&self, item: &Item, account_uuid: &str, role: Role, tabs: Option<Option<Vec<u32>>>) -> Result<Option<Sharing>> {
+        let [kind, id] = item.segments();
+        let mut body = json!({"role": role});
+        if let Some(tabs) = tabs { body["tab_ids"] = json!(tabs); }
+        self.send_optional(Method::PATCH, self.url(&["v1", kind, id, "sharing", account_uuid]), Vec::new(), Some(body)).await
+    }
+
+    /// Configure the public link and optionally its tab scope.
+    pub async fn set_public_tabs(&self, sheet: &str, setting: &PublicSetting, tabs: Option<Option<Vec<u32>>>) -> Result<PublicLink> {
+        let mut body = json!(setting);
+        if let Some(tabs) = tabs { body["tab_ids"] = json!(tabs); }
+        self.send(Method::PUT, self.url(&["v1", "sheets", sheet, "public"]), Some(body)).await
     }
 
     /// `DELETE {item}/sharing/{account uuid}`: removes a member (or the caller leaves).

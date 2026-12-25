@@ -265,6 +265,7 @@ async fn download(
     } else {
         line.read(|wb, _| wb.clone()).await?
     };
+    let wb = match &access.tab_ids { Some(ids) => wb.project_tabs(ids), None => wb };
     let format = Format::from_extension(&query.format).ok_or_else(|| {
         ApiError::invalid_field(
             "format",
@@ -299,7 +300,7 @@ async fn download(
         .chars()
         .map(|c| if c.is_ascii() { c } else { '_' })
         .collect();
-    Ok((
+    let mut response = (
         [
             (header::CONTENT_TYPE, format.media_type().to_owned()),
             (
@@ -312,7 +313,11 @@ async fn download(
         ],
         bytes,
     )
-        .into_response())
+        .into_response();
+    if access.tab_ids.is_some() {
+        response.headers_mut().insert("x-calc-export-notice", axum::http::HeaderValue::from_static("Some formulas are exported as their latest calculated values because their sources are not shared with you."));
+    }
+    Ok(response)
 }
 
 /// File authors are preserved in the body; the authenticated importer owns the resulting comments.

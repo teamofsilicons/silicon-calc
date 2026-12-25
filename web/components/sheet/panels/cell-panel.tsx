@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/silicon-ui/button/button";
+import { PeoplePicker } from "@/components/people/people";
 import { Input } from "@/components/silicon-ui/input/input";
 import { Select } from "@/components/silicon-ui/select/select";
 import { HoldToConfirm } from "@/components/silicon-ui/hold-to-confirm/hold-to-confirm";
@@ -32,7 +33,7 @@ export function CellPanel() {
     <h3>Protected ranges</h3>
     <ul className={styles.list}>{controller.data?.protections.map(protection => <li key={protection.id} className={styles.item}><span>{protection.description || "Protected cells"} · {protection.range ?? "Whole tab"}</span><span className={styles.muted}>{protection.editors.map(account => account.id).join(", ") || "Only the owner"}</span>{isOwner && canEdit ? <HoldToConfirm label="Hold to remove protection" onConfirm={() => void controller.unprotect(protection.id)} /> : null}</li>)}</ul>
     {isOwner && canEdit ? <form className={styles.panel} onSubmit={event => { event.preventDefault(); setBusy(true); void controller.protect({ range: scope === "tab" ? null : controller.apiRange(), editors: editors.split(/[,\s]+/).filter(Boolean), description }).then(ok => { if (ok) { setDescription(""); setEditors(""); } }).finally(() => setBusy(false)); }}>
-      <Select label="Protect" value={scope} onValueChange={setScope} options={[{ value: "range", label: controller.apiRange() }, { value: "tab", label: "Whole tab" }]} /><Input label="Description" value={description} onChange={event => setDescription(event.target.value)} /><Input label="Ids allowed to edit" description="The owner can always edit. Separate c: or si: ids with commas." value={editors} onChange={event => setEditors(event.target.value)} /><Button loading={busy} type="submit">Protect cells</Button>
+      <Select label="Protect" value={scope} onValueChange={setScope} options={[{ value: "range", label: controller.apiRange() }, { value: "tab", label: "Whole tab" }]} /><Input label="Description" value={description} onChange={event => setDescription(event.target.value)} /><PeoplePicker multiple label="Ids allowed to edit" value={editors} onChange={setEditors} /><Button loading={busy} type="submit">Protect cells</Button>
     </form> : null}
   </div>;
 }

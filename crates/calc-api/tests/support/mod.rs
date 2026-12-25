@@ -45,6 +45,7 @@ pub struct TestAccount {
 #[derive(Default)]
 struct Known {
     by_uuid: HashMap<Uuid, TestAccount>,
+    introspection: HashMap<Uuid, Value>,
 }
 
 #[derive(Clone)]
@@ -90,6 +91,8 @@ impl MockAccounts {
             .route("/v1/accounts/by-id/{id}", get(by_id))
             .route("/v1/accounts/{uuid}", get(by_uuid))
             .route("/v1/userinfo", get(userinfo))
+            .route("/v1/oauth/introspect", axum::routing::post(introspect))
+            .route("/v1/integrations/calc/me", get(org_context))
             .route("/v1/proofs/{kind}", axum::routing::post(issue_proof))
             .with_state(state.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -106,8 +109,20 @@ impl MockAccounts {
     /// A token for `account` (aud `calc`, 30 minutes).
     pub fn mint(&self, uuid: Uuid, id: &str, kind: &str) -> String {
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        self.mint_with_claims(uuid, id, kind, "calc", now + 1800)
+    }
+
+    pub fn mint_with_claims(
+        &self,
+        uuid: Uuid,
+        id: &str,
+        kind: &str,
+        aud: &str,
+        exp: i64,
+    ) -> String {
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let header = json!({"alg": "EdDSA", "typ": "JWT", "kid": KID});
-        let claims = json!({"iss": self.url, "sub": uuid.to_string(), "aud": "calc", "exp": now + 1800, "iat": now,
+        let claims = json!({"iss": self.url, "sub": uuid.to_string(), "aud": aud, "exp": exp, "iat": now,
                             "kind": kind, "id": id, "scope": "profile email"});
         let signing_input = format!(
             "{}.{}",
@@ -144,6 +159,15 @@ impl MockAccounts {
         a
     }
 
+    pub fn set_introspection(&self, uuid: Uuid, response: Value) {
+        self.state
+            .known
+            .lock()
+            .unwrap()
+            .introspection
+            .insert(uuid, response);
+    }
+
     pub fn proof_requests(&self) -> Vec<Value> {
         self.state.proofs.lock().expect("proofs").clone()
     }
@@ -176,8 +200,48 @@ async fn issue_proof(
         .expect("proofs")
         .push(json!({"kind":kind,"body":body}));
     let scope = body["scopes"][0].as_str().unwrap_or("");
-    Json(json!({"proof_token":format!("sap_test_{scope}"),"issuing_app":"calc","receiving_app":body["receiving_app"],
-        "scopes":body["scopes"],"user":user})).into_response()
+    let token = if body["receiving_app"] == "silicon-contacts" {
+        format!("contact_{}_{}", user["uuid"].as_str().unwrap(), scope)
+    } else {
+        format!("sap_test_{scope}")
+    };
+    Json(
+        json!({"proof_token":token,"issuing_app":"calc","receiving_app":body["receiving_app"],
+        "scopes":body["scopes"],"user":user}),
+    )
+    .into_response()
+}
+
+async fn introspect(
+    State(s): State<MockState>,
+    axum::Form(form): axum::Form<HashMap<String, String>>,
+) -> Json<Value> {
+    let db = s.known.lock().unwrap();
+    let account = db
+        .by_uuid
+        .values()
+        .find(|a| Some(&a.token) == form.get("token"));
+    Json(match account {
+        Some(a) if db.introspection.contains_key(&a.uuid) => db.introspection[&a.uuid].clone(),
+        Some(a) => {
+            json!({"active":true,"sub":a.uuid,"client_id":"calc","token_type":"access_token"})
+        }
+        None => json!({"active":false}),
+    })
+}
+
+async fn org_context(State(s): State<MockState>, headers: HeaderMap) -> Json<Value> {
+    let auth = headers
+        .get("authorization")
+        .and_then(|h| h.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "));
+    let db = s.known.lock().unwrap();
+    let uuid = db
+        .by_uuid
+        .values()
+        .find(|a| Some(a.token.as_str()) == auth)
+        .map(|a| a.uuid);
+    Json(json!({"account_uuid":uuid,"organizations":[],"groups":[],"share_targets":[]}))
 }
 
 async fn jwks(State(s): State<MockState>) -> impl IntoResponse {
@@ -267,6 +331,10 @@ impl Harness {
     }
 
     pub async fn start_with_ting(ting_url: Option<String>) -> Self {
+        Self::start_with_services(ting_url, None).await
+    }
+
+    pub async fn start_with_services(ting_url: Option<String>, services: Option<String>) -> Self {
         let accounts = MockAccounts::start().await;
         let database_url = fresh_database().await;
         let blob_dir =
@@ -282,6 +350,8 @@ impl Harness {
             blob_dir: blob_dir.clone(),
             ting_url,
             ting_app_id: "ting".into(),
+            contacts_url: services.clone().unwrap_or_else(|| accounts.url.clone()),
+            organizations_url: services.unwrap_or_else(|| accounts.url.clone()),
             runner_python: std::env::var("CALC_RUNNER_PYTHON").unwrap_or_else(|_| "python3".into()),
             code_sandbox: std::env::var("CALC_CODE_SANDBOX").unwrap_or_else(|_| "auto".into()),
             code_timeout: Duration::from_secs(60),

@@ -100,12 +100,37 @@ async fn setup() -> Setup {
 }
 
 fn mention(recipient: &str, key: &str) -> Value {
-    json!({"type": "calc.mention.received", "for": recipient, "key": key,
+    json!({"type": "calc.mentionReceived", "for": recipient, "key": key,
            "data": {"sheet": {"id": "k3j9xq2mpa7d", "title": "Q3 revenue"}, "copy": null, "tab": {"id": 1, "name": "Sales"},
                     "range": "B2:B9", "quote": "1,200 | 900", "thread_id": "8c3e…",
                     "comment": {"id": "c1", "body": "@si:analyst why did March drop?", "author": {"id": "c:ada"}},
                     "url": "http://127.0.0.1:8731/s/k3j9xq2mpa7d", "cli": "calc comments show 8c3e"},
            "metadata": {}})
+}
+
+#[tokio::test]
+#[ignore = "needs the local stack: scripts/accounts-stack.sh start"]
+async fn anonymous_import_sessions_use_scoped_app_proofs_and_never_fall_back_to_broadcast() {
+    let s = setup().await;
+    let mut receiver = calc_ting::Receiver::connect(&s.ting.url, true, "calc").await.unwrap();
+    let import = uuid::Uuid::new_v4();
+    let mut body = json!({"type":"calc.importFinished","session_id":receiver.session_id(),
+        "key":format!("import-{import}"),"data":{"import_id":import},"metadata":{}});
+    s.publisher.send(&body).await.unwrap();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(2), receiver.next_import()).await.unwrap().unwrap(), import);
+    let session = receiver.session_id().to_owned();
+    drop(receiver);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let connections = s.ting.get("/_connections").await;
+        if !connections["items"].as_array().unwrap().iter().any(|c| c["receiver_id"] == session) { break; }
+        assert!(Instant::now() < deadline, "disconnected receiver is removed");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    body["key"] = json!(format!("expired-{import}"));
+    let error = s.publisher.send(&body).await.unwrap_err();
+    assert_eq!(error.code(), "session_gone");
+    assert!(!error.retryable());
 }
 
 #[tokio::test]
@@ -117,7 +142,7 @@ async fn the_stack_takes_calcs_tings_once_per_key() {
     assert!(first.id.starts_with("ting_"));
     let again = s.publisher.send(&mention(&s.recipient, &key)).await.expect("the same ting again");
     assert_eq!(again, first, "the same key answers the first acceptance");
-    let got = s.ting.get(&format!("/tings?for={}&type=calc.mention.received", s.recipient)).await;
+    let got = s.ting.get(&format!("/tings?for={}&type=calc.mentionReceived", s.recipient)).await;
     let item = got["items"].as_array().unwrap().iter().find(|t| t["key"] == key.as_str()).expect("the mock Ting recorded it");
     assert_eq!(item["id"], first.id.as_str());
     assert_eq!(item["issuing_app"], "calc");
@@ -134,7 +159,7 @@ async fn the_stack_refuses_what_ting_refuses() {
     assert!(matches!(&e, Error::Rejected { code } if code == "unknown_recipient"), "{e:?}");
     assert!(!e.retryable());
     let mut odd = mention(&s.recipient, "odd-type");
-    odd["type"] = json!("calc.sheet.exploded");
+    odd["type"] = json!("calc.sheetExploded");
     let e = s.publisher.send(&odd).await.unwrap_err();
     assert!(matches!(&e, Error::Rejected { code } if code == "invalid_ting"), "{e:?}");
     assert!(!e.retryable());

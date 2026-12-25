@@ -65,7 +65,7 @@ const APP_ID = args['app-id'] ?? stack.apps?.ting?.app_id ?? 'ting';
 const APP_SECRET = args['app-secret'] ?? process.env.MOCK_TING_APP_SECRET ?? stack.apps?.ting?.app_secret ?? '';
 const ISSUERS = (args.issuer ?? process.env.MOCK_TING_ISSUERS ?? stack.ting?.issuing_app ?? 'calc').split(',').map((s: string) => s.trim()).filter(Boolean);
 const SCOPE = args.scope ?? stack.ting?.scope ?? 'tings.send';
-const CALC_TYPES = ['calc.mention.received', 'calc.comment.created', 'calc.comment.replied', 'calc.thread.resolved', 'calc.copy.merged', 'calc.sheet.shared'];
+const CALC_TYPES = ['calc.mentionReceived', 'calc.commentCreated', 'calc.commentReplied', 'calc.threadResolved', 'calc.copyMerged', 'calc.sheetShared', 'calc.importFinished'];
 const TYPES = new Set((args.types ?? process.env.MOCK_TING_TYPES ?? CALC_TYPES.join(',')).split(',').map((s: string) => s.trim()).filter(Boolean));
 const PING_SECONDS = Number(args['ping-seconds'] ?? process.env.MOCK_TING_PING_SECONDS ?? 20);
 const LOG = args.log === true || process.env.MOCK_TING_LOG === '1';
@@ -78,7 +78,7 @@ if (!APP_SECRET) {
 const MAX_FRAME = 1024 * 1024;
 const MAX_BODY = 256 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const TYPE = /^([a-z][a-z0-9_-]*)\.([a-z][a-z0-9_-]*)\.([a-z][a-z0-9_-]*)$/;
+const TYPE = /^([a-z][a-z0-9_-]*)\.([A-Za-z0-9]+)$/;
 
 function log(...parts: unknown[]): void {
   if (LOG) console.error(new Date().toISOString(), ...parts);
@@ -92,6 +92,8 @@ interface Ting {
   created_at: string;
   type: string;
   for: string;
+  session_id?: string;
+  from?: string;
   key: string;
   data: unknown;
   metadata: unknown;
@@ -239,7 +241,7 @@ function isObject(v: unknown): v is Record<string, unknown> {
 }
 
 /** Checks one ting body; returns it parsed. */
-function checkBody(raw: string, issuer: string): { type: string; for: string; key: string; data: Record<string, unknown>; metadata: Record<string, unknown> } {
+function checkBody(raw: string, issuer: string): { type: string; for: string; session_id?: string; from?: string; key: string; data: Record<string, unknown>; metadata: Record<string, unknown> } {
   if (Buffer.byteLength(raw) > MAX_BODY) throw new Refusal('payload_too_large', `The ting is ${Buffer.byteLength(raw)} bytes; Ting takes at most ${MAX_BODY}.`, 'Send less data in the ting.');
   let b: unknown;
   try {
@@ -248,20 +250,22 @@ function checkBody(raw: string, issuer: string): { type: string; for: string; ke
     throw new Refusal('invalid_ting', 'The body is not valid JSON.', 'Send the ting as the exact JSON text of {"type","for","key","data","metadata"}.');
   }
   if (!isObject(b)) throw new Refusal('invalid_ting', 'A ting is a JSON object.', '');
-  const allowed = new Set(['type', 'for', 'key', 'data', 'metadata', 'delivery']);
+  const allowed = new Set(['type', 'for', 'key', 'data', 'metadata', 'delivery', 'from', 'session_id']);
   for (const k of Object.keys(b)) {
     if (k === 'org_id') throw new Refusal('invalid_ting', 'org_id belongs to the organization-era Ting; a ting names its recipient by account uuid only.', 'Remove org_id.');
     if (!allowed.has(k)) throw new Refusal('invalid_ting', `A ting has no field "${k}" (fields: type, for, key, data, metadata).`, `Remove "${k}".`);
   }
   const type = b.type;
-  if (typeof type !== 'string' || !type) throw new Refusal('invalid_ting', 'type is required: a string like calc.mention.received.', '');
+  if (typeof type !== 'string' || !type) throw new Refusal('invalid_ting', 'type is required: a string like calc.mentionReceived.', '');
   if (Buffer.byteLength(type) > 255) throw new Refusal('invalid_ting', 'type is longer than 255 bytes.', '');
   const m = TYPE.exec(type);
-  if (!m) throw new Refusal('invalid_ting', `"${type}" is not a ting type: types are {app}.{service}.{event} in lowercase letters, digits, _ and -.`, '');
+  if (!m) throw new Refusal('invalid_ting', `"${type}" is not a ting type: types are {app}.{tingid}, with an alphanumeric tingid.`, '');
   if (m[1] !== issuer) throw new Refusal('invalid_ting', `"${type}" belongs to the app ${m[1]}, but the proof is ${issuer}'s.`, `Use one of ${issuer}'s types.`);
   if (TYPES.size && !TYPES.has(type)) throw new Refusal('invalid_ting', `"${type}" is not a registered type of ${issuer} (${[...TYPES].join(', ')}).`, 'Use a registered type.');
-  const recipient = b.for;
-  if (typeof recipient !== 'string' || !UUID.test(recipient.toLowerCase())) {
+  const recipient = b.for ?? (typeof b.session_id === 'string' ? '' : undefined);
+  if (b.session_id !== undefined && (typeof b.session_id !== 'string' || !b.session_id || b.session_id.length > 255)) throw new Refusal('invalid_ting', 'Invalid session_id.', '');
+  if (b.from !== undefined && b.from !== null && (typeof b.from !== 'string' || !UUID.test(b.from))) throw new Refusal('invalid_ting', 'Invalid from.', '');
+  if (typeof recipient !== 'string' || (recipient !== '' && !UUID.test(recipient.toLowerCase()))) {
     throw new Refusal('invalid_ting', `for must be the recipient's Silicon Accounts uuid, like 6667d4b4-1f0b-4c8e-9a52-0d0d6f8c2a11 (got ${JSON.stringify(recipient)}).`, '');
   }
   const key = b.key;
@@ -271,17 +275,17 @@ function checkBody(raw: string, issuer: string): { type: string; for: string; ke
   if (!isObject(b.data)) throw new Refusal('invalid_ting', 'data is required and must be a JSON object.', '');
   if (b.metadata !== undefined && !isObject(b.metadata)) throw new Refusal('invalid_ting', 'metadata must be a JSON object.', '');
   if (b.delivery !== undefined && b.delivery !== 'required') throw new Refusal('invalid_ting', 'delivery may only be "required".', '');
-  return { type, for: recipient.toLowerCase(), key, data: b.data, metadata: isObject(b.metadata) ? b.metadata : {} };
+  return { type, for: recipient.toLowerCase(), session_id: b.session_id as string | undefined, from: b.from as string | undefined, key, data: b.data, metadata: isObject(b.metadata) ? b.metadata : {} };
 }
 
 /** The normalized request (key order and whitespace don't matter; omitted metadata is {}). */
-function fingerprint(t: { type: string; for: string; data: unknown; metadata: unknown }): string {
+function fingerprint(t: { type: string; for: string; data: unknown; metadata: unknown; session_id?: string; from?: string }): string {
   const canon = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(canon);
     if (isObject(v)) return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])]));
     return v;
   };
-  return JSON.stringify(canon({ type: t.type, for: t.for, data: t.data, metadata: t.metadata }));
+  return JSON.stringify(canon({ type: t.type, for: t.for, data: t.data, metadata: t.metadata, session_id: t.session_id, from: t.from }));
 }
 
 async function handleSend(conn: Conn, frame: Record<string, unknown>): Promise<Record<string, unknown> | null> {
@@ -317,7 +321,7 @@ async function handleSend(conn: Conn, frame: Record<string, unknown>): Promise<R
 
     const proof = await verifyProof(frame.proof_token);
     const t = checkBody(frame.body, proof.issuing_app);
-    await checkRecipient(t.for);
+    if (t.for) await checkRecipient(t.for);
     const idKey = `${proof.issuing_app}\u0000${t.key}`;
     const existing = byKey.get(idKey);
     if (existing) {
@@ -328,12 +332,17 @@ async function handleSend(conn: Conn, frame: Record<string, unknown>): Promise<R
       record({ receiver_id: conn.id, request_id: requestId, outcome: 'duplicate', type: t.type, for: t.for, key: t.key, ting_id: existing.id, ms: Math.round(performance.now() - started) });
       return { op: 'accepted', request_id: requestId, id: existing.id, created_at: existing.created_at, status: 'accepted', key: existing.key, silent: existing.silent };
     }
+    const target = t.session_id ? [...connections].find(c => c.id === t.session_id && !c.closed) : undefined;
+    if (t.session_id && !target) throw new Refusal('session_gone', 'Session is no longer active.', '');
+    if (target && (!target.apps.has(proof.issuing_app) || t.for)) throw new Refusal('permission_denied', 'Session has not registered this app or recipient.', '');
     const ting: Ting = {
       seq: ++seq,
       id: newId('ting'),
       created_at: new Date().toISOString(),
       type: t.type,
       for: t.for,
+      session_id: t.session_id,
+      from: t.from,
       key: t.key,
       data: t.data,
       metadata: t.metadata,
@@ -347,6 +356,7 @@ async function handleSend(conn: Conn, frame: Record<string, unknown>): Promise<R
       duplicates: 0,
     };
     tings.push(ting);
+    target?.sendJson({ op: "tings", session_id: target.id, tings: [view(ting)] });
     byKey.set(idKey, ting);
     record({ receiver_id: conn.id, request_id: requestId, outcome: 'accepted', type: t.type, for: t.for, key: t.key, ting_id: ting.id, ms: Math.round(performance.now() - started) });
     log('accepted', ting.id, ting.type, ting.for, ting.key);
@@ -367,6 +377,7 @@ async function handleSend(conn: Conn, frame: Record<string, unknown>): Promise<R
 
 class Conn {
   id: string;
+  apps = new Set<string>();
   socket: Duplex;
   connectedAt = new Date().toISOString();
   buf: Buffer = Buffer.alloc(0);
@@ -390,10 +401,11 @@ class Conn {
     connections.add(this);
     this.socket.on('data', (chunk: Buffer) => this.onData(chunk));
     this.socket.on('close', () => this.cleanup());
+    this.socket.on('end', () => this.destroy());
     this.socket.on('error', () => this.cleanup());
     if (head.length) this.onData(head);
     const badReady = takeFault(['bad_ready']);
-    this.sendJson(badReady ? { op: 'ready', protocol: 'v0' } : { op: 'ready', receiver_id: this.id, protocol: 'v1' });
+    this.sendJson(badReady ? { op: 'ready', protocol: 'v0' } : { op: 'ready', session_id: this.id, receiver_id: this.id, protocol: 'v1' });
     if (PING_SECONDS > 0) {
       this.pingTimer = setInterval(() => {
         if (this.awaitingPongSince && Date.now() - this.awaitingPongSince > 10_000) {
@@ -522,6 +534,11 @@ class Conn {
         return;
       }
       const requestId = typeof frame.request_id === 'string' ? frame.request_id : null;
+      if (frame.op === 'register' && !frame.session_token && Array.isArray(frame.app_ids) && frame.app_ids.every(id => typeof id === 'string')) {
+        this.apps = new Set(frame.app_ids as string[]);
+        this.sendJson({ op: 'registered', request_id: requestId, session_id: this.id, for: null, app_ids: frame.app_ids });
+        return;
+      }
       if (frame.op !== 'send') {
         const known = ['subscribe', 'unsubscribe', 'ack', 'watch_inbox'].includes(String(frame.op));
         this.sendJson({
@@ -609,6 +626,8 @@ function view(t: Ting): Record<string, unknown> {
     created_at: t.created_at,
     type: t.type,
     for: t.for,
+    session_id: t.session_id,
+    from: t.from,
     key: t.key,
     data: t.data,
     metadata: t.metadata,

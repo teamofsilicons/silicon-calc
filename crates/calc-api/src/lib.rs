@@ -1,6 +1,9 @@
 //! The Silicon Calc service, as a library so tests can run it in-process. `main.rs` only starts it.
 
 pub mod accounts;
+mod integrations;
+mod organizations;
+mod people;
 pub mod auth;
 pub mod blobs;
 pub mod config;
@@ -8,6 +11,7 @@ pub mod db;
 pub mod error;
 pub mod ids;
 pub mod perms;
+mod tab_scope;
 pub mod state;
 
 // Platform: sheets, folders, sharing, transfers, search.
@@ -28,6 +32,7 @@ pub mod imports;
 pub mod lines;
 pub mod notify;
 pub mod notify_preferences;
+pub mod notify_sessions;
 
 use std::sync::Arc;
 
@@ -41,7 +46,7 @@ pub async fn build_state(cfg: Config) -> anyhow::Result<AppState> {
     let db = db::connect(&cfg.database_url).await?;
     let accounts = Accounts::new(&cfg.accounts_api_url, &cfg.accounts_url, &cfg.app_id, &cfg.app_secret, cfg.allow_http)?;
     let blobs = Blobs::new(cfg.blob_dir.clone())?;
-    Ok(AppState { cfg: Arc::new(cfg), db, accounts, blobs, lines: lines::Registry::new(), notify: notify::Notifier::new() })
+    Ok(AppState { cfg: Arc::new(cfg), db, accounts, blobs, import_sessions: Default::default(), lines: lines::Registry::new(), notify: notify::Notifier::new() })
 }
 
 /// Starts the background tasks (notification sender, line maintenance).
@@ -92,6 +97,8 @@ async fn ready(axum::extract::State(state): axum::extract::State<AppState>) -> a
 pub fn router(state: AppState) -> Router {
     let max = state.cfg.max_upload_bytes;
     let v1 = Router::new()
+        .merge(organizations::router())
+        .merge(people::router())
         .merge(sheets::router())
         .merge(folders::router())
         .merge(formatting::router())
@@ -105,12 +112,26 @@ pub fn router(state: AppState) -> Router {
         .merge(code::router())
         .merge(javascript::router())
         .merge(comments::router())
-        .merge(notify_preferences::router());
+        .merge(notify_preferences::router())
+        .merge(notify_sessions::router());
     Router::new()
+        .route("/docs/interface-api.md", get(|| async {
+            ([(axum::http::header::CONTENT_TYPE, "text/markdown; charset=utf-8")], include_str!("../../../docs/API.md"))
+        }))
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(ready))
         .nest("/v1", v1)
         .layer(RequestBodyLimitLayer::new(max))
-        .layer(TraceLayer::new_for_http())
+        .layer(axum::middleware::map_response(|mut response: axum::response::Response| async move {
+            response.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("private, no-store"));
+            response
+        }))
+        .layer(tower_http::cors::CorsLayer::new().allow_origin(tower_http::cors::Any)
+            .allow_methods([axum::http::Method::GET, axum::http::Method::HEAD, axum::http::Method::POST,
+                axum::http::Method::PUT, axum::http::Method::PATCH, axum::http::Method::DELETE])
+            .allow_headers(tower_http::cors::AllowHeaders::mirror_request()).expose_headers(tower_http::cors::Any))
+        .layer(TraceLayer::new_for_http().make_span_with(|req: &axum::http::Request<axum::body::Body>| {
+            tracing::info_span!("http", method=%req.method(), path=%req.uri().path())
+        }))
         .with_state(state)
 }

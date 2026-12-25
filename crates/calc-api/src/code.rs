@@ -73,6 +73,7 @@ pub(crate) async fn handle(
 ) -> ApiResult<LineHandle> {
     let access = perms::sheet_access(state, caller, &path.sheet).await?;
     if edit {
+        access.require_all_tabs()?;
         access.require_edit()?;
     }
     let row = lines::line_for(state, &path.sheet, path.copy.as_deref()).await?;

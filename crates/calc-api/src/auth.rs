@@ -16,16 +16,26 @@ use uuid::Uuid;
 use crate::{error::ApiError, state::AppState};
 
 /// A signed-in account.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Caller {
     pub uuid: Uuid,
     /// The `c:`/`si:` id the token carried.
     pub id: String,
     pub kind: String,
     pub token: Arc<str>,
+    pub(crate) directory: Arc<tokio::sync::OnceCell<serde_json::Value>>,
+    pub(crate) organization: Arc<tokio::sync::OnceCell<crate::organizations::Context>>,
+}
+
+impl std::fmt::Debug for Caller {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Caller").field("uuid", &self.uuid).field("kind", &self.kind).finish_non_exhaustive()
+    }
 }
 
 impl Caller {
+    pub(crate) fn fresh(&self) -> Self { Self { directory: Default::default(), organization: Default::default(), ..self.clone() } }
+
     pub fn is_silicon(&self) -> bool {
         self.kind == "silicon"
     }
@@ -107,7 +117,7 @@ async fn record_seen(state: &AppState, caller: &Caller) {
 async fn caller_from(parts: &Parts, state: &AppState) -> Result<Option<Caller>, ApiError> {
     let Some(token) = bearer(parts).or_else(|| query_token(parts)) else { return Ok(None) };
     let t = state.accounts.verify(&token).await?;
-    let caller = Caller { uuid: t.uuid, id: t.id, kind: t.kind, token: Arc::from(token.as_str()) };
+    let caller = Caller { uuid: t.uuid, id: t.id, kind: t.kind, token: Arc::from(token.as_str()), directory: Default::default(), organization: Default::default() };
     record_seen(state, &caller).await;
     Ok(Some(caller))
 }

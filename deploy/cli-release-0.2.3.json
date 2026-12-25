@@ -1,0 +1,79 @@
+{
+  "app_id": "calc",
+  "version": "0.2.3",
+  "release_id": "08418f07-f2e7-44c6-80ab-c48a13733aed",
+  "development_release_id": "8ae5cbe7-6567-4abd-a11b-28a51027df1e",
+  "verified_at": "2026-11-18T02:36:26.523534+00:00",
+  "publisher": "si:saket-agents",
+  "source_fingerprint": "155f5a7052935e544476ffd50767fff933ff440f34bae67eece052d5c1b5b986",
+  "catalog_url": "https://apps.teamofsilicons.com/apps/calc",
+  "artifacts": [
+    {
+      "target": "macos-aarch64",
+      "archive_sha256": "7a2cd3582bea3959e377ab8340578966cc8569d61c2fc5afcbd5ba334f0102a3",
+      "binary_sha256": "077f5d513c950f23e3b66c72eb5fa2e596db510e639990bea70f164eb7c0681c",
+      "package_id": "9af87a8b-fecf-4965-a086-3455296da37e",
+      "checks": [
+        "--help",
+        "accounts --json",
+        "login status --json"
+      ]
+    },
+    {
+      "target": "linux-aarch64",
+      "archive_sha256": "312894e5765bc8e48a1497841d4d0ba82df32ae35c68927fd83afd9551434103",
+      "binary_sha256": "e26ae29704b0b42bb637bb5cc153a1783070c380feaaf7a6fa2df42780f51a43",
+      "package_id": "3b3a4897-b49f-42de-bad6-c4ce085e0fff",
+      "checks": [
+        "--help",
+        "accounts --json",
+        "login status --json"
+      ]
+    },
+    {
+      "target": "linux-x86_64",
+      "archive_sha256": "141f53dc95b775fdf8ad52d62b7f5ffc8f69771214a624e8473e681b0f0be23a",
+      "binary_sha256": "c1783e8e53b305ef4606fb723ec6f4a619c455375793ebd307917d9a22018d30",
+      "package_id": "00c071c3-8707-44db-a4b9-4beeff5a345f",
+      "checks": [
+        "--help",
+        "accounts --json",
+        "login status --json"
+      ]
+    },
+    {
+      "target": "windows-x86_64",
+      "archive_sha256": "1b0ae67cc463338c0b4ea69d7bf7fe30f8e70ce4d32305a6aedcced2b3957136",
+      "binary_sha256": "1ac888bc2b1de6d0edf90a3d0eb573c7b1ec72932d8fb37b8e9ca1f8aa3f4d8f",
+      "package_id": "3221ac5f-c87c-45c0-abab-f754e27b1e03",
+      "checks": [
+        "--help",
+        "accounts --json",
+        "login status --json"
+      ]
+    }
+  ],
+  "native_windows_verification": {
+    "status": "passed",
+    "package_sha256": "4776faa3891476fe5467bff239cf02a7a479231ef198597ed8b2832d9e79be03",
+    "command": "4793a304-8b73-49ec-a96b-4c89ccf39f5a",
+    "platform": "Windows Server 2022 x86_64",
+    "checks": [
+      "version",
+      "--help",
+      "accounts --json",
+      "login status --json",
+      "api --help"
+    ]
+  },
+  "native_macos_installation_verified": true,
+  "production_upgrade_from": "0.2.2",
+  "development_install_verified": true,
+  "authenticated_interface_call": {
+    "identity": "si:saket-agents",
+    "version": "0.2.3",
+    "endpoint": "/v1/me",
+    "passed": true
+  },
+  "shared_home_installed_version": "0.2.3"
+}

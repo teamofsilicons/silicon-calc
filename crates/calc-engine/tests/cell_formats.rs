@@ -64,6 +64,28 @@ fn standard_and_custom_formats_render_correctly() {
 }
 
 #[test]
+fn indian_grouping_handles_lakhs_crores_rounding_and_legacy_rupees() {
+    for (value, expected) in [(0.0, "0.00"), (999.0, "999.00"), (1234.5, "1,234.50"), (12345.0, "12,345.00"),
+        (123456.78, "1,23,456.78"), (1234567.89, "12,34,567.89"), (123456789.0, "12,34,56,789.00"),
+        (-1234567.89, "-12,34,567.89"), (99999.999, "1,00,000.00")] {
+        for code in ["#,##,##0.00", "[$-en-IN]#,##0.00", "[$-4009]#,##0.00"] {
+            assert_eq!(format_number(value, code).0, expected, "{value}: {code}");
+        }
+    }
+    for code in ["₹#,##0.00", "\"₹\"#,##0.00", "[$-en-IN]₹#,##,##0.00"] {
+        assert_eq!(format_number(1234567.89, code).0, "₹12,34,567.89", "{code}");
+    }
+    assert_eq!(format_number(-1234567.89, "[$-en-IN]₹#,##0.00;[Red][$-en-IN](₹#,##0.00)").0, "(₹12,34,567.89)");
+    assert_eq!(format_number(1234567.89, "[$-409]₹#,##0.00").0, "₹1,234,567.89");
+    assert_eq!(format_number(1234567.89, "$#,##0.00").0, "$1,234,567.89");
+    assert_eq!(format_number(1234567.89, "0.0,,\"M\"").0, "1.2M");
+    assert_eq!(format_number(0.0, "#,##,##0.00;(#,##,##0.00);\"–\"").0, "–");
+    let mut w = Workbook::new();
+    set(&mut w, "A1", "=TEXT(1234567.89,\"#,##,##0.00\")");
+    assert_eq!(w.tab(1).unwrap().value_at(0,0), Value::from("12,34,567.89"));
+}
+
+#[test]
 fn excel_roundtrip_keeps_checkbox_dropdown_and_text_rotation() {
     let mut w = Workbook::new();
     for (a, patch) in [

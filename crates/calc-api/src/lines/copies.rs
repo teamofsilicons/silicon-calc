@@ -507,12 +507,13 @@ async fn merge(
                 ));
             }
             if owner != by && has_changes {
-                crate::notify::enqueue(
+                crate::notify::enqueue_from(
                     conn,
-                    "calc.copy.merged",
+                    "calc.copyMerged",
                     owner,
                     &format!("copy-merge:{id}:{seq}"),
                     data,
+                    Some(by),
                 )
                 .await?;
             }

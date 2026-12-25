@@ -1,0 +1,13 @@
+.picker, .form { display: grid; gap: 8px; min-width: 0; }
+.person { display: inline-flex; gap: 9px; align-items: center; text-align: left; min-width: 0; }
+.person > span:last-child { display: grid; overflow-wrap: anywhere; }
+.person strong { font-weight: 500; color: var(--foreground); }
+.person small, .picker small { color: var(--text-secondary); font-size: 12px; }
+.selected, .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.options, .list { margin: 0; padding: 4px; list-style: none; display: grid; gap: 2px; }
+.options { --sq-r: 12px; --sq-fill: var(--surface-raised); --sq-stroke: var(--border); max-height: 220px; overflow-y: auto; }
+.options li { --sq-r: 8px; padding: 7px 8px; cursor: pointer; }
+.options li[aria-selected="true"] { --sq-fill: var(--surface-hover, var(--surface-secondary)); }
+.list li { padding: 5px 0; }
+.form { gap: 14px; }
+.form h3 { margin: 2px 0; font-size: 16px; }

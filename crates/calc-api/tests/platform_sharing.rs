@@ -1,6 +1,6 @@
 //! Sharing: inviting by c:id, si:id and email, invites that become memberships on first sign-in, unknown ids,
 //! roles never above the inviter's, changing roles, removing and leaving, where access comes from, public links
-//! signed in and out, and the `calc.sheet.shared` tings.
+//! signed in and out, and the `calc.sheetShared` tings.
 
 mod platform_support;
 mod support;
@@ -53,10 +53,10 @@ async fn invites_by_id_and_email_and_tings_for_new_members() {
     let mut sent = sent_to(&h, &accounts).await;
     sent.sort();
     let want: Vec<(String, String)> =
-        ["c:bob", "c:dee", "si:analyst"].iter().map(|id| ("calc.sheet.shared".to_owned(), id.to_string())).collect();
+        ["c:bob", "c:dee", "si:analyst"].iter().map(|id| ("calc.sheetShared".to_owned(), id.to_string())).collect();
     assert_eq!(sent, want);
-    let t = &tings_for(&h, "calc.sheet.shared", &analyst).await[0];
-    assert_eq!(t.body["type"], json!("calc.sheet.shared"));
+    let t = &tings_for(&h, "calc.sheetShared", &analyst).await[0];
+    assert_eq!(t.body["type"], json!("calc.sheetShared"));
     assert_eq!(t.body["for"], json!(analyst.uuid.to_string()));
     assert_eq!(t.body["key"], json!(t.key));
     assert_eq!(t.body["metadata"], json!({}));
@@ -70,12 +70,12 @@ async fn invites_by_id_and_email_and_tings_for_new_members() {
     // Inviting someone who already has access changes their role but tells them nothing new.
     share(&h, &ada, &item, &["c:bob"], "editor").await;
     assert_eq!(role_on(&h, &bob, &s).await, Ok("editor".into()));
-    assert_eq!(tings_for(&h, "calc.sheet.shared", &bob).await.len(), 1);
+    assert_eq!(tings_for(&h, "calc.sheetShared", &bob).await.len(), 1);
     // notify: false keeps it quiet.
     let eve = h.carbon("c:eve", "Eve");
     let r = h.post(&ada, &format!("/v1/{item}/sharing"), json!({"invite": "c:eve", "role": "viewer", "notify": false})).await;
     expect(&r, 200);
-    assert!(tings_for(&h, "calc.sheet.shared", &eve).await.is_empty());
+    assert!(tings_for(&h, "calc.sheetShared", &eve).await.is_empty());
     assert_eq!(role_on(&h, &eve, &s).await, Ok("viewer".into()));
 
     // Carol signs in to Calc for the first time: her invite becomes a membership, and she is told.
@@ -85,7 +85,7 @@ async fn invites_by_id_and_email_and_tings_for_new_members() {
     assert!(member(sharing, "c:carol").is_some());
     let invites: Vec<&str> = sharing["invites"].as_array().unwrap().iter().map(|i| i["email"].as_str().unwrap()).collect();
     assert_eq!(invites, vec!["nobody@else.test"]);
-    let told = tings_for(&h, "calc.sheet.shared", &carol).await;
+    let told = tings_for(&h, "calc.sheetShared", &carol).await;
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].body["data"]["by"]["id"], json!("c:ada"));
     // And an address Calc now knows is that account straight away.
@@ -123,10 +123,10 @@ async fn invites_for_email_addresses_wait_for_the_account() {
     assert_eq!(role_on(&h, &frank, &s).await, Ok("editor".into()), "the folder's editor role is higher than the direct viewer one");
     let folder = h.get(&frank, &format!("/v1/folders/{f}")).await;
     assert_eq!(expect(&folder, 200)["folder"]["role"], json!("editor"));
-    let mut kinds: Vec<String> = tings_for(&h, "calc.sheet.shared", &frank).await.into_iter().map(|t| t.body["data"]["kind"].as_str().unwrap().to_owned()).collect();
+    let mut kinds: Vec<String> = tings_for(&h, "calc.sheetShared", &frank).await.into_iter().map(|t| t.body["data"]["kind"].as_str().unwrap().to_owned()).collect();
     kinds.sort();
     assert_eq!(kinds, vec!["folder", "sheet"]);
-    let folder_ting = tings_for(&h, "calc.sheet.shared", &frank).await.into_iter().find(|t| t.body["data"]["kind"] == json!("folder")).unwrap();
+    let folder_ting = tings_for(&h, "calc.sheetShared", &frank).await.into_iter().find(|t| t.body["data"]["kind"] == json!("folder")).unwrap();
     assert_eq!(folder_ting.body["data"]["folder"], json!({"id": f, "name": "Finance"}));
     assert_eq!(folder_ting.body["data"]["cli"], json!(format!("calc folders show {f}")));
     let left: (i64,) = sqlx::query_as("select count(*) from invites").fetch_one(&h.state.db).await.unwrap();
@@ -176,7 +176,7 @@ async fn only_owners_and_editors_share_and_never_above_their_own_role() {
     let r = share(&h, &analyst, &item, &["c:dee"], "editor").await;
     let m = member(&r, "c:dee").unwrap();
     assert_eq!(m["role"], json!("editor"));
-    let told = tings_for(&h, "calc.sheet.shared", &dee).await;
+    let told = tings_for(&h, "calc.sheetShared", &dee).await;
     assert_eq!(told[0].body["data"]["by"]["id"], json!("si:analyst"));
 
     for (who, role) in [(&bob, "commenter"), (&cy, "viewer")] {

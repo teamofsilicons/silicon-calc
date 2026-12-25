@@ -1,8 +1,8 @@
-//! Sends Silicon Calc's notifications to Silicon Ting.
+//! Sends Silicon Calc's notifications through Ting 0.3 and receives live import hints.
 //!
 //! Contract (the service's notification worker calls exactly this):
 //! `Publisher::new(Config)?.send(&body).await -> Result<Accepted, Error>`, where `body` is one ting
-//! (`{"type", "for", "key", "data", "metadata"}`, docs/API.md). Each send carries Calc's App verification proof for
+//! (`{"type", "for" or "session_id", "from"?, "key", "data", "metadata"}`, docs/API.md). Each send carries Calc's App verification proof for
 //! Ting (receiving app `ting`, scope `tings.send`), issued by Silicon Accounts with Calc's app credentials and
 //! cached until shortly before it expires. Built by the e2e/Ting work item (docs/BUILDING.md).
 //!
@@ -66,12 +66,15 @@ pub struct Config {
     pub allow_http: bool,
 }
 
-/// Ting stored the ting.
+/// Ting accepted the request, including a terminal blocked preference.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Accepted {
     pub id: String,
     pub created_at: String,
     pub silent: bool,
+    /// Ting honored a blocked preference; this is terminal, not a delivery.
+    #[serde(default)]
+    pub blocked: bool,
 }
 
 #[derive(Clone, Debug, thiserror::Error)]
@@ -89,7 +92,7 @@ pub enum Error {
 }
 
 /// Refusals that sending the same ting again can never turn into an acceptance.
-const FINAL_REFUSALS: [&str; 5] = ["invalid_ting", "unknown_recipient", "invalid_input", "idempotency_conflict", "payload_too_large"];
+const FINAL_REFUSALS: [&str; 7] = ["invalid_ting", "unknown_recipient", "invalid_input", "idempotency_conflict", "payload_too_large", "session_gone", "invalid_type"];
 
 /// Refusals of the proof itself: a new proof may be accepted.
 const PROOF_REFUSALS: [&str; 6] = ["invalid_proof", "proof_expired", "expired_proof", "unauthorized", "invalid_token", "missing_scope"];
@@ -323,24 +326,34 @@ fn prepare(body: &Value) -> Result<Prepared, Error> {
         return Err(Error::Invalid("A ting is a JSON object: {\"type\", \"for\", \"key\", \"data\", \"metadata\"}.".into()));
     };
     for k in obj.keys() {
-        if !matches!(k.as_str(), "type" | "for" | "key" | "data" | "metadata" | "delivery") {
+        if !matches!(k.as_str(), "type" | "for" | "key" | "data" | "metadata" | "delivery" | "from" | "session_id") {
             return Err(Error::Invalid(format!(
-                "A ting has no field \"{k}\"; its fields are type, for, key, data and metadata."
+                "A ting has no field \"{k}\"; its fields are type, for, session_id, from, key, data, metadata and delivery."
             )));
         }
     }
     let kind = obj.get("type").and_then(Value::as_str).unwrap_or_default();
     let parts: Vec<&str> = kind.split('.').collect();
-    if kind.len() > 255 || parts.len() != 3 || !parts.iter().all(|p| is_type_part(p)) {
+    if kind.len() > 255 || parts.len() != 2 || !is_type_part(parts[0]) || parts[1].is_empty() || !parts[1].bytes().all(|b| b.is_ascii_alphanumeric()) {
         return Err(Error::Invalid(format!(
-            "\"{kind}\" is not a ting type: a type is {{app}}.{{service}}.{{event}} in lowercase, like calc.mention.received."
+            "\"{kind}\" is not a ting type: a type is {{app}}.{{tingid}}, like calc.mentionReceived; tingid contains only ASCII letters and digits."
         )));
     }
     let recipient = obj.get("for").and_then(Value::as_str).unwrap_or_default();
-    if !is_uuid(recipient) {
+    if !is_uuid(recipient) && !(recipient.is_empty() && obj.get("for").is_none() && obj.get("session_id").is_some()) {
         return Err(Error::Invalid(format!(
             "The ting's \"for\" is '{recipient}', not an account uuid; a ting names its recipient by Silicon Accounts uuid."
         )));
+    }
+    if let Some(session) = obj.get("session_id") {
+        if session.as_str().is_none_or(|s| s.is_empty() || s.len() > 255 || s.chars().any(char::is_control)) {
+            return Err(Error::Invalid("The ting's session_id must be 1–255 bytes without control characters.".into()));
+        }
+    }
+    if let Some(sender) = obj.get("from").filter(|v| !v.is_null()) {
+        if sender.as_str().is_none_or(|s| !is_uuid(s)) {
+            return Err(Error::Invalid("The ting's from must be an account UUID.".into()));
+        }
     }
     let key = obj.get("key").and_then(Value::as_str).unwrap_or_default();
     if key.is_empty() || key.len() > MAX_KEY_BYTES || key.chars().any(char::is_control) {
@@ -613,7 +626,7 @@ async fn wait_until(at: Instant, queue: &mut VecDeque<Job>, jobs: &mut mpsc::Rec
     }
 }
 
-async fn connect(url: &Url, tls: Option<&Arc<rustls::ClientConfig>>, options: &Options) -> Result<Socket, Error> {
+async fn connect_session(url: &Url, tls: Option<&Arc<rustls::ClientConfig>>, options: &Options) -> Result<(Socket, String), Error> {
     let config = WebSocketConfig::default().max_message_size(Some(MAX_FRAME_BYTES)).max_frame_size(Some(MAX_FRAME_BYTES));
     let connector = Some(match tls {
         Some(cfg) => Connector::Rustls(cfg.clone()),
@@ -631,11 +644,69 @@ async fn connect(url: &Url, tls: Option<&Arc<rustls::ClientConfig>>, options: &O
             let _ = socket.close(None).await;
             return Err(Error::Protocol(format!("Ting greeted with {} instead of its v1 ready frame.", clip(&ready.to_string()))));
         }
-        Ok(socket)
+        let session = ready.get("session_id").or_else(|| ready.get("receiver_id")).and_then(Value::as_str)
+            .filter(|s| !s.is_empty() && s.len() <= 255 && !s.chars().any(char::is_control))
+            .ok_or_else(|| Error::Protocol("Ting's greeting has no usable session address.".into()))?.to_owned();
+        Ok((socket, session))
     };
     timeout(options.connect_timeout, attempt).await.map_err(|_| {
         Error::Transport(format!("opening {url} took longer than {} s.", options.connect_timeout.as_secs_f32()))
     })?
+}
+
+async fn connect(url: &Url, tls: Option<&Arc<rustls::ClientConfig>>, options: &Options) -> Result<Socket, Error> {
+    Ok(connect_session(url, tls, options).await?.0)
+}
+
+/// An ephemeral anonymous receiver, scoped to Calc's content-free import hints.
+/// The caller owns this socket: dropping it removes the session. Reconnect and
+/// reconcile saved import receipts instead of reusing an old session address.
+pub struct Receiver {
+    socket: Socket,
+    session: String,
+}
+impl Receiver {
+    pub async fn connect(ting_url: &str, allow_http: bool, app_id: &str) -> Result<Self, Error> {
+        let url = websocket_url(ting_url, allow_http)?;
+        let tls = if url.scheme() == "wss" { Some(tls_config()?) } else { None };
+        let options = Options::default();
+        let (mut socket, session) = connect_session(&url, tls.as_ref(), &options).await?;
+        let request = uuid::Uuid::new_v4().to_string();
+        timeout(options.request_timeout, async {
+            socket.send(Message::Text(json!({"op":"register","request_id":request,"app_ids":[app_id]}).to_string().into()))
+                .await.map_err(|_| Error::Transport("registering the Ting receiver failed".into()))?;
+            let reply = next_json(&mut socket).await?;
+            if reply["op"] != "registered" || reply["request_id"] != request || reply["session_id"] != session
+                || reply.get("for") != Some(&Value::Null) || reply["app_ids"] != json!([app_id]) {
+                return Err(Error::Protocol("Ting did not register the anonymous Calc receiver.".into()));
+            }
+            Ok(())
+        }).await.map_err(|_| Error::Transport("Ting receiver registration timed out.".into()))??;
+        Ok(Self { socket, session })
+    }
+    pub fn session_id(&self) -> &str { &self.session }
+    /// Only callers' authenticated Calc API requests may fetch the actual result.
+    pub async fn next_import(&mut self) -> Result<uuid::Uuid, Error> {
+        loop {
+            let frame = next_json(&mut self.socket).await?;
+            match frame["op"].as_str() {
+                Some("tings" | "silent_digest") if frame["session_id"] == self.session => {
+                    // A single hint triggers reconciliation of all saved imports, so one per batch is enough.
+                    if let Some(items) = frame["tings"].as_array() {
+                        for item in items {
+                            if item["type"] == "calc.importFinished" && item["session_id"] == self.session {
+                                if let Some(id) = item["data"]["import_id"].as_str().and_then(|s| uuid::Uuid::parse_str(s).ok()) {
+                                    return Ok(id);
+                                }
+                            }
+                        }
+                    }
+                }
+                Some("paused" | "error") => return Err(Error::Transport("Ting paused the import receiver.".into())),
+                _ => {}
+            }
+        }
+    }
 }
 
 /// The next JSON text frame (answering pings on the way).
@@ -814,7 +885,7 @@ fn accepted(value: &Value, key: &str) -> Result<Accepted, Error> {
     match value.get("op").and_then(Value::as_str) {
         Some("accepted") => {
             if let Some(status) = value.get("status")
-                && status.as_str() != Some("accepted")
+                && !matches!(status.as_str(), Some("accepted" | "blocked"))
             {
                 return Err(Error::Protocol(format!("Ting answered accepted with status {status}.")));
             }
@@ -836,7 +907,7 @@ fn accepted(value: &Value, key: &str) -> Result<Accepted, Error> {
                 .get("silent")
                 .and_then(Value::as_bool)
                 .ok_or_else(|| Error::Protocol(format!("Ting's acceptance does not say whether it is silent: {}", clip(&value.to_string()))))?;
-            Ok(Accepted { id: id.to_owned(), created_at: created_at.to_owned(), silent })
+            Ok(Accepted { id: id.to_owned(), created_at: created_at.to_owned(), silent, blocked: value["status"] == "blocked" })
         }
         Some("error") => {
             let error = value.get("error").cloned().unwrap_or(Value::Null);
@@ -859,7 +930,7 @@ mod unit {
     use super::*;
 
     fn ting() -> Value {
-        json!({"type": "calc.mention.received", "for": "6667d4b4-1f0b-4c8e-9a52-0d0d6f8c2a11", "key": "k-1",
+        json!({"type": "calc.mentionReceived", "for": "6667d4b4-1f0b-4c8e-9a52-0d0d6f8c2a11", "key": "k-1",
                "data": {"sheet": {"id": "k3j9xq2mpa7d", "title": "Q3"}}, "metadata": {}})
     }
 
@@ -882,7 +953,7 @@ mod unit {
         let ok = prepare(&ting()).unwrap();
         assert_eq!(ok.key, "k-1");
         assert_eq!(serde_json::from_str::<Value>(&ok.text).unwrap(), ting());
-        let without_metadata = json!({"type": "calc.sheet.shared", "for": "6667d4b4-1f0b-4c8e-9a52-0d0d6f8c2a11", "key": "x", "data": {}});
+        let without_metadata = json!({"type": "calc.sheetShared", "for": "6667d4b4-1f0b-4c8e-9a52-0d0d6f8c2a11", "key": "x", "data": {}});
         assert!(prepare(&without_metadata).is_ok());
         let bad = |patch: Value| {
             let mut t = ting();
@@ -897,9 +968,9 @@ mod unit {
         };
         for patch in [
             json!({"type": null}),
-            json!({"type": "calc.mention"}),
+            json!({"type": "calc.mention.received"}),
             json!({"type": "Calc.mention.received"}),
-            json!({"type": "calc.mention.received.again"}),
+            json!({"type": "calc.mentionReceived.again"}),
             json!({"for": "c:ada"}),
             json!({"for": null}),
             json!({"key": ""}),
@@ -940,7 +1011,7 @@ mod unit {
     fn answers() {
         let ok = json!({"op": "accepted", "request_id": "r", "id": "ting_1", "created_at": "2026-10-17T03:45:33.114Z",
                         "status": "accepted", "key": "k", "silent": false});
-        assert_eq!(accepted(&ok, "k").unwrap(), Accepted { id: "ting_1".into(), created_at: "2026-10-17T03:45:33.114Z".into(), silent: false });
+        assert_eq!(accepted(&ok, "k").unwrap(), Accepted { id: "ting_1".into(), created_at: "2026-10-17T03:45:33.114Z".into(), silent: false, blocked: false });
         assert!(matches!(accepted(&ok, "other"), Err(Error::Protocol(_))));
         let mut no_silent = ok.clone();
         no_silent.as_object_mut().unwrap().remove("silent");

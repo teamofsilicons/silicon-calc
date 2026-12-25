@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, Minus, Star, UserRound, File } from "lucide-react";
+import { Check, Minus, Star, File } from "lucide-react";
+import { PersonChip } from "@/components/people/people";
 import type { SheetController } from "@/lib/sheet/controller";
 import { cellName } from "@/lib/sheet/address";
 import { checkboxState } from "@/lib/sheet/cell-controls";
@@ -63,7 +64,7 @@ export function CellControls({ engine, controller }: { engine: GridEngine; contr
           onChange={event => { controller.setControlValue(row, col, event.target.value); controller.focusGrid?.(); }}>
           {!control.options.includes(value) ? <option value={value} disabled>{value || "Choose…"}</option> : null}
           {control.options.map(option => <option key={option} value={option}>{option}</option>)}
-        </select> : control.kind === "rating" ? <div className={styles.cellRating} role="radiogroup" aria-label={`Rating ${address}`}>{[1,2,3,4,5].map(n => <button key={n} type="button" role="radio" aria-label={`${n} ${n === 1 ? "star" : "stars"}`} aria-checked={Number(value) === n} disabled={disabled} tabIndex={selected && (Number(value) === n || (!Number(value) && n === 1)) ? 0 : -1} onPointerDown={e=>{e.preventDefault();select();}} onClick={()=>{controller.setControlValue(row,col,Number(value) === n ? 0 : n);controller.focusGrid?.();}} onKeyDown={e=>{if(e.key === "ArrowRight" || e.key === "ArrowLeft"){e.preventDefault();controller.setControlValue(row,col,Math.max(0,Math.min(5,n+(e.key === "ArrowRight" ? 1 : -1))));}}}><Star size={14} fill={Number(value) >= n ? "currentColor" : "none"} aria-hidden="true" /></button>)}</div> : <div className={styles.cellChip} data-sq="surface" onPointerDown={()=>select()}>{control.kind === "person" ? <UserRound size={13} aria-hidden="true"/> : <File size={13} aria-hidden="true"/>}{control.kind === "file" && /^(https?:\/\/|\/s\/)/i.test(value) ? <a href={value} target="_blank" rel="noopener noreferrer" aria-label={`Open file ${address}: ${value}`} title={value}>{value.split("/").filter(Boolean).pop() || value}</a> : <span title={value}>{value || (control.kind === "person" ? "Person" : "File")}</span>}</div>}
+        </select> : control.kind === "rating" ? <div className={styles.cellRating} role="radiogroup" aria-label={`Rating ${address}`}>{[1,2,3,4,5].map(n => <button key={n} type="button" role="radio" aria-label={`${n} ${n === 1 ? "star" : "stars"}`} aria-checked={Number(value) === n} disabled={disabled} tabIndex={selected && (Number(value) === n || (!Number(value) && n === 1)) ? 0 : -1} onPointerDown={e=>{e.preventDefault();select();}} onClick={()=>{controller.setControlValue(row,col,Number(value) === n ? 0 : n);controller.focusGrid?.();}} onKeyDown={e=>{if(e.key === "ArrowRight" || e.key === "ArrowLeft"){e.preventDefault();controller.setControlValue(row,col,Math.max(0,Math.min(5,n+(e.key === "ArrowRight" ? 1 : -1))));}}}><Star size={14} fill={Number(value) >= n ? "currentColor" : "none"} aria-hidden="true" /></button>)}</div> : <div className={styles.cellChip} data-sq="surface" onPointerDown={()=>select()}>{control.kind === "person" ? <PersonChip value={value} /> : <><File size={13} aria-hidden="true"/>{/^(https?:\/\/|\/s\/)/i.test(value) ? <a href={value} target="_blank" rel="noopener noreferrer" aria-label={`Open file ${address}: ${value}`} title={value}>{value.split("/").filter(Boolean).pop() || value}</a> : <span title={value}>{value || "File"}</span>}</>}</div>}
 
       </div>;
     });

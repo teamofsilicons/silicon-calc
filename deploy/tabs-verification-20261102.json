@@ -1,0 +1,55 @@
+{
+  "verified_at": "2026-11-02T17:26:16.515706+00:00",
+  "release": "source-eadccf6250fdefea975a",
+  "baseline_release": "source-cd3183cd49ec91895cbb",
+  "url": "https://calc.teamofsilicons.com",
+  "source_archive_sha256": "e98f4219abaf21d0d6840058a633ed74207620bf888804f063e5cd04736b5a4b",
+  "overlay_files": [
+    "web/components/sheet/tab-bar.tsx",
+    "web/components/sheet/editor.module.css",
+    "web/e2e/tabs.spec.ts"
+  ],
+  "checks": {
+    "typecheck": true,
+    "lint": true,
+    "unit_tests_passed": 56,
+    "local_build": true,
+    "linux_arm64_build": true,
+    "browser_tests_passed": 3,
+    "browser_setup_passed": true,
+    "browser_backend": "local Accounts with Calc development mock",
+    "local_double_click_rename": true,
+    "local_touch_and_read_only": true,
+    "live_normal_click_selects_without_menu": true,
+    "live_right_click_opens_menu": true,
+    "live_arrow_opens_menu": true,
+    "live_switch_dismisses_menu": true,
+    "live_browser_access": "anonymous read-only temporary sheet",
+    "live_assets_match_tested_build": true,
+    "candidate_and_live_routing": true,
+    "public_web_status": 200,
+    "public_api_readiness_status": 204,
+    "temporary_sheet_public_disabled_and_trashed": true
+  },
+  "native_binaries_changed": false,
+  "web_build_id": "j-nL6X2XHId97wOoay656",
+  "manifest_sha256": "2e92eeb3e80d53df7172ea8c33ed9cfd16b7b9eaf2dc78f12bcaa0a724a5e1c3",
+  "deployment_backup": {
+    "name": "backup-20261102T172304Z-64a310a0",
+    "s3_prefix": "s3://silicon-calc-production-artifacts-kjimieyvqzeh/backups/backup-20261102T172304Z-64a310a0/",
+    "archive_sha256": "a62342f94452ecfb68e2b65bbd6b54b421c2c3b0b1f3cbb92264efb84b73350c",
+    "postgres_sha256": "30a3a6c60cab2512387387b131098f2a1df0adc993a4463288e023ac777234e9",
+    "created_at": "20261102T172304Z"
+  },
+  "stage_command_id": "4deecc4b-3ff7-48c4-acaa-20d1c5d8481f",
+  "candidate_command_id": "4fea1551-bf1b-4f13-b4c9-cd2e0af45366",
+  "install_command_id": "8aa21b37-657f-4fe6-82c9-cf2826500673",
+  "recovery": {
+    "observed_instance_type": "t4g.micro",
+    "remote_build_cancelled_after_out_of_memory": true,
+    "instance_rebooted": true,
+    "prior_release_recovered_before_install": true,
+    "final_build_platform": "linux/arm64 container on local Mac"
+  },
+  "evidence": ".dev/tabs-20261102"
+}

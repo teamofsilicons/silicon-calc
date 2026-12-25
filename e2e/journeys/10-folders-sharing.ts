@@ -49,7 +49,7 @@ export default journey('Folders, shared folders, Silicons owning sheets, and tra
     since = await w.ting.seq();
     const sharing = await ada.api.post(`/v1/folders/${finance.id}/sharing`, { json: { invite: [si.id], role: 'viewer', notify: true } });
     assert.equal(sharing.members.find((m: any) => m.account.uuid === si.uuid)?.role, 'viewer');
-    const t = await w.ting.wait({ for: si.uuid, type: 'calc.sheet.shared', after: since });
+    const t = await w.ting.wait({ for: si.uuid, type: 'calc.sheetShared', after: since });
     assert.ok(JSON.stringify(t.data).includes(finance.id), `the ting names the folder (${JSON.stringify(t.data).slice(0, 300)})`);
   });
 
@@ -94,7 +94,7 @@ export default journey('Folders, shared folders, Silicons owning sheets, and tra
     assert.equal(notes.owner.uuid, si.uuid);
     assert.equal(notes.role, 'owner');
     await si.api.post(`/v1/sheets/${notes.id}/sharing`, { json: { invite: [grace.id], role: 'commenter', notify: true } });
-    const t = await w.ting.wait({ for: grace.uuid, type: 'calc.sheet.shared', after: since });
+    const t = await w.ting.wait({ for: grace.uuid, type: 'calc.sheetShared', after: since });
     assert.equal(t.data.sheet?.id, notes.id);
   });
 
@@ -102,7 +102,7 @@ export default journey('Folders, shared folders, Silicons owning sheets, and tra
   j.step('the Carbon comments on the Silicon\'s sheet, and the Silicon, its owner, is told', async () => {
     ntab = (await grace.api.get<Sheet>(`/v1/sheets/${notes.id}`)).tabs![0]!.id;
     await grace.api.post(`/v1/sheets/${notes.id}/comments`, { json: { tab: ntab, range: 'A1', body: 'Can you add the Q3 totals here?' } }, 201);
-    const t = await w.ting.wait({ for: si.uuid, type: 'calc.comment.created', after: since });
+    const t = await w.ting.wait({ for: si.uuid, type: 'calc.commentCreated', after: since });
     assert.equal(t.data.comment?.author?.id, grace.id);
   });
 

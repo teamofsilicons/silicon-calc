@@ -9,6 +9,7 @@ import { Page, PageHeader, Cluster } from "@/components/foundation/layout/layout
 import { AccountChip } from "@/components/foundation/account/account-chip";
 import { Button } from "@/components/silicon-ui/button/button";
 import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
+import { PeoplePicker } from "@/components/people/people";
 import { Input } from "@/components/silicon-ui/input/input";
 import { SearchField } from "@/components/silicon-ui/search-field/search-field";
 import { HoldToConfirm } from "@/components/silicon-ui/hold-to-confirm/hold-to-confirm";
@@ -94,7 +95,7 @@ function ActionDialog({ action, folderId, onClose, onDone }: { action: Exclude<A
   };
   const title = action.kind === "folder" ? "New folder" : action.kind === "rename" ? "Rename" : action.kind === "move" ? "Move" : action.kind === "transfer" ? "Transfer ownership" : action.kind === "trash" ? "Move to trash" : "Delete forever";
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent title={title} description={item ? titleOf(item) : "Keep related sheets together."}><form className={styles.form} onSubmit={event => { event.preventDefault(); void run(); }}>
-    {action.kind === "folder" || action.kind === "rename" || action.kind === "transfer" ? <Input autoFocus label={action.kind === "transfer" ? "New owner's c: or si: id" : "Name"} value={text} onChange={event => setText(event.target.value)} /> : null}
+    {action.kind === "transfer" ? <PeoplePicker autoFocus label="New owner's c: or si: id" value={text} onChange={setText} /> : action.kind === "folder" || action.kind === "rename" ? <Input autoFocus label="Name" value={text} onChange={event => setText(event.target.value)} /> : null}
     {action.kind === "transfer" ? <p>The recipient must accept before ownership changes.</p> : null}
     {action.kind === "move" ? <><p>Destination: {chosen.data?.folder.name ?? "My sheets"}</p>{destination ? <Button type="button" variant="ghost" onClick={() => setDestination(chosen.data?.folder.parent_id ?? null)}>Up one folder</Button> : null}{destinations.data?.folders.filter(folder => folder.id !== item?.value.id).map(folder => <Button type="button" key={folder.id} variant="ghost" onClick={() => setDestination(folder.id)}><FolderIcon size={16} aria-hidden="true" />{folder.name}</Button>)}</> : null}
     {action.kind === "trash" ? <p>You can restore it from the trash.{item?.kind === "folder" ? " Everything in this folder moves with it." : ""}</p> : null}

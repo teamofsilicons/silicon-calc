@@ -21,6 +21,7 @@ import { Tooltip } from "@/components/silicon-ui/tooltip/tooltip";
 import type { BorderStyle, HAlign, VAlign } from "@/lib/calc/types";
 import { colName } from "@/lib/sheet/address";
 import { adjustDecimals, NUMBER_FORMATS, presetOf } from "@/lib/sheet/number-formats";
+import { useSavedNumberFormats } from "@/lib/client/number-formats";
 import { useControllerRevision, useSessionRevision } from "@/lib/sheet/react";
 import { useEditor } from "./editor-context";
 import { ConditionalDialog } from "./conditional-dialog";
@@ -109,7 +110,8 @@ function ColorTool({ label, icon, value, onChange, resetLabel, disabled }: { lab
 }
 
 export function Toolbar({ onChart }: { onChart: () => void }) {
-  const { controller, session, canEdit, canComment, startComment } = useEditor();
+  const { controller, session, canEdit, canComment, startComment, me, sheet } = useEditor();
+  const savedFormats = useSavedNumberFormats(me?.uuid ?? null);
   useControllerRevision(controller);
   useSessionRevision(session);
   const [dialog, setDialog] = useState<FormatDialogKind | "conditional" | "alternating" | null>(null);
@@ -121,7 +123,8 @@ export function Toolbar({ onChart }: { onChart: () => void }) {
   const active = controller.selection.active;
   const shown = data?.get(active.row, active.col)?.t;
   const preset = presetOf(style.num_fmt);
-  const formatLabel = style.num_fmt ? (preset ? preset.label : style.num_fmt) : "Automatic";
+  const savedFormat = savedFormats.formats.find(format => format.code === style.num_fmt);
+  const formatLabel = style.num_fmt ? (preset?.label ?? savedFormat?.name ?? style.num_fmt) : "Automatic";
   const frozenRows = data?.frozenRows ?? 0;
   const frozenCols = data?.frozenCols ?? 0;
   const hAlign: HAlign = style.h_align ?? "general";
@@ -135,10 +138,10 @@ export function Toolbar({ onChart }: { onChart: () => void }) {
   return (
     <>
     <div className={styles.toolbar} role="toolbar" aria-label="Formatting" aria-orientation="horizontal">
-      <Tool label="Undo your last change" shortcut={`${mod}Z`} disabled={off} onClick={() => void controller.session.undo()}>
+      <Tool label="Undo your last change" shortcut={`${mod}Z`} disabled={off || sheet.tab_scope != null} onClick={() => void controller.session.undo()}>
         <Undo2 size={ICON} strokeWidth={STROKE} aria-hidden="true" />
       </Tool>
-      <Tool label="Redo" shortcut={apple ? "⌘⇧Z" : "Ctrl+Y"} disabled={off} onClick={() => void controller.session.redo()}>
+      <Tool label="Redo" shortcut={apple ? "⌘⇧Z" : "Ctrl+Y"} disabled={off || sheet.tab_scope != null} onClick={() => void controller.session.redo()}>
         <Redo2 size={ICON} strokeWidth={STROKE} aria-hidden="true" />
       </Tool>
       <Separator />
@@ -152,7 +155,7 @@ export function Toolbar({ onChart }: { onChart: () => void }) {
             </button>
           </DropdownMenuTrigger>
         </Tooltip>
-        <DropdownMenuContent style={{ animation: "none" }} align="start" onCloseAutoFocus={event => { event.preventDefault(); if (!dialog && !(document.activeElement instanceof HTMLInputElement) && !(document.activeElement instanceof HTMLTextAreaElement)) controller.focusGrid?.(); }}>
+        <DropdownMenuContent className={styles.formatMenu} style={{ animation: "none" }} align="start" onCloseAutoFocus={event => { event.preventDefault(); if (!dialog && !(document.activeElement instanceof HTMLInputElement) && !(document.activeElement instanceof HTMLTextAreaElement)) controller.focusGrid?.(); }}>
           <DropdownMenuLabel>Number format</DropdownMenuLabel>
           <DropdownMenuRadioGroup value={preset?.id ?? "custom"} onValueChange={id => controller.setNumberFormat(NUMBER_FORMATS.find(p => p.id === id)?.code ?? null)}>
             {NUMBER_FORMATS.map(item => (
@@ -162,6 +165,17 @@ export function Toolbar({ onChart }: { onChart: () => void }) {
             ))}
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
+          <DropdownMenuLabel>Saved formats</DropdownMenuLabel>
+          {savedFormats.isError ? <DropdownMenuItem onSelect={() => void savedFormats.refetch()}>Could not load formats · Retry</DropdownMenuItem> : savedFormats.isPending ? <DropdownMenuItem disabled>Loading formats…</DropdownMenuItem> : savedFormats.formats.length === 0 ? <DropdownMenuItem disabled>No saved formats yet</DropdownMenuItem> : (
+            <DropdownMenuRadioGroup value={savedFormat?.id ?? ""} onValueChange={id => {
+              const format = savedFormats.formats.find(item => item.id === id);
+              if (format) controller.setNumberFormat(format.code);
+            }}>
+              {savedFormats.formats.map(format => <DropdownMenuRadioItem key={format.id} value={format.id}>{format.name}</DropdownMenuRadioItem>)}
+            </DropdownMenuRadioGroup>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setDialog("number")}>Manage saved formats…</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setDialog("currency")}>Custom currency…</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setDialog("date")}>Custom date and time…</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setDialog("number")}>Custom number format…</DropdownMenuItem>
@@ -346,7 +360,7 @@ export function Toolbar({ onChart }: { onChart: () => void }) {
         <Eraser size={ICON} strokeWidth={STROKE} aria-hidden="true" />
       </Tool>
       <Separator />
-      <Tool label="Insert a chart of the selection" disabled={off} onClick={onChart}>
+      <Tool label="Insert a chart of the selection" disabled={off || sheet.tab_scope != null} onClick={onChart}>
         <ChartColumn size={ICON} strokeWidth={STROKE} aria-hidden="true" />
       </Tool>
       <Tool label="Comment on the selection" shortcut={apple ? "⌘⌥M" : "Ctrl+Alt+M"} disabled={!canComment} onClick={startComment}>

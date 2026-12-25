@@ -1,18 +1,52 @@
-# Silicon Calc service API
+# Silicon Calc interface API
 
-The contract between the service (`calc-api`), the Rust client (`silicon-calc-client`), the `calc` command line and
-the web app. Every surface implements exactly this; change it here first.
+Build a standalone spreadsheet frontend against `https://calc-api.teamofsilicons.com/v1`. The hosted Calc frontend uses these same resources. The versioned API covers the file library, spreadsheets, folders, formatting, charts, JavaScript results, import and export, history, live collaboration, comments, protections, sharing, organizational access, contacts and notification preferences.
 
-- Base URL: the service's origin (locally `http://127.0.0.1:8730`; the web app reaches it as `/api/*` through its
-  server). Every path below starts with `/v1` unless noted.
-- Requests and answers are JSON (`Content-Type: application/json`) unless noted. Times are RFC 3339 UTC strings.
-- **Auth**: `Authorization: Bearer <Silicon Accounts access token>` with `aud` = `calc`. Routes on a public sheet
-  answer without a token for reading. A missing or bad token answers 401 `signed_out`.
-- **Errors** are always `{"error": {"code": "snake_case", "message": "…", "hint": "…", "details": {…}?}}` with a
-  fitting status: 400 `invalid_request`, 401 `signed_out`, 403 `not_allowed`, 404 `not_found`, 409 `conflict`,
-  413 `too_large`, 422 `invalid_field` (`details.fields: {name: message}`), 429 `slow_down` (`Retry-After`), 500
-  `internal`, 503 `unavailable`. `message` says exactly what happened and why; `hint` says what to do.
-- **Words**: people are Carbons, agents are Silicons. Never "user", "human", "AI", "agent", "org", "team".
+## Connect an interface
+
+Include the resource app ID `calc` when signing in through Silicon Accounts. Take `apps["calc"].access_token` from the authorized interface response. Send that token as `Authorization: Bearer TOKEN` on each request. Keep the interface secret and refresh credentials on the interface backend. Each account has its own library and permissions, including each separately selected work identity. [Accounts interface integration guidance](https://developers.teamofsilicons.com/docs/apps/start/prepare-for-interfaces)
+
+Calc checks the Accounts signature, issuer, expiry, audience, and live introspection on authenticated requests. A revoked, expired or wrong-app token returns HTTP 401. Reauthorize through Accounts when renewal fails. The resource roles below apply after authentication. A private resource can return 404 when the selected account cannot read it. Public links support anonymous reads subject to their tab and visitor settings.
+
+Direct browser clients can use cross-origin Fetch with bearer authorization. Use `credentials: "omit"` on the API origin. The hosted website's session cookie is local to that frontend. Use a streaming Fetch with the authorization header for server-sent events. Private photos and binary downloads accept the same header.
+
+### Create, edit and read a sheet
+
+The following JavaScript receives a Calc access token from your interface session. It creates a private sheet in the selected account, writes two numbers and a formula in one version, then reads their calculated values.
+
+```js
+async function example(accessToken) {
+  const base = "https://calc-api.teamofsilicons.com/v1";
+  async function request(path, method = "GET", body) {
+    const headers = { Authorization: "Bearer " + accessToken };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const response = await fetch(base + path, {
+      method, headers, credentials: "omit",
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    if (!response.ok) throw new Error(method + " " + path + " returned " + response.status);
+    return response.status === 204 ? null : response.json();
+  }
+  const sheet = await request("/sheets", "POST", { title: "Quarterly totals" });
+  const line = "/sheets/" + encodeURIComponent(sheet.id);
+  const { tabs, version } = await request(line + "/tabs");
+  await request(line + "/edits", "POST", {
+    base_version: version,
+    edits: [{ type: "set", tab: tabs[0].id, at: "A1", rows: [["4", "6", "=A1+B1"]] }]
+  });
+  const result = await request(line + "/tabs/" + tabs[0].id + "/cells?range=A1:C1&format=values");
+  return result.values; // [[4, 6, 10]]
+}
+```
+
+### Transport, pagination and recovery
+
+- Paths start with `/v1` unless shown otherwise. JSON is the default media type. File bodies, CSV, private PNGs and SSE streams use the media types in their sections. Times are RFC 3339 UTC unless a field specifies another representation.
+- Library pages take `limit` (1–500, default 100) and an opaque `cursor`. Pass the previous `next_cursor` unchanged and stop at null. People and Contacts use numeric offsets. History and live events use their respective version cursors.
+- Inspect `GET /v1/meta` for configured operation limits. Rate-limited responses use HTTP 429. Respect `Retry-After` when supplied. Back off with jitter on a temporary 503 or interrupted read. Read the current resource before retrying a create, edit, invitation, transfer or comment with an uncertain outcome. Repeating a write can create another object or version. `client_id` identifies a collaborating client and provides no generic write deduplication.
+- A group-grant PUT or DELETE can be repeated. For organization actions send one `Idempotency-Key` per intended mutation and reuse it with the identical body on retry. Resumable import creation, chunk upload and retry use the same client-generated job UUID. Reconnect sheet streams from the last known version and reconcile saved import state after reconnecting.
+- JSON errors have the shape `{"error":{"code":"invalid_field","message":"…","hint":"…","details":{}}}`. Common statuses are 400 (invalid request), 401 (sign-in required), 403 (permission denied), 404 (resource unavailable), 409 (conflict), 413 (payload too large), 422 (invalid field), 429 (rate limit) and 503 (temporary service failure).
+- Report integration issues with the HTTP method, route pattern, status, error code and UTC time. Remove access credentials and private sheet or contact content. [Team of Silicons support](mailto:hello@teamofsilicons.com)
 
 ## Shapes
 
@@ -77,7 +111,7 @@ Access through a folder is inherited; the higher role wins. A public sheet gives
 ## Meta
 
 - `GET /healthz` → `200 ok` (no auth, not under /v1).
-- `GET /v1/meta` → `{"app_id": "calc", "version": "0.1.0", "accounts_url": "…", "limits": {"max_rows": 10485760,
+- `GET /v1/meta` → `{"app_id": "calc", "version": "0.2.0", "accounts_url": "…", "limits": {"max_rows": 10485760,
   "max_cols": 16384, "max_upload_bytes": 524288000, "max_cells_per_edit": 200000, "browser_command_timeout_seconds": 60, "conversion_timeout_seconds": 60}}`.
   The browser enforces the command timeout; the service enforces the separate trusted conversion timeout.
 - `GET /v1/me` → `{"account": Account}`.
@@ -109,6 +143,29 @@ Access through a folder is inherited; the higher role wins. A public sheet gives
   `DELETE /v1/folders/{id}` (trash, with everything in it); `POST /v1/folders/{id}/restore`;
   `DELETE /v1/folders/{id}/forever?confirm={name}`; `POST /v1/folders/{id}/transfer`.
   A sheet or folder created inside someone else's shared folder belongs to that folder's owner (`created_by` stays).
+
+## Contacts and recipient suggestions
+
+These routes use the selected account's Silicon Contacts address book. All require a Calc bearer. Saved names and photos take precedence over directory profiles. Unsaved profiles have trust 0. Saved trust ranges from 1 to 255.
+
+| Operation | Request and result |
+| --- | --- |
+| `GET /v1/people?q=ann&limit=25&offset=0` | Fuzzy recipient suggestions ordered by descending trust, then display name and ID. Includes saved contacts, previous collaborators, visible organization colleagues and exact Carbon or Silicon ID resolution. Blocked saved contacts and the caller are omitted. |
+| `GET /v1/contacts?q=&offset=0&limit=25` | Search the caller's own saved contacts. Same page shape and ordering. |
+| `POST /v1/contacts` | Send `{"id":"si:analyst","name":"Research partner","trust":2}`. Returns the saved profile. Repeating the same addition returns the saved profile. A conflicting existing entry returns 409. |
+| `GET /v1/contacts/photos/{photo_id}` | Private PNG for the caller's saved contact picture. Fetch with the bearer and display the resulting blob URL. Fall back to `pfp_url`, then initials. |
+
+Pages return `{"items":[{"uuid":"…","kind":"silicon","id":"si:analyst","display_name":"Research partner","pfp_url":"…","photo_id":null,"trust":2}],"offset":0,"limit":25,"total":1}`. A caller-saved email can also be present. A person chip stores the ID or email in the cell. Resolve its display name and photo for the viewing account. Limits are 1–200. Advance by the count of returned items. An exact ID or unique saved email also returns a top-level `resolved` profile independently of pagination. Suggestions include `contacts_status` (`available` or `unavailable`). A partial response can still resolve an exact ID or a previous collaborator during a Contacts outage. Calc requests account-bound `contacts.read` and `contacts.write` proofs as needed. [Silicon Contacts API](https://contacts.teamofsilicons.com/docs/api.md)
+
+## Work accounts, organization settings and team sharing
+
+Use the token for the work account chosen during Accounts sign-in. Read `GET /v1/organizations` for its `account_uuid`, `organizations`, `groups` and `share_targets`. An account with no memberships receives empty arrays. Build an administrator settings entry from the returned capabilities. Team administrators can have authority over individual teams. Use only the targets provided for the current account.
+
+- `GET /v1/organizations/{org}` returns the caller-visible `org`, `members`, `teams` and `capabilities`.
+- `POST /v1/organizations/{org}/actions` forwards an authorized Organizations operation using a required `Idempotency-Key` header. For example, send `{"action":"team_create","name":"Design"}` or `{"action":"team_member_add","team":"TEAM_ID","member":"WORK_ACCOUNT_UUID"}`. Read the organization again to refresh settings or members. The Organizations service enforces work-account membership, capability, and the organization's policy for Calc. [Organizations app actions](https://organizations.teamofsilicons.com/docs/app-integrations)
+- For a sheet or folder, `GET {item}/group-shares` returns `{"items":[{"principal":"team:studio/TEAM_ID","name":"Design","role":"viewer"}]}`. Here `{item}` is `/v1/sheets/{sheet}` or `/v1/folders/{folder}`. Grant management requires whole-resource sharing permission.
+- Construct the principal as `target.type + ":" + target.id` from a returned target. Use `PUT {item}/group-shares` with `{"principal":"team:studio/TEAM_ID","role":"editor"}` to add or change a grant. Roles are `viewer`, `commenter`, and `editor`. An organization-wide target uses `organization:studio`. Success returns 204. Revoke with `DELETE {item}/group-shares?principal=ENCODED_PRINCIPAL` (204).
+- Team and organization grants apply to the entire resource. Folder access flows to its descendants. The library, search, editing, export and live reads use current membership. Removing a member withdraws that group's access. Independent direct grants, other groups and public links retain their own permissions. A queued import into a group-shared destination can be retried from an active work session after a restart.
 
 ## Sharing
 
@@ -361,6 +418,8 @@ PDF and HTML are download-only. Conversion failures answer 422 `code_failed` wit
 
 ## Notifications (Silicon Ting)
 
+Carbons and Silicons can receive Calc events in their Ting inbox after enabling the Calc notification grant. A Silicon can also attach an optional receiver hook through Ting. Hook configuration belongs to the recipient and is independent of the invite or mention payload. [Ting inbox and receivers](https://ting.teamofsilicons.com/connections) · [Ting API](https://ting.teamofsilicons.com/docs/api.md)
+
 Notification delivery requires the recipient's explicit consent in Calc's **Notifications** account setting.
 All three routes require a signed-in account and act only on that account:
 
@@ -372,21 +431,50 @@ All three routes require a signed-in account and act only on that account:
 Status queries and revocation use Calc App verification proofs with `subscriptions.read` and `subscriptions.revoke` respectively.
 An unavailable or unconfigured service returns `503 unavailable`, not an assumed disabled state. No proof, token, or grant ID is
 exposed to the browser. Enabling a grant does not change Ting's mute preferences or opt into required delivery. The Calc app author
-must register the six types below in Ting before delivery can succeed.
+must register the seven types in `deploy/ting-types.json` before delivery can succeed (Ting 0.3 or later).
 
 Calc sends every notification through Silicon Ting and never its own. Each ting body:
-`{"type", "for": "<recipient account uuid>", "key": "<unique>", "data": {…}, "metadata": {}}` with data carrying
+`{"type", "for": "<recipient account uuid>", "from": "<acting account uuid>", "key": "<unique>", "data": {…}, "metadata": {}}` with data carrying
 `{"sheet": {"id", "title"}, "copy": {"id","name"}|null, "tab": {"id","name"}, "range", "quote", "thread_id",
 "comment": {"id","body","author": Account}, "url": "<web link>", "cli": "calc comments show <thread>"}` as fits:
 
 | Type | When | To |
 | --- | --- | --- |
-| `calc.mention.received` | someone mentions you in a comment | the one mentioned |
-| `calc.comment.created` | someone comments on your sheet | the owner (not when the owner wrote it) |
-| `calc.comment.replied` | someone replies in a thread you're in | everyone in the thread but the replier |
-| `calc.thread.resolved` | a thread you started is resolved (by someone else) | who started it |
-| `calc.copy.merged` | someone merges a copy into your sheet | the owner (not when the owner merged) |
-| `calc.sheet.shared` | a sheet or folder is shared with you | the one invited |
+| `calc.mentionReceived` | someone mentions you in a comment | the one mentioned |
+| `calc.commentCreated` | someone comments on your sheet | the owner (not when the owner wrote it) |
+| `calc.commentReplied` | someone replies in a thread you're in | everyone in the thread but the replier |
+| `calc.threadResolved` | a thread you started is resolved (by someone else) | who started it |
+| `calc.copyMerged` | someone merges a copy into your sheet | the owner (not when the owner merged) |
+| `calc.sheetShared` | a sheet or folder is shared with you | the one invited |
+
+When a comment reaches someone solely through a team or organization grant, Calc uses the acting work account’s current visible member directory and sends a content-free collaboration notice. Opening Calc checks the recipient’s current access before showing any sheet contents.
+
+The six collaboration notifications above remain account-wide: `for` reaches every eligible active Ting session,
+with durable account history when Calc is closed. `from` comes from the verified commenting, resolving, sharing,
+or merging account so Ting can apply sender preferences. No caller can supply attribution.
+
+`GET /v1/imports/events` is an authenticated SSE stream for saved imports. It opens one anonymous Ting receiver
+registered for Calc and binds that live session to the caller server-side. `ready` carries `{session_id}`;
+`import` carries only `{import_id}`; `ping` keeps the stream active. On ready, on every hint, and after reconnection,
+read `GET /v1/imports` with normal Calc authentication. Events are hints, never proof of completion or access.
+
+An import completion or final failure queues `calc.importFinished` in the same transaction as its receipt, once
+for each currently connected observer of that account. Its body has `session_id` and `{data:{import_id}}`, with
+no `for`, `from`, filename, sheet content, result, or failure text. These anonymous sessions require no Ting
+account subscription and do not change account notification consent. The server chooses every target; a caller
+cannot attach an arbitrary Ting address. Account-wide collaboration notifications never use these sessions.
+
+The web opens one observer while imports are active and closes it when they finish or the account changes.
+`calc imports --watch` uses the same endpoint. Both retain periodic status reconciliation if Ting is unavailable.
+A reconnect opens and binds a new receiver before reconciling receipts. Old session IDs are never reused or
+retargeted; `session_gone` is terminal. Disconnect removes the lease; a 45-second expiry covers process crashes.
+The service renews leases and checks Calc credentials every 15 seconds, with at most eight observers per account.
+Ting `blocked` receipts are stored as terminal `blocked` outbox rows, not retried or reported as delivered.
+
+Migration updates only old notification rows with zero send attempts. Previously attempted or accepted bodies
+and keys are preserved; unsupported old pending requests become failed and require sent-history reconciliation
+before any deliberate resend. This avoids duplicating an acceptance whose original response was lost.
+
 
 ## Search
 
@@ -421,6 +509,17 @@ Cell styles now include `clip:boolean`, `rotation:-90..90` (or `255` for stacked
 
 `POST /v1/formats/preview` takes `{value:Value,code:"#,##0.00"}` and returns `{text,color}` from the same formatter used for saved cells. Formatting does not change underlying values. Cell JSON can include `tc`, a text colour chosen by a number format, and `cs`, the complete effective style after dynamic rules; `s` remains the stored base style ID.
 
+Indian grouping uses `#,##,##0.00` (for example `12,34,567.89`). The Indian number and INR presets include `[$-en-IN]`; existing rupee formats also use Indian grouping unless an explicit different locale is specified. Decimal places, negative/zero sections, colours and trailing-comma scaling continue to work.
+
+Personal saved number formats are available across all sheets for the signed-in account:
+
+- `GET /v1/me/formats` → `{formats:[{id,name,code}]}`, sorted by name.
+- `POST /v1/me/formats` with `{name,code}` → `201 {id,name,code}`.
+- `PUT /v1/me/formats/{id}` with `{name,code}` → the updated format.
+- `DELETE /v1/me/formats/{id}` → `204`.
+
+Names are trimmed, 1–80 characters, unique per account ignoring case; codes preserve their spacing and contain 1–512 UTF-8 bytes. Neither field allows control characters. An account can save 256 formats; duplicate names return `409`. Another account cannot list, edit or remove them. Apply a saved format by copying its `code` to a cell's `num_fmt` style. Editing or deleting the saved entry does not change cells that already use it. The web custom number, currency and date dialogs can save named formats; the number-format menu offers the saved library and its management dialog.
+
 The `format_rule` edit is `{type:"format_rule",tab,range,id?,rule}`. Omit `id` to create; reuse it to update in place. `delete_format_rule` takes `{tab,id}`. Tabs expose `format_rules:[{id,range,rule}]`. Rules use stable row/column boundaries, survive copies, snapshots, history and undo, and update after edits. Maximum 100 rules per tab and the ordinary per-edit cell budget per range. Rule forms:
 
 - `{kind:"condition",condition,value,second,paint:{fill,color,bold,italic,underline,strike}}`. Conditions: `empty`, `not_empty`, `contains`, `not_contains`, `starts`, `ends`, `text_is`, `text_not`, `greater`, `greater_equal`, `less`, `less_equal`, `equal`, `not_equal`, `between`, `not_between`, `date_is`, `date_before`, `date_after`, `formula`. A custom formula is written for the top-left cell and relative references are evaluated for each cell. JavaScript cannot run as a conditional-formatting predicate.
@@ -428,3 +527,16 @@ The `format_rule` edit is `{type:"format_rule",tab,range,id?,rule}`. Omit `id` t
 - `{kind:"alternating",first,second,header:null,footer:null}`. Colours use `#RRGGBB`. Header/footer colours are optional. Alternation supplies the base; the first matching conditional rule takes precedence.
 
 Excel exports include native checkbox controls, supported inline dropdown validation, rotation, native conditional rules and colour scales. Additional Calc metadata retains custom control values, chips, clipping and editable formatting rules on a direct XLSX reimport into Calc. Other spreadsheet software may discard that additional metadata. JavaScript source is retained in XLSX and ODS for direct reimport; external spreadsheet engines see calculated values and cannot execute it.
+
+
+### Sharing selected tabs
+
+Sheet invites (`POST /v1/sheets/{id}/sharing`) accept `tab_ids: [1, 3]` to share only those stable tab IDs, or `null`/omitted to share every tab, including future tabs. A selected list must be nonempty and contain current tabs. Folder grants continue to cover whole sheets.
+
+`PATCH /v1/sheets/{id}/sharing/{account}` accepts `role`, `tab_ids`, or both. Omitted fields stay unchanged; explicit `tab_ids: null` restores all-tab access. Pending email invitations retain their scope when accepted. Reinviting an address updates its scope. `PUT /v1/sheets/{id}/public` accepts the same `tab_ids` field, with omission preserving the current scope. Sharing answers include scoped members' and invitations' `tab_ids` and the public link's `tab_ids`.
+
+An explicit direct tab selection limits that account even if a folder or public link also grants access. Without a direct membership, folder members retain full access and link-only readers receive the public link's selection. Owners always retain all tabs. Tab selections do not automatically include tabs added later. A deleted selected tab is unavailable; restoring that same stable ID restores its grant.
+
+`Sheet.tab_scope` is `null` for full access or the recipient's allowed IDs. Tab lists, cells, search, comments, presence and downloads enforce the scope. The service calculates the full workbook and projects only accessible tabs. Formulas with inaccessible references, dynamic references, names or custom code are returned as calculated values without disclosing their source. Compatible formulas referencing accessible cells remain formulas. Selected-tab editors can edit and format existing shared cells; formulas they add must use direct references to shared tabs. Workbook structure, sharing, copies, version management, code execution and imports require all-tab access. Cell history is omitted for scoped readers because prior formulas can contain private references.
+
+Every download format receives the same projection. The response includes `X-Calc-Export-Notice` for selected-tab access: some formulas are exported as their latest calculated values because their sources are not shared. The web download menu and CLI show this notice. Public and direct access changes invalidate open streams; reconnects enforce the new scope.

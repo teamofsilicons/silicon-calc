@@ -10,11 +10,11 @@
 //! Mentions (`@c:ada`, `@si:analyst`) must name real accounts. Who hears about what, through Silicon Ting, each
 //! ting written in the same transaction as the comment, and each account told once per comment (the most
 //! specific one wins):
-//! - `calc.mention.received`: the ones mentioned (who can open the sheet);
-//! - `calc.comment.replied`: everyone in the thread (who started it, wrote in it or was mentioned in it) but the
+//! - `calc.mentionReceived`: the ones mentioned (who can open the sheet);
+//! - `calc.commentReplied`: everyone in the thread (who started it, wrote in it or was mentioned in it) but the
 //!   replier;
-//! - `calc.comment.created`: the sheet's owner, unless they wrote it;
-//! - `calc.thread.resolved`: who started the thread, when someone else resolves it.
+//! - `calc.commentCreated`: the sheet's owner, unless they wrote it;
+//! - `calc.threadResolved`: who started the thread, when someone else resolves it.
 
 use std::collections::HashSet;
 
@@ -500,6 +500,7 @@ impl Ctx {
 
 async fn ctx_for(state: &AppState, caller: Option<&Caller>, sheet: &str, copy: Option<&str>) -> ApiResult<Ctx> {
     let access = perms::sheet_access(state, caller, sheet).await?;
+    if copy.is_some() { access.require_all_tabs()?; }
     let line = lines::line_for(state, &access.sheet.id, copy).await?;
     Ok(Ctx { access, line })
 }
@@ -510,7 +511,9 @@ async fn thread_ctx(state: &AppState, caller: Option<&Caller>, thread: Uuid) -> 
     let access = perms::sheet_access(state, caller, &t.sheet_id).await.map_err(|e| {
         if e.code == "not_found" { ApiError::not_found("This comment thread") } else { e }
     })?;
+    if !access.allows_tab(t.tab_id as u32) { return Err(ApiError::not_found("This comment thread")); }
     let copy = (t.line_id != crate::ids::main_line(&t.sheet_id)).then(|| t.line_id.clone());
+    if copy.is_some() { access.require_all_tabs()?; }
     let line = lines::line_for(state, &t.sheet_id, copy.as_deref()).await?;
     Ok((Ctx { access, line }, t))
 }
@@ -654,6 +657,7 @@ async fn threads_json(state: &AppState, ctx: &Ctx, rows: &[ThreadRow], located: 
     Ok(rows
         .iter()
         .zip(located)
+        .filter(|(t, _)| ctx.access.allows_tab(t.tab_id as u32))
         .map(|(t, at)| {
             let tab = u32::try_from(t.tab_id).unwrap_or(0);
             json!({
@@ -745,16 +749,40 @@ impl TingCtx {
     }
 }
 
+#[derive(Clone, Copy)]
+enum NoticeDetail { Full, Hint }
+
+impl NoticeDetail {
+    fn payload(self, full: &Value) -> Value {
+        match self {
+            Self::Full => full.clone(),
+            Self::Hint => json!({"text": "You have a collaboration update in Silicon Calc."}),
+        }
+    }
+}
+
+async fn notification_access(state: &AppState, caller: &Caller, recipient: Uuid, sheet: &perms::SheetRow, tab: u32) -> ApiResult<Option<NoticeDetail>> {
+    if perms::can_read_tab(state, recipient, &sheet.id, tab).await? { return Ok(Some(NoticeDetail::Full)); }
+    let groups = crate::organizations::visible_recipient_groups(state, caller, recipient).await;
+    if groups.is_empty() { return Ok(None); }
+    let access = perms::sheet_roles(state, Some(recipient), std::slice::from_ref(sheet), &groups).await?;
+    if access.contains_key(&sheet.id) && perms::tab_scope(state, Some(recipient), sheet, &groups).await?.is_none_or(|ids| ids.contains(&tab)) {
+        return Ok(Some(NoticeDetail::Hint));
+    }
+    Ok(None)
+}
+
 /// Who to tell about a new comment, and the mentioned who can't open the sheet (they aren't told; the answer lists
 /// them so the author can share it with them).
 async fn recipients(
     state: &AppState,
     sheet: &perms::SheetRow,
-    author: Uuid,
+    caller: &Caller,
     mentioned: &[Account],
     participants: Option<&[Uuid]>,
-) -> ApiResult<(Vec<(Uuid, &'static str)>, Vec<Account>)> {
-    let mut told: HashSet<Uuid> = HashSet::from([author]);
+    tab: u32,
+) -> ApiResult<(Vec<(Uuid, &'static str, NoticeDetail)>, Vec<Account>)> {
+    let mut told: HashSet<Uuid> = HashSet::from([caller.uuid]);
     let mut out = Vec::new();
     let mut without = Vec::new();
     for m in mentioned {
@@ -762,21 +790,21 @@ async fn recipients(
             continue;
         }
         told.insert(m.uuid);
-        if perms::sheet_role_of(state, m.uuid, &sheet.id).await?.is_some() {
-            out.push((m.uuid, "calc.mention.received"));
+        if let Some(detail) = notification_access(state, caller, m.uuid, sheet, tab).await? {
+            out.push((m.uuid, "calc.mentionReceived", detail));
         } else {
             without.push(m.clone());
         }
     }
     if let Some(participants) = participants {
         for &p in participants {
-            if told.insert(p) && perms::sheet_role_of(state, p, &sheet.id).await?.is_some() {
-                out.push((p, "calc.comment.replied"));
+            if told.insert(p) && let Some(detail) = notification_access(state, caller, p, sheet, tab).await? {
+                out.push((p, "calc.commentReplied", detail));
             }
         }
     }
     if told.insert(sheet.owner) {
-        out.push((sheet.owner, "calc.comment.created"));
+        out.push((sheet.owner, "calc.commentCreated", NoticeDetail::Full));
     }
     Ok((out, without))
 }
@@ -786,12 +814,12 @@ async fn queue_comment_tings(
     tc: &TingCtx,
     comment: &CommentRow,
     author: &Account,
-    to: &[(Uuid, &'static str)],
+    to: &[(Uuid, &'static str, NoticeDetail)],
 ) -> ApiResult<()> {
     let data = tc.data(comment, author);
-    for (recipient, kind) in to {
+    for (recipient, kind, detail) in to {
         let key = format!("{kind}:{}:{recipient}", comment.id);
-        notify::enqueue(tx, kind, *recipient, &key, data.clone()).await?;
+        notify::enqueue_from(tx, kind, *recipient, &key, detail.payload(&data), Some(comment.author)).await?;
     }
     Ok(())
 }
@@ -851,10 +879,11 @@ async fn list(state: AppState, caller: Option<Caller>, sheet: String, copy: Opti
     let tab_filter = q.tab.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(|t| TabRef::Name(t.to_owned()));
     let handle = state.lines.open(&state, &ctx.line.id).await?;
     let anchors: Vec<Anchor> = rows.iter().map(ThreadRow::anchor).collect();
+    let scope = ctx.access.tab_ids.clone();
     let (located, tab_id) = handle
         .read(move |wb, _| {
             let tab_id = match &tab_filter {
-                Some(r) => Some(find_tab(wb, r).map(|t| t.id)),
+                Some(r) => Some(match &scope { Some(ids) => find_tab(&wb.project_tabs(ids), r).map(|t| t.id), None => find_tab(wb, r).map(|t| t.id) }),
                 None => None,
             };
             (anchors.iter().map(|a| locate(wb, a)).collect::<Vec<_>>(), tab_id)
@@ -912,9 +941,13 @@ async fn create(state: AppState, caller: Caller, sheet: String, copy: Option<Str
     }
     let mentioned = resolve_mentions(&state, &text).await?;
     let handle = state.lines.open(&state, &ctx.line.id).await?;
+    let scope = ctx.access.tab_ids.clone();
+    if let Some(ids) = scope {
+        tab = handle.read(move |wb, _| find_tab(&wb.project_tabs(&ids), &tab).map(|t| TabRef::Id(t.id))).await??;
+    }
     let placed = place_on_line(&handle, &caller, tab, target).await?;
     let author = sheets::caller_account(&state, &caller).await;
-    let (to, without) = recipients(&state, &ctx.access.sheet, caller.uuid, &mentioned, None).await?;
+    let (to, without) = recipients(&state, &ctx.access.sheet, &caller, &mentioned, None, placed.anchor.tab).await?;
     let thread_id = Uuid::now_v7();
     let now = OffsetDateTime::now_utc();
     let comment = CommentRow {
@@ -1045,7 +1078,7 @@ async fn reply(State(state): State<AppState>, caller: Caller, Path(id): Path<Str
     let mentioned = resolve_mentions(&state, &text).await?;
     let handle = state.lines.open(&state, &ctx.line.id).await?;
     let in_thread = participants(&state, &t).await?;
-    let (to, without) = recipients(&state, &ctx.access.sheet, caller.uuid, &mentioned, Some(&in_thread)).await?;
+    let (to, without) = recipients(&state, &ctx.access.sheet, &caller, &mentioned, Some(&in_thread), t.tab_id as u32).await?;
     let author = sheets::caller_account(&state, &caller).await;
     let comment = CommentRow {
         id: Uuid::now_v7(),
@@ -1107,8 +1140,8 @@ async fn edit_comment(State(state): State<AppState>, caller: Caller, Path(id): P
         if m.uuid == caller.uuid {
             continue;
         }
-        if perms::sheet_role_of(&state, m.uuid, &ctx.access.sheet.id).await?.is_some() {
-            to.push((m.uuid, "calc.mention.received"));
+        if let Some(detail) = notification_access(&state, &caller, m.uuid, &ctx.access.sheet, t.tab_id as u32).await? {
+            to.push((m.uuid, "calc.mentionReceived", detail));
         } else {
             without.push(m.clone());
         }
@@ -1183,7 +1216,7 @@ async fn set_status(state: AppState, caller: Caller, id: String, resolve: bool) 
         if resolve
             && let Some((Some(at),)) = changed
             && t.created_by != caller.uuid
-            && perms::sheet_role_of(&state, t.created_by, &ctx.access.sheet.id).await?.is_some()
+            && let Some(detail) = notification_access(&state, &caller, t.created_by, &ctx.access.sheet, t.tab_id as u32).await?
         {
             let first: Option<CommentRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "select {COMMENT_COLUMNS} from comments where thread_id = $1 and deleted_at is null order by created_at, id limit 1"
@@ -1217,8 +1250,8 @@ async fn set_status(state: AppState, caller: Caller, id: String, resolve: bool) 
                 }
             };
             data["resolved_by"] = json!(resolver);
-            let key = format!("calc.thread.resolved:{}:{}", t.id, at.unix_timestamp_nanos() / 1000);
-            notify::enqueue(&mut tx, "calc.thread.resolved", t.created_by, &key, data).await?;
+            let key = format!("calc.threadResolved:{}:{}", t.id, at.unix_timestamp_nanos() / 1000);
+            notify::enqueue_from(&mut tx, "calc.threadResolved", t.created_by, &key, detail.payload(&data), Some(caller.uuid)).await?;
         }
         tx.commit().await?;
         state.notify.wake();

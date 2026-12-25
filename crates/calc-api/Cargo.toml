@@ -50,4 +50,5 @@ hex.workspace = true
 base64.workspace = true
 
 [dev-dependencies]
+zip.workspace = true
 ed25519-dalek = "2"

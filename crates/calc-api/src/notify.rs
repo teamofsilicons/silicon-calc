@@ -45,7 +45,14 @@ pub async fn enqueue(
     key: &str,
     data: Value,
 ) -> ApiResult<()> {
-    let body = serde_json::json!({"type": kind, "for": recipient.to_string(), "key": key, "data": data, "metadata": {}});
+    enqueue_from(conn, kind, recipient, key, data, None).await
+}
+
+pub async fn enqueue_from(
+    conn: &mut sqlx::PgConnection, kind: &str, recipient: Uuid, key: &str, data: Value, from: Option<Uuid>,
+) -> ApiResult<()> {
+    let mut body = serde_json::json!({"type": kind, "for": recipient.to_string(), "key": key, "data": data, "metadata": {}});
+    if let Some(from) = from { body["from"] = serde_json::json!(from); }
     sqlx::query("insert into outbox (type, recipient, key, body) values ($1, $2, $3, $4) on conflict (key) do nothing")
         .bind(kind)
         .bind(recipient)
@@ -86,6 +93,8 @@ pub fn backoff(attempts: i32) -> Duration {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Round {
     pub sent: usize,
+    /// Ting honored a blocking preference; no delivery was made.
+    pub blocked: usize,
     /// Failed for now; tried again later.
     pub retried: usize,
     /// Failed for good.
@@ -96,7 +105,7 @@ pub struct Round {
 
 impl Round {
     pub fn handled(&self) -> usize {
-        self.sent + self.retried + self.failed
+        self.sent + self.blocked + self.retried + self.failed
     }
 }
 
@@ -121,15 +130,16 @@ pub async fn send_due(state: &AppState, sender: &dyn TingSender, limit: usize) -
         match sender.send(&body).await {
             Ok(accepted) => {
                 sqlx::query(
-                    "update outbox set status = 'sent', ting_id = $2, sent_at = now(), attempts = $3, last_error = null
+                    "update outbox set status = $4, ting_id = $2, sent_at = case when $4 = 'sent' then now() else null end, attempts = $3, last_error = null
                      where id = $1",
                 )
                 .bind(id)
                 .bind(&accepted.id)
                 .bind(attempts)
+                .bind(if accepted.blocked { "blocked" } else { "sent" })
                 .execute(&mut *tx)
                 .await?;
-                round.sent += 1;
+                if accepted.blocked { round.blocked += 1; } else { round.sent += 1; }
             }
             Err(e) if e.retryable() => {
                 sqlx::query(

@@ -48,6 +48,9 @@ pub(crate) struct Job {
     pub hook: Option<TxHook>,
     /// Apply only if the line is still at this version (the change was worked out from it); 409 otherwise.
     pub expect_version: Option<i64>,
+    /// Recheck an edit's access when it reaches the line task, including queued scope changes.
+    pub session: Option<crate::auth::Caller>,
+    pub expected_scope: Option<Option<Vec<u32>>>,
 }
 
 impl Job {
@@ -64,6 +67,8 @@ impl Job {
             redoes: None,
             hook: None,
             expect_version: None,
+            session: None,
+            expected_scope: None,
         }
     }
 
@@ -254,6 +259,8 @@ impl Line {
             redoes,
             hook,
             expect_version,
+            session,
+            expected_scope,
         } = job;
         let open: bool = sqlx::query_scalar("select status='open' from lines where id=$1")
             .bind(&*self.shared.line_id)
@@ -264,6 +271,17 @@ impl Line {
                 "This copy is closed and cannot be changed.",
                 "Make a new copy to keep working.",
             ));
+        }
+        if let Some(expected_scope) = expected_scope {
+            let sheet = crate::perms::load_sheet(&self.app, &self.shared.sheet_id).await?
+                .ok_or_else(|| ApiError::not_found("This sheet"))?;
+            let groups = crate::organizations::groups(&self.app, session.as_ref()).await?;
+            let roles = crate::perms::sheet_roles(&self.app, Some(author), std::slice::from_ref(&sheet), groups).await?;
+            let can_edit = roles.get(&sheet.id).is_some_and(|(role, trash)| role.can_edit() && !trash);
+            let scope = crate::perms::tab_scope(&self.app, Some(author), &sheet, groups).await?;
+            if !can_edit || scope != expected_scope {
+                return Err(ApiError::not_allowed("Sharing changed before this edit was saved.", "Reload the sheet and try again."));
+            }
         }
         let before = self.shared.version();
         if let Some(v) = expect_version

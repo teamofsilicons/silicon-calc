@@ -754,7 +754,7 @@ fn render_sharing(s: &silicon_calc_client::Sharing, label: &str) -> String {
                 m.account.label().to_owned(),
                 m.account.display_name.clone(),
                 m.role.to_string(),
-                how,
+                format!("{how} · {}", m.tab_ids.as_ref().map(|ids| format!("tabs {}", ids.iter().map(u32::to_string).collect::<Vec<_>>().join(", "))).unwrap_or_else(|| "all tabs".into())),
             ]);
         }
         for i in &s.invites {
@@ -762,7 +762,7 @@ fn render_sharing(s: &silicon_calc_client::Sharing, label: &str) -> String {
                 i.email.clone(),
                 String::new(),
                 i.role.to_string(),
-                format!("invited by {}, no account yet", i.invited_by.label()),
+                format!("invited by {}, no account yet · {}", i.invited_by.label(), i.tab_ids.as_ref().map(|ids| format!("tabs {}", ids.iter().map(u32::to_string).collect::<Vec<_>>().join(", "))).unwrap_or_else(|| "all tabs".into())),
             ]);
         }
         out.push_str(&t.render());
@@ -772,6 +772,7 @@ fn render_sharing(s: &silicon_calc_client::Sharing, label: &str) -> String {
             "Public link: on, anyone with it can {}.\n",
             s.public.access.as_str()
         ));
+        if let Some(ids) = &s.public.tab_ids { out.push_str(&format!("Public tabs: {}\n", ids.iter().map(u32::to_string).collect::<Vec<_>>().join(", "))); }
     }
     out
 }
@@ -797,6 +798,20 @@ pub fn parse_role(s: &str) -> CliResult<Role> {
     }
 }
 
+async fn sharing_tabs(ctx: &Ctx, item: &Item, wanted: &[String]) -> CliResult<Option<Vec<u32>>> {
+    if wanted.is_empty() { return Ok(None); }
+    if !matches!(item, Item::Sheet(_)) {
+        return Err(CliError::usage("Tabs can only be selected for sheets.", "Remove --folder or --tab."));
+    }
+    let tabs = ctx.client.tabs(&silicon_calc_client::Line::main(item.id())).await?.tabs;
+    let mut ids = Vec::new();
+    for name in wanted {
+        let id = resolve::find_tab(&tabs, Some(name), item.id())?.id;
+        if !ids.contains(&id) { ids.push(id); }
+    }
+    Ok(Some(ids))
+}
+
 pub async fn share_add(
     ctx: &Ctx,
     arg: &str,
@@ -804,6 +819,7 @@ pub async fn share_add(
     role: &str,
     notify: bool,
     folder: bool,
+    tabs: &[String],
 ) -> CliResult<()> {
     let role = parse_role(role)?;
     let mut invite = Vec::new();
@@ -828,6 +844,7 @@ pub async fn share_add(
             &item,
             &ShareRequest {
                 invite: invite.clone(),
+                tab_ids: sharing_tabs(ctx, &item, tabs).await?,
                 role,
                 notify,
             },
@@ -866,11 +883,15 @@ pub async fn share_role(
     who: &str,
     role: &str,
     folder: bool,
+    tabs: &[String],
+    all_tabs: bool,
 ) -> CliResult<()> {
     let role = parse_role(role)?;
     let (item, label) = item(ctx, arg, folder).await?;
     let (uuid, id) = member_uuid(ctx, &item, who).await?;
-    let answer = ctx.client.set_member_role(&item, &uuid, role).await?;
+    let scope = sharing_tabs(ctx, &item, tabs).await?;
+    let scope = if all_tabs || scope.is_some() { Some(scope) } else { None };
+    let answer = ctx.client.set_member_access(&item, &uuid, role, scope).await?;
     let value = answer
         .map(|a| serde_json::to_value(a).unwrap_or_default())
         .unwrap_or_else(|| json!({"account": id, "role": role}));
@@ -910,6 +931,8 @@ pub async fn share_public(
     arg: &str,
     state: &str,
     access: Option<&str>,
+    tabs: &[String],
+    all_tabs: bool,
 ) -> CliResult<()> {
     let enabled = match state.trim().to_ascii_lowercase().as_str() {
         "on" | "yes" | "true" | "enable" => true,
@@ -931,9 +954,11 @@ pub async fn share_public(
         None => PublicAccess::View,
     };
     let sheet = resolve::sheet(ctx, arg, Look::Visible).await?;
+    let scope = sharing_tabs(ctx, &Item::Sheet(sheet.id.clone()), tabs).await?;
+    let scope = if all_tabs || scope.is_some() { Some(scope) } else { None };
     let link = ctx
         .client
-        .set_public(&sheet.id, &PublicSetting { enabled, access })
+        .set_public_tabs(&sheet.id, &PublicSetting { enabled, access }, scope)
         .await?;
     ctx.emit(&link, || {
         if link.enabled {

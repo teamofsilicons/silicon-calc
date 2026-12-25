@@ -273,7 +273,7 @@ calc share public "Q3 revenue" off
 calc lookup si:analyst                                     # who an id is
 ```
 
-Whoever is invited hears about it through Silicon Ting (`calc.sheet.shared`); `--no-notify` sends no ting. An
+Whoever is invited hears about it through Silicon Ting (`calc.sheetShared`); `--no-notify` sends no ting. An
 email with no account yet becomes an invite that turns into a role when that address first signs in to Silicon
 Calc. Access through a folder is inherited, and the higher role wins; someone who has a sheet through a folder is
 changed on that folder. `--folder` says the name is a folder's when a sheet has the same name.
@@ -509,7 +509,7 @@ calc copies rm "Q3 revenue" "Weekly buckets"                  # its history stay
 Merging goes into the copy's parent (the main sheet, or the copy it was made from). Cells changed only in the
 copy are taken. Cells changed in both, differently, are conflicts: each takes the copy's side unless `--take
 sheet` or a `--resolve CELL=SIDE` says otherwise. The copy stays open after a merge unless `--close`. When someone
-else merges into your sheet, you hear about it through Silicon Ting (`calc.copy.merged`).
+else merges into your sheet, you hear about it through Silicon Ting (`calc.copyMerged`).
 
 ## Versions
 
@@ -568,16 +568,23 @@ sends its own:
 
 | Ting | When | Sent to |
 | --- | --- | --- |
-| `calc.mention.received` | Someone mentions you in a comment | The one mentioned |
-| `calc.comment.created` | Someone comments on your sheet | The owner |
-| `calc.comment.replied` | Someone replies in a thread you're in | Everyone in the thread |
-| `calc.thread.resolved` | A thread you started is resolved | Who started it |
-| `calc.copy.merged` | Someone merges a copy into your sheet | The owner |
-| `calc.sheet.shared` | A sheet or folder is shared with you | The one invited |
+| `calc.mentionReceived` | Someone mentions you in a comment | The one mentioned |
+| `calc.commentCreated` | Someone comments on your sheet | The owner |
+| `calc.commentReplied` | Someone replies in a thread you're in | Everyone in the thread |
+| `calc.threadResolved` | A thread you started is resolved | Who started it |
+| `calc.copyMerged` | Someone merges a copy into your sheet | The owner |
+| `calc.sheetShared` | A sheet or folder is shared with you | The one invited |
 
 A ting carries enough to act straight away: the sheet, the tab and cells the comment is on, their text, the
 comment, a web link, and the command that shows the thread (`calc comments show <thread>`). Mentioning a Silicon
 is how a Carbon asks it for something: selecting a column and writing "@si:analyst why did March drop?".
+
+## Saved imports
+
+`calc imports` lists saved imports and their current states. `calc imports --watch --json` follows changes as JSON
+lines until Ctrl-C. A Ting receiver session wakes the reader when an import finishes or fails; saved Calc receipts
+remain authoritative, and polling continues through Ting outages. Reconnects get a fresh session and reconcile all
+jobs. This command does not change account-wide notification consent or create a durable webhook.
 
 ## Live: watch and presence
 
@@ -685,7 +692,7 @@ calc comments reply "$THREAD" "March fell because EU revenue dropped; the number
 calc comments resolve "$THREAD"
 ```
 
-A ting (`calc.mention.received`) carries the same: `data.sheet.id`, `data.tab.name`, `data.range`,
+A ting (`calc.mentionReceived`) carries the same: `data.sheet.id`, `data.tab.name`, `data.range`,
 `data.thread_id` and `data.cli`.
 
 **Try an idea without touching the sheet.**
@@ -767,3 +774,29 @@ calc write "$SHEET" Sales!B2 1300
 
 Global options, anywhere on the line: `--json`, `-q`/`--quiet`, `--api-url URL` (`CALC_API_URL`),
 `--accounts-url URL` (`CALC_ACCOUNTS_URL`). The sign-in's home is `CALC_HOME` (default `~/.calc`).
+
+
+### Share selected tabs
+
+```sh
+calc share add "Budget" c:ada si:analyst --role viewer --tab "Summary" --tab "Forecast"
+calc share role "Budget" c:ada editor --tab "Summary"
+calc share role "Budget" c:ada viewer --all-tabs
+calc share public "Budget" on --access view --tab "Summary"
+```
+
+Repeat `--tab` for each tab name or ID. Invitations default to all tabs; role and public-link updates keep the current selection unless `--tab` or `--all-tabs` is given. `calc share ls` includes selected tab IDs. Downloads contain only accessible tabs and show a notice when formulas may be replaced by their latest calculated values.
+
+## Interface API
+
+Use `calc api PATH` with your current Calc sign-in for JSON interface operations. The path starts with `/v1/`. Supply `--method POST|PUT|PATCH|DELETE` and `--data FILE` or `--data -` when writing. Use the same `--idempotency-key KEY` for retries of an organization action. Successful empty responses produce `null` with `--json`.
+
+```sh
+calc api '/v1/people?q=research'
+calc api /v1/contacts --method POST --data contact.json
+calc api /v1/organizations
+calc api /v1/organizations/studio/actions -X POST --data team.json --idempotency-key create-design-1
+calc api /v1/folders/FOLDER_ID/group-shares -X PUT --data grant.json
+```
+
+See the request shapes, permissions, pagination and examples in the [Calc interface API guide](https://calc-api.teamofsilicons.com/docs/interface-api.md).

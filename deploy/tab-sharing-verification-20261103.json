@@ -1,0 +1,171 @@
+{
+  "verified_at": "2026-11-03T16:29:02.018732+00:00",
+  "release": {
+    "release": "/opt/silicon-calc/releases/source-39350b262f16e7c0c653",
+    "revision": "source-39350b262f16e7c0c653",
+    "manifest_sha256": "9acda4ef3f619a72eae28e511d58f0827ce7c797f1d21d92a34843ebe9fee3fb",
+    "release_archive_sha256": "350fbaeafb9ce86dfa92122e1b602be127ff5625fc289123465bb02818271183",
+    "web_build_id": "7nAPm35WsIpK7eFCt-QBz",
+    "native_sha256": {
+      "bin/calc-api": "d46801fb47a981b61c93718747080ec965237c3204419c777ce7cd374a6a3985",
+      "bin/calc-preflight": "c90471ef55021fc73299639295de899da9b5d02a80699ecb6c57b7668a6796a8",
+      "bin/calc": "93df752bbf3478ff2db3c16da798859bc78525ad288cb97c8825636144c11732"
+    },
+    "api_source_revision": "source-e61727562c0a2e098961",
+    "cli_source_revision": "source-e61727562c0a2e098961",
+    "web_source_revision": "source-39350b262f16e7c0c653",
+    "rollback_release": "/opt/silicon-calc/releases/source-e61727562c0a2e098961",
+    "source_archive_sha256": "3859bb3952c15dd936473dd966886e4c74222d7917a3ceafe0d6cd239bca8deb",
+    "build_kind": "web-only",
+    "native_binaries_rebuilt": false,
+    "baseline_release": "source-e61727562c0a2e098961"
+  },
+  "installed": {
+    "release": "/opt/silicon-calc/releases/source-39350b262f16e7c0c653",
+    "web_build_id": "7nAPm35WsIpK7eFCt-QBz",
+    "native_sha256": {
+      "bin/calc-api": "d46801fb47a981b61c93718747080ec965237c3204419c777ce7cd374a6a3985",
+      "bin/calc-preflight": "c90471ef55021fc73299639295de899da9b5d02a80699ecb6c57b7668a6796a8",
+      "bin/calc": "93df752bbf3478ff2db3c16da798859bc78525ad288cb97c8825636144c11732"
+    },
+    "web_source_revision": "source-39350b262f16e7c0c653",
+    "api_source_revision": "source-e61727562c0a2e098961",
+    "cli_source_revision": "source-e61727562c0a2e098961",
+    "manifest_sha256": "9acda4ef3f619a72eae28e511d58f0827ce7c797f1d21d92a34843ebe9fee3fb",
+    "routing_and_readiness_passed": true,
+    "deployment_backup": {
+      "name": "backup-20261103T162727Z-13e81688",
+      "s3_prefix": "s3://silicon-calc-production-artifacts-kjimieyvqzeh/backups/backup-20261103T162727Z-13e81688/",
+      "archive_sha256": "3b4e72d59039e238ecba7afb9756192e1b4ea040bab853a5e914f3dee668b6ab",
+      "postgres_sha256": "da76908823fbf7b0faf4cb450ee2a5fe5d7e0f4107d9f1a8cc9113c3218d9587",
+      "created_at": "20261103T162727Z"
+    }
+  },
+  "initial_native_release": {
+    "artifacts": {
+      "revision": "source-e61727562c0a2e098961",
+      "source_sha256": "e5d79ebbf0717c381e194759ecfa224a127e792f64784905ce180cc482507831",
+      "release_archive_sha256": "28288ffae3494b4641bb3f6b882e4215a60bcb3b53ddfb6d5261267465c9d88b",
+      "manifest_sha256": "eac45e1df3ab5a5be0d0ac3974a36381953595dc9cec4f0b7816b257be3a73d0",
+      "web_build_id": "0N-n5Eeaft3K_EdYbzUsU",
+      "build_kind": "native-and-web",
+      "native_binaries_rebuilt": true,
+      "baseline_release": "source-4cee9f6e583b2a821d80",
+      "source_archive_sha256": "e5d79ebbf0717c381e194759ecfa224a127e792f64784905ce180cc482507831",
+      "web_source_revision": "source-e61727562c0a2e098961",
+      "api_source_revision": "source-e61727562c0a2e098961",
+      "cli_source_revision": "source-e61727562c0a2e098961",
+      "build_platform": "linux/arm64 containers on local Mac",
+      "native_sha256": {
+        "bin/calc-api": "d46801fb47a981b61c93718747080ec965237c3204419c777ce7cd374a6a3985",
+        "bin/calc-preflight": "c90471ef55021fc73299639295de899da9b5d02a80699ecb6c57b7668a6796a8",
+        "bin/calc": "93df752bbf3478ff2db3c16da798859bc78525ad288cb97c8825636144c11732"
+      },
+      "rollback_release": "source-e61727562c0a2e098961-rollback",
+      "rollback_note": "Previous API plus the additive migration; workbooks with selected-tab grants stay inaccessible during rollback.",
+      "rollback_archive_sha256": "0f808b8bebd4df407b5390f10c87ef4f41527f6653e9af010e73fc20f9e665b3"
+    },
+    "installed": {
+      "release": "/opt/silicon-calc/releases/source-e61727562c0a2e098961",
+      "manifest_sha256": "eac45e1df3ab5a5be0d0ac3974a36381953595dc9cec4f0b7816b257be3a73d0",
+      "rollback_release": "/opt/silicon-calc/releases/source-e61727562c0a2e098961-rollback",
+      "rollback_manifest_sha256": "17aae638f3dd6ae7cb81cec4bce27a9167d11c4101329067eb72dca97bfe0a85",
+      "web_build_id": "0N-n5Eeaft3K_EdYbzUsU",
+      "native_sha256": {
+        "bin/calc-api": "d46801fb47a981b61c93718747080ec965237c3204419c777ce7cd374a6a3985",
+        "bin/calc-preflight": "c90471ef55021fc73299639295de899da9b5d02a80699ecb6c57b7668a6796a8",
+        "bin/calc": "93df752bbf3478ff2db3c16da798859bc78525ad288cb97c8825636144c11732"
+      },
+      "migrations": [
+        "20261017000001",
+        "20261017100000",
+        "20261017200000",
+        "20261017300000",
+        "20261024000000",
+        "20261024100000",
+        "20261025000000",
+        "20261102000000",
+        "20261103000000"
+      ],
+      "routing_and_readiness_passed": true,
+      "deployment_backup": {
+        "name": "backup-20261103T161947Z-7b8dc74a",
+        "s3_prefix": "s3://silicon-calc-production-artifacts-kjimieyvqzeh/backups/backup-20261103T161947Z-7b8dc74a/",
+        "archive_sha256": "4e650966d77c9f663dffcebe821e4d30cebb5cf181d4e3920ba5df0d9c4072f4",
+        "postgres_sha256": "05a5bcbb77773ccd536ceececd036ea1215297ab71d9c2454f2673c057b486f7",
+        "created_at": "20261103T161947Z"
+      }
+    },
+    "install_command_id": "3a1fb9ab-0d0e-4762-a4a8-56c01940ce21"
+  },
+  "commands": {
+    "stage": "d1176782-a015-40d7-b889-7405ce0084ae",
+    "api_candidate": "d1a90c14-95bc-4996-a0d2-efb49eb6e581",
+    "web_candidate": "dfa3fb6e-3d82-4019-bfdb-870aaef47396",
+    "install": "5f818d2f-5094-4578-a414-1e911d70c583"
+  },
+  "local_checks": {
+    "rust_tests_passed": 242,
+    "web_unit_tests_passed": 57,
+    "web_typecheck": "passed",
+    "web_lint": "passed",
+    "web_production_build": "passed on Linux ARM64",
+    "default_all_desktop_phone_and_anonymous_download_browser_test": "passed",
+    "full_browser_suite": {
+      "passed": 51,
+      "failed": 1,
+      "failure": "Existing offline import status test; reproduced in isolation and in the prior formatting release"
+    },
+    "deployment_tests": {
+      "passed": 21,
+      "skipped": 1
+    }
+  },
+  "live_checks": {
+    "account": "si:saket-agents",
+    "checked_at": "2026-11-03T16:28:20.485Z",
+    "checks": [
+      "Authenticated Silicon editing; default all-tab scope; CLI selected tabs; anonymous tab, formula and comment privacy",
+      "Live desktop and phone browser: private tabs hidden, calculation updates 42\u219252, reload preserves values, access changes refresh open view, all-tabs includes future tabs",
+      "Seven live export formats and export disclaimer; original owner formula preserved"
+    ],
+    "passed": true,
+    "sheet_id": "a8ek55vq9rp8",
+    "temporary_sheet_trashed": true,
+    "public_link_disabled": true
+  },
+  "live_xlsx": {
+    "passed": true,
+    "checks": [
+      {
+        "file": "live-scoped.xlsx",
+        "tabs": [
+          "Overview",
+          "Forecast"
+        ],
+        "private_source_formula": "materialized",
+        "latest_value": 42,
+        "accessible_formula": "preserved"
+      },
+      {
+        "file": "live-latest.xlsx",
+        "tabs": [
+          "Overview"
+        ],
+        "private_source_formula": "materialized",
+        "latest_value": 52,
+        "accessible_formula": "preserved"
+      }
+    ]
+  },
+  "default_sharing": "All tabs, including future tabs",
+  "rollback_verified": {
+    "isolated_database": true,
+    "retains_tab_grants": true,
+    "forward_restart_passed": true,
+    "initial_compatibility_rollback_keeps_scoped_workbooks_inaccessible": true
+  },
+  "browser_coverage": "Authenticated Carbon desktop and phone locally; anonymous desktop and phone on the live public link; authenticated live API/CLI as si:saket-agents.",
+  "authenticated_live_browser_run": false,
+  "public_export_precheck": "The proxy permits the public sheet functions read; the API enforces tab scope and returns no private code."
+}

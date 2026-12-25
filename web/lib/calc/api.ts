@@ -76,11 +76,12 @@ export type ItemRef = { kind: "sheet"; id: string } | { kind: "folder"; id: stri
 const itemPath = (item: ItemRef) => (item.kind === "sheet" ? `/v1/sheets/${seg(item.id)}` : `/v1/folders/${seg(item.id)}`);
 
 export const getSharing = (item: ItemRef, signal?: AbortSignal) => api.get<Sharing>(`${itemPath(item)}/sharing`, { signal });
-export const invite = (item: ItemRef, body: { invite: string[]; role: Exclude<Role, "owner">; notify?: boolean }) => api.post<Sharing>(`${itemPath(item)}/sharing`, body);
+export const invite = (item: ItemRef, body: { invite: string[]; role: Exclude<Role, "owner">; notify?: boolean; tab_ids?: number[] | null }) => api.post<Sharing>(`${itemPath(item)}/sharing`, body);
 export const changeRole = (item: ItemRef, account: string, role: Exclude<Role, "owner">) => api.patch<Sharing>(`${itemPath(item)}/sharing/${seg(account)}`, { role });
+export const changeTabs = (item: ItemRef, account: string, tab_ids: number[] | null) => api.patch<Sharing>(`${itemPath(item)}/sharing/${seg(account)}`, { tab_ids });
 export const removeMember = (item: ItemRef, account: string) => api.delete<Sharing>(`${itemPath(item)}/sharing/${seg(account)}`);
 export const removeInvite = (item: ItemRef, email: string) => api.delete<Sharing>(`${itemPath(item)}/invites/${seg(email)}`);
-export const setPublic = (sheet: string, body: { enabled?: boolean; access?: PublicAccess; require_email?: boolean }) => api.put<{ enabled: boolean; access: PublicAccess; url?: string }>(`/v1/sheets/${seg(sheet)}/public`, body);
+export const setPublic = (sheet: string, body: { enabled?: boolean; access?: PublicAccess; require_email?: boolean; tab_ids?: number[] | null }) => api.put<{ enabled: boolean; access: PublicAccess; url?: string }>(`/v1/sheets/${seg(sheet)}/public`, body);
 
 /* ---- cells and edits --------------------------------------------------------------------------------------------- */
 

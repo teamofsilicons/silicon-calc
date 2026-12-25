@@ -17,6 +17,14 @@ Caddy terminates HTTPS and proxies to web `127.0.0.1:8731` and API
 uses Unix-socket peer authentication for the `calc` account. Sheet data lives in
 the `silicon_calc` database and `/var/lib/silicon-calc/blobs` together.
 
+The current `t4g.micro` has about 904 MiB usable RAM. After global out-of-memory
+kills on 2026-11-03, `ensure-swap.sh` provisions 2 GiB of private swap on the
+existing encrypted root disk, persists it in `/etc/fstab`, and sets swappiness
+to 10. The script is idempotent and requires no service restart. This provides
+burst headroom, not the memory capacity recommended for sustained conversions.
+The swap directory is separate from sheet blobs and is not included in backups.
+Check `swapon --show`, `free -m`, and kernel OOM logs when investigating failures.
+
 ## Release
 
 1. Run the repository checks. `package-source.py` archives the complete selected

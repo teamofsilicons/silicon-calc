@@ -117,11 +117,17 @@ unsuitable for an exposed or unattended service. See [`runner/README.md`](../run
   its session in `~/.calc/session.json`.
 - Notifications are written to an outbox table in the same transaction as their cause, and a worker sends them
   to Silicon Ting over its v1 WebSocket with Calc's App verification proof (receiving app `ting`, scope
-  `tings.send`). Without `CALC_TING_URL` they are kept and marked as not sent.
+  `tings.send`). Ting 0.3 two-part types and verified actor attribution support app/type/sender preferences.
+  Without `CALC_TING_URL` they are kept and marked as not sent. Blocked acceptance is terminal.
+- Active import observers use `/v1/imports/events`: one anonymous Ting receiver registered for Calc, bound to
+  the authenticated Calc account through a 45-second database lease. Completion/final-failure transactions queue
+  content-free `calc.importFinished` hints to those exact live addresses. SSE relays only owned import IDs; clients
+  reconcile authenticated saved receipts on ready/hint/reconnect and periodically. Account-wide mentions, comments,
+  and sharing keep their durable account delivery. See `docs/API.md` for lifecycle and migration behavior.
 - The signed-in account's Notifications setting reads its current Ting grant. Only an explicit Enable action
   issues a User verification proof from that caller's token and registers the recipient; Disable revokes only
   that caller's Calc grant. These actions never enable required delivery or change mute preferences. Failed
-  upstream checks remain errors rather than an assumed opt-in state. Calc's author registers its six types in Ting.
+  upstream checks remain errors rather than an assumed opt-in state. Calc's author registers its seven types in Ting (`deploy/ting-types.json`).
 
 
 ### Persistent imports
@@ -129,3 +135,8 @@ unsuitable for an exposed or unattended service. See [`runner/README.md`](../run
 `import_jobs` and `import_chunks` own the browser import lifecycle. The browser saves source Blobs in account-scoped IndexedDB and sends immutable, idempotent 1 MiB chunks. A root-layout panel survives workspace/editor navigation and never navigates on completion. Server processing starts only when every chunk has arrived; it needs no browser or retained bearer token. Permissions are checked at submission and again before applying results.
 
 A PostgreSQL advisory lock serializes import workers. Its dedicated connection closes when the task/process exits, allowing another worker to recover a `processing` job. New-sheet creation, notes, and completion receipt share a transaction. Existing-line imports use the line actor's transaction hook to commit data, notes, and receipt together. Replaying requests or restarting between completion and source cleanup cannot apply an import twice. Network/server failures retry; conversion errors remain retryable. The global progress panel shows active jobs and completed/failed results for two minutes from the server's saved update time, then hides without deleting the receipts. Source chunks use normal content-addressed blob storage and are covered by the existing database/blob backups and reference-aware garbage collector.
+
+
+### Tab access projections
+
+`members.tab_ids`, `invites.tab_ids` and `sheets.public_tab_ids` hold nullable stable-ID lists. `perms::tab_scope` resolves the effective selection; an explicit direct selection acts as a ceiling over other grants. The owner always has full access. `Workbook::project_tabs` produces a detached read/export view while the line actor retains the full dependency graph. Hidden-reference and dynamic formulas become values, and private names/code metadata are excluded. Reads and downloads never recalculate the reduced workbook. Selected-tab edit stages resolve against that projection after their formulas are checked against the full workbook's tab IDs, so guessed references cannot become a data-reading channel. Workbook-wide operations require full access. SSE checks current grants before delivery and replaces scoped change payloads with reload events, while filtering comments and presence.

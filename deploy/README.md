@@ -4,6 +4,26 @@ The deployment files prepare a native Ubuntu 24.04 ARM64 service. They do not pu
 Accounts app, or make a release live until the installer is explicitly run on the target host.
 Use one API process: live line actors, event streams and presence are held in that process.
 
+## Downloadable CLI releases
+
+The CLI has its own version in `crates/calc-cli/Cargo.toml`. A web/API deployment
+does not publish an Apps update. After CLI/client tests pass, run
+`python3 scripts/build-cli-release.py --build --binaries-dir OUTPUT` on macOS with
+the listed Rust targets, cargo-zigbuild, cargo-xwin and Xcode installed. The default
+set is macOS ARM64, Windows x64, Linux x64 and Linux ARM64. Builds record a source
+fingerprint covering both CLI crates and the embedded guide, and verify executable
+architecture before staging. `--prune-new-target-cache` removes only cross-target
+caches created by that invocation after their binaries have been staged.
+
+Run `python3 scripts/package-cli-release.py --binaries-dir OUTPUT --output-dir PACKAGES
+--apps /path/to/silicon-apps` to produce checked Apps archives and a manifest.
+Verify the exact macOS and Windows binaries with `--help`, `accounts --json` and
+`login status --json` on their respective platforms before confirming their uploads.
+Linux uploads run the same checks through Apps. Upload as an authorized Calc author,
+create a development release, verify a fresh install, then promote it to production.
+Check signed resolution for every target and an upgrade from the preceding version.
+Record the release IDs and artifact hashes separately from the web/API receipt.
+
 ## Build and stage
 
 Build on the target Linux architecture with Rust 1.98, a C++ compiler, `pkg-config`, CMake and GNU
@@ -65,6 +85,9 @@ chmod -R a+rX /opt/silicon-calc/python /opt/silicon-calc/runner-venv
 Start with at least 8 GiB host memory when PostgreSQL, the web app and converters share a host.
 The API unit caps its aggregate memory at 4 GiB; each converter also has a 2 GiB watchdog.
 Monitor peak memory before reducing capacity, especially for large sheets or simultaneous conversions.
+Bootstrap also runs `ensure-swap.sh` to create 2 GiB of private swap on the encrypted
+root disk. It can be run independently on an existing host without restarting services.
+Swap provides burst headroom; it does not replace RAM for sustained conversion workloads.
 Allow scratch disk space: each converter may use up to 8 GiB before its watchdog stops it.
 
 ## Configuration and installation
@@ -167,3 +190,22 @@ CALC_CODE_SANDBOX=bwrap CALC_RUNNER_NUMBERS_ENABLE=0 \
 The preflight exports and reopens XLSX, Parquet, XLS, ODS and Numbers and checks a real PDF signature.
 Native Apple Numbers is disabled for unattended deployments. On Linux, Numbers files with formulas
 cannot be exported losslessly; Calc returns an explicit limitation and XLSX preserves those formulas.
+
+## Ting 0.3 integration
+
+Before rolling out this service, register the seven replacement types in `deploy/ting-types.json` with Ting.
+Run `python3 scripts/register-ting-types.py` in the service environment (`CALC_APP_ID`, `CALC_APP_SECRET`,
+`CALC_ACCOUNTS_API_URL`, `CALC_TING_URL`). The script obtains a short-lived `types.manage` App verification proof,
+keeps credentials in memory, and never changes existing type definitions or recipient subscriptions. Registration
+requires that scope to be permitted for Calc at Accounts. Older three-part types remain historical entries.
+Existing app-wide and sender preferences still apply. Per-type rules name an exact type, so rules on the legacy
+names do not automatically cover the replacements; coordinate their migration with Ting before a production rollout.
+
+The migration converts only never-attempted outbox bodies to the replacement names, preserves original keys and
+attempted receipts, and adds short-lived observer leases plus a terminal `blocked` state. Inspect attempted legacy
+pending/failed rows against Ting sent history before deliberately resending them. No automatic resend under new keys.
+
+The web and CLI keep polling saved imports if Ting is unavailable; ordinary sheet collaboration keeps its existing
+SSE stream. No new public browser origin or JavaScript-readable credential is needed: Calc relays its own anonymous
+Ting receiver through the existing authenticated API proxy. Each stream consumes one Ting connection; cap is eight
+per account and leases expire after 45 seconds. Register types and apply the migration before starting this release.
