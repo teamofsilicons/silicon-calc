@@ -1,5 +1,8 @@
 # Silicon Calc production
 
+**Calc moved on 2026-12-25 to a server that it shares with other apps.** This guide describes the previous host. Read
+[live/README.md](live/README.md) before you release: step 5 below must not be run on the shared server.
+
 The web app is `https://calc.teamofsilicons.com`; the service is
 `https://calc-api.teamofsilicons.com`. JavaScript commands execute in the browser's
 isolated worker. The service commits their materialized results and runs only
@@ -42,7 +45,7 @@ Check `swapon --show`, `free -m`, and kernel OOM logs when investigating failure
    manifest, backs up existing state, switches `current`, runs real converter
    preflight, and checks readiness. Failures restore prior units/configuration
    and the prior release link. Schema downgrades are not automatic.
-5. Validate and install the release's Caddyfile, then reload Caddy. Verify public
+5. On a server of Calc's own only, validate and install the release's Caddyfile, then reload Caddy. Verify public
    HTTPS, a genuine Accounts sign-in, editing/reload, browser JavaScript, file
    export, and the exact deployed hashes before recording completion.
 
