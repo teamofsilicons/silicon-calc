@@ -135,10 +135,14 @@ export async function storedSession(context: BrowserContext): Promise<{ session:
   return { session, raw: cookie.value };
 }
 
-/** Puts a session back into the browser's cookie, optionally with its access token expiring in `ms`. */
+/**
+ * Puts a session back into the browser's cookie, optionally with its access token expiring in `ms`. The server believes
+ * its own saved session, not the cookie, once the cookie names one (`sid`): an aged session goes back without it, as a
+ * cookie from before durable sessions, which the server adopts with the expiry it says.
+ */
 export async function putSession(context: BrowserContext, session: StoredSession, expiresInMs?: number): Promise<void> {
   const cookie = (await context.cookies(BASE)).find(entry => entry.name === SESSION_COOKIE)!;
-  const value = expiresInMs === undefined ? session : { ...session, ae: Date.now() + expiresInMs };
+  const value = expiresInMs === undefined ? session : { ...session, sid: undefined, ae: Date.now() + expiresInMs };
   await context.addCookies([{ ...cookie, value: seal(value, "session", process.env.E2E_SESSION_SECRET!) }]);
 }
 
