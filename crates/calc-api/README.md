@@ -1,0 +1,95 @@
+# calc-api: Calc's backend
+
+Last updated: 2026-12-26
+
+The service behind Silicon Calc. It keeps every sheet, applies every edit and decides who may see what. The website's
+server, the `calc` command line and other interfaces call it over HTTP. It serves no pages.
+
+## How it works
+
+`src/main.rs` starts it, `src/lib.rs` builds the routes and the background tasks. A request goes like this:
+
+1. **Who is asking** (`auth.rs`, `accounts.rs`). The bearer token is checked against Silicon Accounts' keys, and then
+   Accounts is asked whether it is still active. A public sheet can be read without a token.
+2. **What they may do** (`perms.rs`, `tab_scope.rs`). The highest role wins: owner, member (directly, through a folder or
+   through an organization) or public link. Someone invited to a few tabs sees only those.
+3. **The sheet itself** (`lines/`). A sheet has one main *line* and any number of copies, which are lines too. The first
+   request opens a line: `registry.rs` loads the latest snapshot and the operations after it into memory and gives the
+   line one task (`task.rs`).
+4. **An edit** is turned into operations (`edits.rs`), applied by that task one at a time (`apply.rs`), saved with its
+   inverse in one database transaction (`store.rs`), then sent to everyone watching (`events.rs`).
+5. **Reads** (`view.rs`) come from memory and never wait for the task.
+
+Three things run in the background: `notify.rs` sends notifications to Silicon Ting from the `outbox` table, `imports.rs`
+turns uploaded files into sheets, and the lines' maintenance writes snapshots and unloads sheets nobody is using.
+
+| Part | Files |
+| --- | --- |
+| Sheets, folders, trash, transfers | `sheets.rs`, `folders.rs`, `transfers.rs` |
+| Sharing and public links | `sharing.rs`, `visitors.rs`, `organizations.rs`, `people.rs` |
+| Copies, versions, comments, search | `lines/copies.rs`, `lines/versions.rs`, `lines/restore.rs`, `comments.rs`, `search.rs` |
+| Files in and out | `imports.rs`, `files.rs`, with the `calc-engine` and `calc-runner` crates |
+| Results of JavaScript commands | `code.rs`, `javascript.rs` |
+
+## Main addresses
+
+There is no OpenAPI file. [docs/API.md](../../docs/API.md) describes every route, and the service serves the same text at
+`/docs/interface-api.md`. `{line}` is `/v1/sheets/{sheet}` or `/v1/sheets/{sheet}/copies/{copy}`.
+
+| Address | What it does |
+| --- | --- |
+| `GET /healthz`, `GET /readyz` | Running at all; the database answers |
+| `/v1/me`, `/v1/meta` | The signed-in account; limits and version |
+| `/v1/sheets`, `/v1/folders` | List, create, rename, move, trash |
+| `{item}/sharing`, `{item}/public` | Invites, roles, the public link |
+| `{line}/tabs`, `{line}/tabs/{tab}/cells` | Read tabs and cells, now or at a version |
+| `POST {line}/edits` | Every kind of edit, undo and redo included |
+| `GET {line}/events`, `POST {line}/presence` | Live changes, and who is looking where |
+| `POST {line}/run` | Save the result of a command that ran in the browser |
+| `{line}/versions`, `{line}/copies`, `{line}/comments` | History, copies and merging, comment threads |
+| `/v1/imports`, `{line}/download` | Bring files in, take files out |
+| `/v1/search`, `/v1/contacts`, `/v1/organizations` | Search; the caller's contacts and organizations |
+
+## Run and test
+
+From the root of the repository:
+
+```sh
+scripts/dev.sh                 # everything on this machine: Postgres, Accounts, a stand-in Ting, this service, the website
+scripts/setup-runner.sh        # once: Python for the file converters
+cargo test -p calc-api         # needs Postgres on 127.0.0.1:5482, or CALC_TEST_DATABASE_URL
+cargo run -p calc-api --bin calc-preflight   # tries the real file converters, as a release does before it starts
+```
+
+## Settings and addresses
+
+All come from the environment and are checked at start (`src/config.rs`, which also holds the addresses).
+
+| Setting | What it is |
+| --- | --- |
+| `CALC_DATABASE_URL`, `CALC_APP_SECRET`, `CALC_ACCOUNTS_URL` | Required: Postgres, Calc's app secret, Silicon Accounts |
+| `CALC_ACCOUNTS_API_URL`, `CALC_ALLOW_HTTP_ACCOUNTS` | Where to reach Accounts if not at that address; plain http for local work |
+| `CALC_BIND` | Where it listens (`127.0.0.1:8730`) |
+| `CALC_WEB_URL` | The website, for links in notifications |
+| `CALC_TING_URL`, `CALC_CONTACTS_URL`, `CALC_ORGANIZATIONS_URL` | The other services it calls |
+| `CALC_APP_ID`, `CALC_TING_APP_ID` | App ids at Accounts (`calc`, `ting`) |
+| `CALC_BLOB_DIR` | Where large pieces of sheets are kept |
+| `CALC_RUNNER_PYTHON`, `CALC_CODE_SANDBOX`, `CALC_CODE_TIMEOUT_SECONDS` | The file converters |
+| `CALC_MAX_UPLOAD_BYTES`, `CALC_SNAPSHOT_EVERY`, `CALC_LINE_IDLE_SECONDS`, `CALC_LOG` | Limits and logging |
+
+## Where data is kept
+
+- **Postgres:** accounts, folders, sheets, members, comments, every operation and the notification queue. The tables are
+  in [migrations](../../migrations), which run by themselves at start.
+- **`CALC_BLOB_DIR`:** snapshots and large operations, as files named by their content.
+
+One without the other is not a backup.
+
+## Things that surprise people
+
+- **Run one copy of this service.** Open sheets, live viewers and presence are in the memory of one process.
+- **It never runs anyone's code.** JavaScript commands run in the browser; only their results arrive here.
+- `CALC_CODE_*` settings are about file converters. The names are older than that rule.
+- Without `CALC_TING_URL`, notifications are kept and marked as not sent. Nothing fails.
+- Stopping it with SIGTERM saves open sheets first. Give it time.
+- If Accounts can't be reached, signed-in requests fail, because every token is checked there.

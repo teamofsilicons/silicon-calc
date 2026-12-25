@@ -1,4 +1,16 @@
-# Trusted file converters
+# runner: the file converters' programs
+
+Last updated: 2026-12-26
+
+Three fixed files used by the [calc-runner](../crates/calc-runner/README.md) crate, which starts them in a sandbox:
+
+- `convert.py` reads and writes Apple Numbers files. calc-runner puts the input in a private folder, starts it with one
+  operation, and reads the output file it leaves there.
+- `numbers.applescript` drives the Apple Numbers app instead, on a Mac where that is turned on.
+- `requirements.txt` pins the Python packages.
+
+It keeps no data, calls no service, and has no settings of its own beyond the ones below. `cargo test -p calc-runner`
+tests it.
 
 JavaScript commands run only in the browser. This directory contains fixed file conversion programs;
 no submitted JavaScript, Python or SQL is executed by the service.
