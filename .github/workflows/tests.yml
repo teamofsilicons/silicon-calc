@@ -1,0 +1,103 @@
+# Runs what a Mac without LibreOffice cannot: the real file converters, on the system the live server uses.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  rust:
+    name: Rust, with the real file converters
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_INITDB_ARGS: --encoding=UTF8
+        ports: ["5482:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.98.0"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install LibreOffice, the sandbox and the pinned Python
+        run: &converters |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends bubblewrap libreoffice-calc-nogui fonts-dejavu-core fonts-liberation
+          # Ubuntu 24.04 blocks the sandbox's namespaces. The live server allows them with Calc's own AppArmor profile.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          pipx install uv
+          scripts/setup-runner.sh
+      - name: Test
+        run: cargo test --workspace --locked --no-fail-fast
+
+  downloads:
+    name: Downloads journey, with the real service and command line
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: silicon-calc
+    env:
+      PG_BIN: /usr/lib/postgresql/16/bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: silicon-calc
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: teamofsilicons/silicon-accounts
+          path: silicon-accounts
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.98.0"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            silicon-calc
+            silicon-accounts -> target/integration
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install LibreOffice, the sandbox and the pinned Python
+        run: *converters
+      - name: Build the local Accounts
+        working-directory: silicon-accounts
+        run: |
+          npm install --global pnpm@10.33.0
+          pnpm -C testkit install --frozen-lockfile
+          pnpm -C web install --frozen-lockfile
+          CARGO_TARGET_DIR=target/integration cargo build --locked -p silicon-accounts-server -p silicon-accounts-cli
+      - name: Build Calc
+        run: cargo build --locked -p calc-api --bin calc-api -p calc-cli --bin calc
+      - name: Downloads journey
+        run: |
+          CALC_API_BIN="$PWD/target/debug/calc-api" CALC_BIN="$PWD/target/debug/calc" \
+            scripts/e2e.sh --no-build --skip-ting --skip-web 08-downloads
+      - name: Logs
+        if: failure()
+        run: tail -n 60 .dev/logs/*.log .dev/logs/e2e/*.log ../silicon-accounts/.dev/logs/9990/*.log || true
