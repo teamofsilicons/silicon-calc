@@ -307,7 +307,7 @@ async fn copies_conflicts_partial_merge_nested_and_closed_history() {
         values(&h, &ada, &copied, "A1:B1").await,
         json!([[10.0, 20.0]])
     );
-    assert!(!tings_for(&h, "calc.copy.merged", &ada).await.is_empty());
+    assert!(!tings_for(&h, "calc.copyMerged", &ada).await.is_empty());
     expect(
         &h.delete(
             &ada,
@@ -350,7 +350,7 @@ async fn comments_follow_moved_cells_and_protections_enforce_roles() {
     )
     .clone();
     let tid = thread["id"].as_str().unwrap();
-    assert_eq!(tings_for(&h, "calc.mention.received", &bob).await.len(), 1);
+    assert_eq!(tings_for(&h, "calc.mentionReceived", &bob).await.len(), 1);
     edit(
         &h,
         &ada,

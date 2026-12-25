@@ -27,6 +27,7 @@ export const FORWARD_REQUEST_HEADERS = [
 export const RELAY_RESPONSE_HEADERS = [
   "content-type",
   "content-disposition",
+  "x-calc-export-notice",
   "content-language",
   "content-range",
   "accept-ranges",
@@ -99,7 +100,7 @@ const PUBLIC_READS: readonly RegExp[] = [
   /^v1\/sheets\/[^/]+$/,
   /^v1\/sheets\/[^/]+\/copies$/,
   new RegExp(`^${LINE}$`),
-  new RegExp(`^${LINE}\\/(tabs|events|comments|versions|compare|download)$`),
+  new RegExp(`^${LINE}\\/(tabs|events|comments|versions|compare|download|functions)$`),
   new RegExp(`^${LINE}\\/tabs\\/[^/]+\\/cells(\\/[^/]+)?$`),
   new RegExp(`^${LINE}\\/versions\\/[^/]+\\/tabs(\\/[^/]+\\/cells)?$`),
 ];

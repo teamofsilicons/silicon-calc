@@ -24,6 +24,8 @@ pub struct Config {
     pub blob_dir: PathBuf,
     /// `CALC_TING_URL`: Silicon Ting's origin. Without it notifications are kept and marked as not sent.
     pub ting_url: Option<String>,
+    pub contacts_url: String,
+    pub organizations_url: String,
     /// `CALC_TING_APP_ID` (default `ting`): the receiving app of Calc's proof for Ting.
     pub ting_app_id: String,
     /// `CALC_RUNNER_PYTHON`: Python used by the trusted file converters (default `python3`).
@@ -81,6 +83,8 @@ impl Config {
             app_secret,
             web_url: var("CALC_WEB_URL").unwrap_or_else(|| "http://127.0.0.1:8731".into()).trim_end_matches('/').to_owned(),
             blob_dir: PathBuf::from(var("CALC_BLOB_DIR").unwrap_or_else(|| ".dev/blobs".into())),
+            contacts_url: var("CALC_CONTACTS_URL").unwrap_or_else(|| "https://contacts.teamofsilicons.com".into()),
+            organizations_url: var("CALC_ORGANIZATIONS_URL").unwrap_or_else(|| "https://organizations.teamofsilicons.com".into()),
             ting_url: var("CALC_TING_URL").map(|u| u.trim_end_matches('/').to_owned()),
             ting_app_id: var("CALC_TING_APP_ID").unwrap_or_else(|| "ting".into()),
             runner_python: var("CALC_RUNNER_PYTHON").unwrap_or_else(|| "python3".into()),

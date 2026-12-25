@@ -35,22 +35,28 @@ async function sheetWithTabs(browser: Browser, mobile = false, extraTabs = 0) {
 const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
 const menu = (page: Page, name: string) => page.getByRole("menu", { name, exact: true });
 
-test("the whole tab selects and opens its menu while keyboard, rename and drag still work", async ({ browser }) => {
+test("tabs select on click, open actions by arrow or right-click, and rename on double-click", async ({ browser }) => {
   const { context, page, errors } = await sheetWithTabs(browser);
   await tab(page, "Revenue").click();
   await expect(tab(page, "Revenue")).toHaveAttribute("aria-selected", "true");
-  await expect(menu(page, "Revenue")).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: /^Rename/ })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(menu(page, "Revenue")).toHaveCount(0);
-  // The arrow is part of the same target, and an already-selected tab opens too.
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await tab(page, "Revenue").click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  // Only the arrow opens the menu on a left click.
   await tab(page, "Revenue").locator("[data-tab-chevron]").click();
   await expect(menu(page, "Revenue")).toBeVisible();
   await expect(tab(page, "Revenue")).toHaveAttribute("aria-selected", "true");
-  // One click switches both the sheet and its actions while a different menu is open.
+  // One click dismisses another tab's menu and switches sheets.
   await tab(page, "Costs").click();
   await expect(tab(page, "Costs")).toHaveAttribute("aria-selected", "true");
   await expect(menu(page, "Revenue")).toHaveCount(0);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await tab(page, "Overview").click({ button: "right" });
+  await expect(tab(page, "Overview")).toHaveAttribute("aria-selected", "true");
+  await expect(menu(page, "Overview")).toBeVisible();
+  await tab(page, "Costs").locator("[data-tab-chevron]").click();
+  await expect(tab(page, "Costs")).toHaveAttribute("aria-selected", "true");
+  await expect(menu(page, "Overview")).toHaveCount(0);
   await expect(menu(page, "Costs")).toBeVisible();
   await expect(page.getByRole("menu")).toHaveCount(1);
   await page.keyboard.press("Escape");
@@ -62,6 +68,10 @@ test("the whole tab selects and opens its menu while keyboard, rename and drag s
   await tab(page, "Overview").press("ArrowRight");
   await expect(tab(page, "Revenue")).toBeFocused();
   await tab(page, "Revenue").press("Enter");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await tab(page, "Revenue").press("Space");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await tab(page, "Revenue").press("Shift+F10");
   await expect(menu(page, "Revenue")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(tab(page, "Revenue")).toBeFocused();
@@ -78,7 +88,9 @@ test("the whole tab selects and opens its menu while keyboard, rename and drag s
   await rename.press("Escape");
   await expect(tab(page, "Costs")).toBeVisible();
   await expect(tab(page, "Do not keep this")).toHaveCount(0);
-  await tab(page, "Revenue").dblclick();
+  await tab(page, "Revenue").locator("[data-tab-name]").dblclick();
+  await expect(tab(page, "Revenue")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("menu")).toHaveCount(0);
   const revenueName = page.getByRole("textbox", { name: "New name for the tab Revenue", exact: true });
   await revenueName.fill("Sales");
   await revenueName.press("Enter");
@@ -136,7 +148,7 @@ test("switching tabs keeps a pending edit and restores each selection and viewpo
     const response = await page.request.get(`/api/v1/sheets/${sheet}/tabs/1/cells?range=Z120&format=values`);
     return (await response.json()).values;
   }).toEqual([[42]]);
-  await tab(page, "Revenue").click();
+  await tab(page, "Revenue").locator("[data-tab-chevron]").click();
   await menu(page, "Revenue").getByRole("menuitem", { name: "Delete tab", exact: true }).click();
   await page.getByRole("button", { name: "Hold to delete tab", exact: true }).focus();
   await page.keyboard.down("Space");
@@ -168,14 +180,15 @@ test("touch tab controls stay usable with many tabs and in a read-only sheet", a
     const box = await tab(page, "Revenue").boundingBox();
     expect(box?.width).toBeGreaterThanOrEqual(44);
     expect(box?.height).toBeGreaterThanOrEqual(44);
-    await expect(menu(page, "Revenue")).toBeVisible();
-    await expect(menu(page, "Revenue").getByRole("menuitem", { name: /^Rename/ })).toBeVisible();
-    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
     await tab(page, "Revenue").locator("[data-tab-chevron]").tap();
     await expect(menu(page, "Revenue")).toBeVisible();
+    await expect(menu(page, "Revenue").getByRole("menuitem", { name: /^Rename/ })).toBeVisible();
     await tab(page, "Costs").tap();
     await expect(tab(page, "Costs")).toHaveAttribute("aria-selected", "true");
     await expect(menu(page, "Revenue")).toHaveCount(0);
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await tab(page, "Costs").locator("[data-tab-chevron]").tap();
     await expect(menu(page, "Costs")).toBeVisible();
     await expect(page.getByRole("menu")).toHaveCount(1);
     await page.keyboard.press("Escape");
@@ -210,6 +223,10 @@ test("touch tab controls stay usable with many tabs and in a read-only sheet", a
   await readOnly.goto(`/s/${sheet}`);
   await tab(readOnly, "Revenue").click();
   await expect(tab(readOnly, "Revenue")).toHaveAttribute("aria-selected", "true");
+  await expect(readOnly.getByRole("menu")).toHaveCount(0);
+  await tab(readOnly, "Revenue").locator("[data-tab-name]").dblclick();
+  await expect(readOnly.getByRole("textbox", { name: "New name for the tab Revenue", exact: true })).toHaveCount(0);
+  await tab(readOnly, "Revenue").locator("[data-tab-chevron]").click();
   await expect(menu(readOnly, "Revenue")).toBeVisible();
   await expect(readOnly.getByRole("menuitem", { name: /^Rename/ })).toHaveAttribute("aria-disabled", "true");
   await expect(readOnly.getByRole("menuitem", { name: "Delete tab", exact: true })).toHaveAttribute("aria-disabled", "true");

@@ -62,6 +62,7 @@ function Editor({ loaded, sheetId, copyId }: { loaded: Ready; sheetId: string; c
   const line = useMemo(() => ({ sheet: sheetId, copy: copyId }), [sheetId, copyId]);
   const atVersion = loaded.atVersion;
   const canEdit = !!loaded.me && (sheet.role === "owner" || sheet.role === "editor") && atVersion === null && (!loaded.copy || loaded.copy.status === "open");
+  const allTabs = sheet.tab_scope == null;
   const canComment = !!loaded.me && sheet.role !== "viewer" && atVersion === null && (!loaded.copy || loaded.copy.status === "open");
   const { session, controller } = useOpenLine({ line, sheet, tabs: loaded.tabs, version: loaded.version, me: loaded.me, atVersion, readOnly: !canEdit, initialCells: loaded.initialCells, initialTab: loaded.initialCells?.tab?.id });
   useSessionRevision(session); useControllerRevision(controller);
@@ -87,7 +88,7 @@ function Editor({ loaded, sheetId, copyId }: { loaded: Ready; sheetId: string; c
   const threadsByCell = new Map<number, Thread>();
   for (const thread of threads) { if (thread.tab !== controller.activeTab || thread.status !== "open") continue; const range = thread.range ? parseRange(thread.range) : null; if (range) threadsByCell.set(cellKey(range.r1, range.c1), thread); }
   const importFiles = async (files: File[]) => {
-    if (!canEdit) return;
+    if (!canEdit || !allTabs) return;
     await fileImport.enqueue(files, line).catch(error => notifyError(error, "Could not queue the import"));
   };
   const download = async (format: DownloadFormat) => {
@@ -102,22 +103,23 @@ function Editor({ loaded, sheetId, copyId }: { loaded: Ready; sheetId: string; c
         }
         if (state.calls.length) notify.info("JavaScript exports as values", ["xlsx", "ods"].includes(format) ? "The file also keeps the code for direct reimport into Calc. Other apps may remove it when saving." : "This format keeps calculated results. Keep the Calc sheet to rerun the code.");
       }
+      if (!allTabs) notify.info("Some formulas export as values", "Formulas with sources not shared with you will be replaced by their latest calculated values.");
       window.location.assign(calc.downloadUrl(line, format, options));
     } catch (error) { notifyError(error, "Could not download the sheet"); }
   };
   const context = { session, controller, line, sheet, copy: loaded.copy, me: loaded.me, role: sheet.role, canEdit, canComment, isOwner: sheet.role === "owner", atVersion, panel, openPanel: setPanel, threads, upsertThread, startComment, openShare: () => setShare(true), hrefOf };
   return <EditorContext.Provider value={context}>
-    <JavascriptRuntime />
+    {allTabs ? <JavascriptRuntime /> : null}
     <a href="#main" className="skip-link">Skip to sheet</a>
     <main id="main" tabIndex={-1} className={styles.editor}>
       <header className={styles.header}>
         <Link href="/sheets" className={styles.home} data-sq="surface" aria-label="Back to sheets"><Home size={20} aria-hidden="true" /></Link>
-        <div className={styles.titleBlock}>{canEdit && !copyId ? <InlineEdit as="h1" className={styles.title} label="Sheet title" value={sheet.title} validate={value => value.trim() ? null : "Enter a title."} onSave={async title => { const next = await calc.updateSheet(sheetId, { title }); setSheet(next); session.setSheet(next); }} /> : <h1 className={`${styles.title} ${styles.titleText}`}>{sheet.title}</h1>}<span className={styles.status} role="status">{atVersion !== null ? `Version ${atVersion}` : session.pendingEdits ? "Saving…" : session.live === "live" ? "All changes kept" : session.live === "reconnecting" ? "Reconnecting…" : "Connecting…"}</span></div>
+        <div className={styles.titleBlock}>{canEdit && allTabs && !copyId ? <InlineEdit as="h1" className={styles.title} label="Sheet title" value={sheet.title} validate={value => value.trim() ? null : "Enter a title."} onSave={async title => { const next = await calc.updateSheet(sheetId, { title }); setSheet(next); session.setSheet(next); }} /> : <h1 className={`${styles.title} ${styles.titleText}`}>{sheet.title}</h1>}<span className={styles.status} role="status">{atVersion !== null ? `Version ${atVersion}` : session.pendingEdits ? "Saving…" : session.live === "live" ? "All changes kept" : session.live === "reconnecting" ? "Reconnecting…" : "Connecting…"}</span></div>
         <div className={styles.headerEnd}>
           {session.viewers.length ? <div className={styles.viewers}><AvatarGroup label="Viewing this sheet" size="sm" max={3} members={Array.from(new Map(session.viewers.map(viewer => [viewer.account.uuid, viewer.account])).values()).map(account => ({ name: `${account.display_name} · ${account.id}`, src: account.pfp_url ?? undefined, status: "online" }))} /></div> : null}
-          {([{ name: "comments", icon: MessageSquare }, { name: "history", icon: History }, { name: "copies", icon: GitBranch }, { name: "code", icon: Braces }] as const).map(({ name, icon: Icon }) => <button key={name} className={styles.iconButton} data-sq="surface" aria-label={PANELS[name]} aria-pressed={panel === name} onClick={() => setPanel(panel === name ? null : name)}><Icon size={18} aria-hidden="true" /></button>)}
-          <DropdownMenuRoot><DropdownMenuTrigger asChild><button className={styles.iconButton} data-sq="surface" aria-label="Sheet actions"><MoreHorizontal size={18} aria-hidden="true" /></button></DropdownMenuTrigger><DropdownMenuContent align="end">{canEdit ? <DropdownMenuItem icon={<Upload size={16} />} onSelect={() => fileInput.current?.click()}>Import as new tabs</DropdownMenuItem> : null}<DropdownMenuSub><DropdownMenuSubTrigger icon={<Download size={16} />}>Download</DropdownMenuSubTrigger><DropdownMenuSubContent><DropdownMenuLabel>Workbook · CSV and TSV use this tab</DropdownMenuLabel>{DOWNLOAD_FORMATS.map(({ format, label }) => <DropdownMenuItem key={format} onSelect={() => void download(format)}>{label}</DropdownMenuItem>)}<DropdownMenuSeparator /><DropdownMenuSub><DropdownMenuSubTrigger>More formats</DropdownMenuSubTrigger><DropdownMenuSubContent>{EXTRA_DOWNLOAD_FORMATS.map(({ format, label }) => <DropdownMenuItem key={format} onSelect={() => void download(format)}>{label}</DropdownMenuItem>)}</DropdownMenuSubContent></DropdownMenuSub></DropdownMenuSubContent></DropdownMenuSub><DropdownMenuItem onSelect={() => setPanel("cell")}>Cell details and protections</DropdownMenuItem></DropdownMenuContent></DropdownMenuRoot>
-          {loaded.me ? <Button size="sm" className={styles.shareButton} onClick={() => setShare(true)}>Share</Button> : <a href={`/auth/sign-in?return_to=${encodeURIComponent(hrefOf({ copy: copyId }))}`}>Sign in</a>}
+          {([{ name: "comments", icon: MessageSquare }, { name: "history", icon: History }, { name: "copies", icon: GitBranch }, { name: "code", icon: Braces }] as const).filter(({ name }) => allTabs || name === "comments").map(({ name, icon: Icon }) => <button key={name} className={styles.iconButton} data-sq="surface" aria-label={PANELS[name]} aria-pressed={panel === name} onClick={() => setPanel(panel === name ? null : name)}><Icon size={18} aria-hidden="true" /></button>)}
+          <DropdownMenuRoot><DropdownMenuTrigger asChild><button className={styles.iconButton} data-sq="surface" aria-label="Sheet actions"><MoreHorizontal size={18} aria-hidden="true" /></button></DropdownMenuTrigger><DropdownMenuContent align="end">{canEdit && allTabs ? <DropdownMenuItem icon={<Upload size={16} />} onSelect={() => fileInput.current?.click()}>Import as new tabs</DropdownMenuItem> : null}<DropdownMenuSub><DropdownMenuSubTrigger icon={<Download size={16} />}>Download</DropdownMenuSubTrigger><DropdownMenuSubContent><DropdownMenuLabel>{allTabs ? "Workbook · CSV and TSV use this tab" : "Shared tabs · CSV and TSV use this tab"}</DropdownMenuLabel>{!allTabs ? <p className={styles.exportNotice}>Formulas with sources not shared with you export as their latest calculated values.</p> : null}{DOWNLOAD_FORMATS.map(({ format, label }) => <DropdownMenuItem key={format} onSelect={() => void download(format)}>{label}</DropdownMenuItem>)}<DropdownMenuSeparator /><DropdownMenuSub><DropdownMenuSubTrigger>More formats</DropdownMenuSubTrigger><DropdownMenuSubContent>{EXTRA_DOWNLOAD_FORMATS.map(({ format, label }) => <DropdownMenuItem key={format} onSelect={() => void download(format)}>{label}</DropdownMenuItem>)}</DropdownMenuSubContent></DropdownMenuSub></DropdownMenuSubContent></DropdownMenuSub><DropdownMenuItem onSelect={() => setPanel("cell")}>Cell details and protections</DropdownMenuItem></DropdownMenuContent></DropdownMenuRoot>
+          {loaded.me && allTabs ? <Button size="sm" className={styles.shareButton} onClick={() => setShare(true)}>Share</Button> : !loaded.me ? <a href={`/auth/sign-in?return_to=${encodeURIComponent(hrefOf({ copy: copyId }))}`}>Sign in</a> : null}
         </div>
       </header>
       <div>{atVersion !== null || loaded.copy || !canEdit ? <div className={styles.banner}><span className={styles.bannerText}>{atVersion !== null ? `Earlier version ${atVersion} · read only` : loaded.copy ? `Copy: ${loaded.copy.name} · ${loaded.copy.status}` : canComment ? "You can comment on this sheet" : "Viewing this sheet"}</span>{atVersion !== null ? <Link href={hrefOf({ copy: copyId })}>Open current version</Link> : loaded.copy ? <Link href={hrefOf({ copy: loaded.copy.parent_id })}>Open parent</Link> : canComment ? <Button size="xs" variant="ghost" onClick={startComment}>Comment on selection</Button> : null}</div> : null}</div>
@@ -132,6 +134,6 @@ function Editor({ loaded, sheetId, copyId }: { loaded: Ready; sheetId: string; c
     <input ref={fileInput} type="file" hidden multiple accept=".csv,.tsv,.xlsx,.xls,.ods,.numbers,.json,.parquet" onChange={event => { void importFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
     <GridMenu state={menu} onClose={() => setMenu(null)} onProtect={() => setPanel("cell")} />
     {chart ? <InsertChartDialog open onOpenChange={setChart} /> : null}
-    <ShareDialog item={{ kind: "sheet", id: sheetId }} title={sheet.title} open={share} onOpenChange={setShare} canManage={sheet.role === "owner" || sheet.role === "editor"} />
+    <ShareDialog item={{ kind: "sheet", id: sheetId }} title={sheet.title} open={share} onOpenChange={setShare} canManage={allTabs && (sheet.role === "owner" || sheet.role === "editor")} />
   </EditorContext.Provider>;
 }

@@ -172,7 +172,31 @@ pub fn format_number(n: f64, code: &str) -> (String, Option<&'static str>) {
     if is_date_format(body) {
         return (format_date(value, body), color);
     }
-    (format_numeric(value, body), color)
+    (format_numeric(value, body, indian_grouping(&sec)), color)
+}
+
+/// Honour an explicit locale first. Older Calc rupee presets did not include one.
+fn indian_grouping(section: &str) -> bool {
+    let mut remaining = section;
+    while let Some(rest) = remaining.strip_prefix('[') {
+        let Some(end) = rest.find(']') else { break };
+        if let Some(currency) = rest[..end].strip_prefix('$')
+            && let Some((_, locale)) = currency.split_once('-')
+        {
+            return matches!(locale.to_ascii_lowercase().as_str(), "en-in" | "hi-in" | "4009" | "439");
+        }
+        remaining = &rest[end + 1..];
+    }
+    section.contains('₹') || section.contains("\"INR\"")
+}
+
+fn digit_groups(pattern: &str, indian: bool) -> Option<(usize, usize)> {
+    let groups: Vec<_> = pattern.split(',').collect();
+    if groups.len() < 2 { return None; }
+    let width = |part: &str| part.chars().filter(|c| matches!(c, '0' | '#' | '?')).count();
+    let primary = width(groups[groups.len() - 1]).max(1);
+    let secondary = if groups.len() > 2 { width(groups[groups.len() - 2]).max(1) } else if indian { 2 } else { primary };
+    Some((primary, secondary))
 }
 
 /// Literal text in a code: quoted strings, backslash escapes, `_x` spacing, `*x` fill (dropped), `@` = text.
@@ -208,7 +232,7 @@ fn render_literal_with(body: &str, text: &str) -> String {
     out
 }
 
-fn format_numeric(n: f64, body: &str) -> String {
+fn format_numeric(n: f64, body: &str, indian: bool) -> String {
     if let Some(fraction) = format_fraction(n, body) { return fraction; }
     // Split the body into the numeric pattern and the literal text around it.
     let mut pattern = String::new();
@@ -320,7 +344,7 @@ fn format_numeric(n: f64, body: &str) -> String {
             Some((a, b)) => (a.to_owned(), b.to_owned()),
             None => (pattern.to_owned(), String::new()),
         };
-        let grouping = int_pat.contains(',');
+        let grouping = digit_groups(&int_pat, indian);
         let int_pat: String = int_pat.chars().filter(|&c| c != ',').collect();
         let max_dec = frac_pat.len();
         let min_dec = frac_pat.rfind('0').map_or(0, |i| i + 1);
@@ -341,17 +365,18 @@ fn format_numeric(n: f64, body: &str) -> String {
             int_digits.insert(0, '0');
         }
         let spaces = int_pat.chars().filter(|&c| c == '?').count().saturating_sub(int_digits.len());
-        int_digits.insert_str(0, &" ".repeat(spaces));
-        if grouping && int_digits.len() > 3 {
+        if let Some((primary, secondary)) = grouping {
             let mut g = String::new();
             for (i, ch) in int_digits.chars().enumerate() {
-                if i > 0 && (int_digits.len() - i) % 3 == 0 {
+                let remaining = int_digits.len() - i;
+                if i > 0 && remaining >= primary && (remaining - primary) % secondary == 0 {
                     g.push(',');
                 }
                 g.push(ch);
             }
             int_digits = g;
         }
+        int_digits.insert_str(0, &" ".repeat(spaces));
         if frac.is_empty() && !frac_pat.is_empty() && min_dec == 0 && pattern.ends_with('.') {
             format!("{int_digits}.")
         } else if frac.is_empty() {

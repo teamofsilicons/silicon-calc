@@ -100,7 +100,8 @@ async fn search(State(state): State<AppState>, caller: Caller, headers: HeaderMa
     if !(1..=100).contains(&limit) {
         return Err(ApiError::invalid_field("limit", "limit must be between 1 and 100."));
     }
-    let ids = crate::perms::readable_sheet_ids(&state, caller.uuid).await?;
+    let groups = crate::organizations::groups(&state, Some(&caller)).await?;
+    let ids = crate::perms::readable_sheet_ids(&state, caller.uuid, groups).await?;
     if ids.is_empty() {
         return Ok(Json(json!({"results": []})));
     }
@@ -139,7 +140,10 @@ async fn search(State(state): State<AppState>, caller: Caller, headers: HeaderMa
             Err(error) if error.code == "email_required" => continue,
             Err(error) => return Err(error),
         }
-        let matches: Vec<Value> = lines.iter().filter(|(id, _)| *id == sheet.id).map(|(_, line)| match_json(line)).collect();
+        let scope = crate::perms::tab_scope(&state, Some(caller.uuid), &sheet, groups).await?;
+        let matches: Vec<Value> = lines.iter().filter(|(id, _)| *id == sheet.id)
+            .filter(|(_, line)| scope.as_ref().is_none_or(|ids| line.split('\t').next().and_then(|s| s.parse::<u32>().ok()).is_some_and(|id| ids.contains(&id))))
+            .map(|(_, line)| match_json(line)).collect();
         let title_hit = sheet.title.to_lowercase().contains(&lower);
         if !title_hit && matches.is_empty() {
             continue;
@@ -150,7 +154,7 @@ async fn search(State(state): State<AppState>, caller: Caller, headers: HeaderMa
         }
     }
     let rows: Vec<SheetRow> = chosen.iter().map(|(s, _)| s.clone()).collect();
-    let sheets_json = sheets::sheet_list_json(&state, Some(caller.uuid), &rows).await?;
+    let sheets_json = sheets::sheet_list_json(&state, Some(caller.uuid), &rows, groups).await?;
     let mut by_id: std::collections::HashMap<String, Value> =
         sheets_json.into_iter().filter_map(|v| v["id"].as_str().map(|id| (id.to_owned(), v.clone()))).collect();
     let results: Vec<Value> = chosen

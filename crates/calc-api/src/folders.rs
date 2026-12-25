@@ -84,8 +84,8 @@ pub async fn folder_json(state: &AppState, access: &FolderAccess) -> Value {
 }
 
 /// docs/API.md `Folder` for each row `me` can open, in the same order; others are left out.
-pub async fn folder_list_json(state: &AppState, me: Uuid, rows: &[FolderRow]) -> ApiResult<Vec<Value>> {
-    let roles = perms::folder_roles(state, me, rows).await?;
+pub async fn folder_list_json(state: &AppState, me: Uuid, rows: &[FolderRow], groups: &[String]) -> ApiResult<Vec<Value>> {
+    let roles = perms::folder_roles(state, me, rows, groups).await?;
     let accounts = state.accounts.get_map(rows.iter().flat_map(|f| [f.owner, f.created_by])).await;
     let mut out = Vec::new();
     for f in rows {
@@ -99,7 +99,7 @@ pub async fn folder_list_json(state: &AppState, me: Uuid, rows: &[FolderRow]) ->
 /// docs/API.md `Folder` for a folder `me` may not be able to open (`role` is then null): for where access comes from.
 pub async fn folder_ref_json(state: &AppState, me: Option<Uuid>, f: &FolderRow) -> ApiResult<Value> {
     let role = match me {
-        Some(me) => perms::folder_roles(state, me, std::slice::from_ref(f)).await?.remove(&f.id).map(|r| r.0),
+        Some(me) => perms::folder_roles(state, me, std::slice::from_ref(f), &[]).await?.remove(&f.id).map(|r| r.0),
         None => None,
     };
     let accounts = state.accounts.get_map([f.owner, f.created_by]).await;
@@ -172,10 +172,11 @@ async fn get_folder(State(state): State<AppState>, caller: Caller, Path(folder):
     let me = caller.uuid;
     // The way to it: the folders above that the caller can open, top first.
     let above = perms::ancestors(&state, access.folder.parent_id.as_deref()).await?;
-    let roles = perms::folder_roles(&state, me, &above).await?;
+    let groups = crate::organizations::groups(&state, Some(&caller)).await?;
+    let roles = perms::folder_roles(&state, me, &above, groups).await?;
     let mut path_rows: Vec<FolderRow> = above.into_iter().take_while(|f| roles.contains_key(&f.id)).collect();
     path_rows.reverse();
-    let path = folder_list_json(&state, me, &path_rows).await?;
+    let path = folder_list_json(&state, me, &path_rows, groups).await?;
     let sheet_rows: Vec<SheetRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "select {SHEET_COLUMNS} from sheets where folder_id = $1 and deleted_at is null and trashed_at is null
          order by updated_at desc, id desc"
@@ -193,8 +194,8 @@ async fn get_folder(State(state): State<AppState>, caller: Caller, Path(folder):
     Ok(Json(json!({
         "folder": folder_json(&state, &access).await,
         "path": path,
-        "sheets": sheets::sheet_list_json(&state, Some(me), &sheet_rows).await?,
-        "folders": folder_list_json(&state, me, &folder_rows).await?,
+        "sheets": sheets::sheet_list_json(&state, Some(me), &sheet_rows, groups).await?,
+        "folders": folder_list_json(&state, me, &folder_rows, groups).await?,
     })))
 }
 
@@ -375,6 +376,10 @@ async fn delete_forever(
     let mut tx = state.db.begin().await?;
     let (folder_ids, sheet_ids) = tree(&mut tx, &access.folder.id, false).await?;
     let keys = sheets::purge_sheets(&mut tx, &sheet_ids).await?;
+    sqlx::query("delete from group_shares where item_kind = 'folder' and item_id = any($1)")
+        .bind(&folder_ids)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("delete from members where item_kind = 'folder' and item_id = any($1)")
         .bind(&folder_ids)
         .execute(&mut *tx)

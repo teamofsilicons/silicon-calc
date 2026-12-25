@@ -52,6 +52,8 @@ pub async fn start_with(opts: Options) -> Harness {
         blob_dir: blob_dir.clone(),
         ting_url: opts.ting_url,
         ting_app_id: "ting".into(),
+        contacts_url: accounts.url.clone(),
+        organizations_url: accounts.url.clone(),
         runner_python: std::env::var("CALC_RUNNER_PYTHON").unwrap_or_else(|_| "python3".into()),
         code_sandbox: std::env::var("CALC_CODE_SANDBOX").unwrap_or_else(|_| "auto".into()),
         code_timeout: Duration::from_secs(60),
@@ -419,6 +421,7 @@ pub fn accepted(n: usize) -> calc_ting::Accepted {
         id: format!("ting-{n}"),
         created_at: "2026-10-17T00:00:00Z".into(),
         silent: false,
+        blocked: false,
     }
 }
 

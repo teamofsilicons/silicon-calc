@@ -1,0 +1,117 @@
+{
+  "verified_at": "2026-11-02T18:25:57.470114+00:00",
+  "release": {
+    "revision": "source-4cee9f6e583b2a821d80",
+    "source_sha256": "7d9b289d3d276fc223fe515766bcf8a6dcc7a7684fbc39b9b1fa311f81496ba3",
+    "release_archive_sha256": "650d46c74a93395df7b50c9e3066ddd12eccf63afd6647518e47a25198563777",
+    "rollback_archive_sha256": "df9027efb1fda5f99b6f79805afa73a11e7fe342ffc95a78e05f7b13e51b6788",
+    "manifest_sha256": "3bd6ca6c31d7eaee267f15cfd87120f5c6067edaa1db7d7d739d87352712b2da",
+    "web_build_id": "r4meTJvKuqjno3On23IZm",
+    "build_kind": "native-and-web",
+    "native_binaries_rebuilt": true,
+    "native_source_archive_sha256": "898b8e1131af1df54b623d65c1784ec803a22321bb4254155a11067b9101e449",
+    "baseline_release": "source-eadccf6250fdefea975a",
+    "source_archive_sha256": "7d9b289d3d276fc223fe515766bcf8a6dcc7a7684fbc39b9b1fa311f81496ba3",
+    "web_source_revision": "source-4cee9f6e583b2a821d80",
+    "api_source_revision": "source-ce5d31543650c157c478",
+    "cli_source_revision": "source-ce5d31543650c157c478",
+    "build_platform": "linux/arm64 containers on local Mac",
+    "native_sha256": {
+      "bin/calc-api": "9dc3137c164f3dceebdfd40635e3dfc9e28529a063a62e76299a279beea8f121",
+      "bin/calc-preflight": "41610cd5093d233d0ef4fd1baf680c98c487d1ff25b5656e9e36976e34aa0847",
+      "bin/calc": "5883a4950baec402fb10e104e2361df89a9f8a419d9f4879ce4ecc1a36c3e456"
+    },
+    "rollback_release": "source-4cee9f6e583b2a821d80-rollback",
+    "rollback_note": "Previous native API source plus the additive saved-format migration; retains existing format rows."
+  },
+  "installed": {
+    "release": "/opt/silicon-calc/releases/source-4cee9f6e583b2a821d80",
+    "manifest_sha256": "3bd6ca6c31d7eaee267f15cfd87120f5c6067edaa1db7d7d739d87352712b2da",
+    "rollback_release": "/opt/silicon-calc/releases/source-4cee9f6e583b2a821d80-rollback",
+    "rollback_manifest_sha256": "13539666fe60577c6f1c29288acb33bc380e72c4c1a5c3803db548b095991ba1",
+    "web_build_id": "r4meTJvKuqjno3On23IZm",
+    "native_sha256": {
+      "bin/calc-api": "9dc3137c164f3dceebdfd40635e3dfc9e28529a063a62e76299a279beea8f121",
+      "bin/calc-preflight": "41610cd5093d233d0ef4fd1baf680c98c487d1ff25b5656e9e36976e34aa0847",
+      "bin/calc": "5883a4950baec402fb10e104e2361df89a9f8a419d9f4879ce4ecc1a36c3e456"
+    },
+    "migrations": [
+      "20261017000001",
+      "20261017100000",
+      "20261017200000",
+      "20261017300000",
+      "20261024000000",
+      "20261024100000",
+      "20261025000000",
+      "20261102000000"
+    ],
+    "routing_and_readiness_passed": true,
+    "deployment_backup": {
+      "name": "backup-20261102T182208Z-713583cc",
+      "s3_prefix": "s3://silicon-calc-production-artifacts-kjimieyvqzeh/backups/backup-20261102T182208Z-713583cc/",
+      "archive_sha256": "8b48751732c35e49871c765fad7e4feadecb771f2e439ff186ad145418dfc69f",
+      "postgres_sha256": "37d80a7f66925e221d28b2bf0ef94aabf9fbf45bb754ee163f6871d9fc25d3c2",
+      "created_at": "20261102T182208Z"
+    }
+  },
+  "commands": {
+    "stage": "0a3495d5-cedb-417e-97c5-9255e7708a12",
+    "api_candidate": "943cc583-91c1-4d96-b236-d2dc540d0f9b",
+    "web_candidate": "7412b213-d617-4c58-9a58-4ed801ac17b8",
+    "install": "1139ccfa-674b-4f6a-a1f6-cf4a3bf3119b"
+  },
+  "local_checks": {
+    "engine_tests_passed": 109,
+    "api_account_scope_and_format_tests_passed": 1,
+    "web_unit_tests_passed": 57,
+    "web_typecheck": "passed",
+    "web_lint": "passed",
+    "web_build": "Final Linux ARM64 production build passed",
+    "desktop_and_phone_saved_formats": "passed",
+    "related_format_tabs_and_menu_tests": "passed",
+    "full_browser_suite": {
+      "passed": 49,
+      "failed": 1,
+      "failure": "import-progress.spec.ts:102 offline upload status; repeated in isolation, outside changed formatting code"
+    },
+    "screenshots": [
+      "web/screens/custom-number-format-1440.png",
+      "web/screens/custom-number-format-390.png"
+    ]
+  },
+  "live_api_checks": {
+    "account": "si:saket-agents",
+    "checked_at": "2026-11-02T18:24:32.622831+00:00",
+    "sheet_ids": [
+      "fvr4tm2oe472",
+      "i2na8er6y5in"
+    ],
+    "format_id": "01a19d81-9be7-71e6-86bf-1fc855057296",
+    "checks": [
+      "Indian previews: lakh/crore grouping, negatives, rounding, zero, legacy rupee presets",
+      "Saved format reused on two separate sheets; cell display and CSV agree; numeric values unchanged",
+      "Saved format edit/delete persists and retains existing cell formatting"
+    ],
+    "passed": true,
+    "temporary_format_removed": true,
+    "temporary_sheets_trashed": true
+  },
+  "served_web_assets": [
+    {
+      "url": "https://calc.teamofsilicons.com/_next/static/chunks/1n6hrj36c4_sv.js",
+      "sha256": "325c9c60e8decfea300da738521d1b654bac3a3b967b4db057dc82c8eaf1c1c1"
+    }
+  ],
+  "authenticated_live_browser_run": false,
+  "browser_coverage": "Desktop 1440px and phone 390px against real local Calc and Accounts; exact live formatting JavaScript hash verified.",
+  "rollback_verified": {
+    "isolated_database": true,
+    "saved_row_retained_through_rollback_and_forward_restart": true,
+    "temporary_database_removed": true
+  },
+  "notes": [
+    "Full browser suite: 49 passed, one unrelated import/offline status test failed and failed its isolated retry.",
+    "Format menu scrolls and lists saved formats directly; desktop and phone journeys pass.",
+    "Builds ran off-host; production host is t4g.micro."
+  ]
+}

@@ -1,0 +1,147 @@
+{
+  "verified_at": "2026-11-10T12:58:35.046054+00:00",
+  "release": {
+    "revision": "source-7fd47f35e7567ada5fc8",
+    "source_sha256": "2199512b651c84475693162cfc7f75cf490fec5ea99cc17dd4bc410c62c59051",
+    "release_archive_sha256": "5f7c0024a1d618598164a1bdb1e1bb3652dd3d8d1706ebb0f3fafc8f82169aa1",
+    "manifest_sha256": "ae5f347c5fb7aa452dc9c98ad6fd6d275a72b36206bb140047f72efda8932a0d",
+    "web_build_id": "rJ4ntSnxm70FKP9dZ3NVh",
+    "build_kind": "native-and-web",
+    "native_binaries_rebuilt": true,
+    "baseline_release": "source-39350b262f16e7c0c653",
+    "source_archive_sha256": "2199512b651c84475693162cfc7f75cf490fec5ea99cc17dd4bc410c62c59051",
+    "web_source_revision": "source-7fd47f35e7567ada5fc8",
+    "api_source_revision": "source-7fd47f35e7567ada5fc8",
+    "cli_source_revision": "source-7fd47f35e7567ada5fc8",
+    "build_platform": "linux/arm64 containers on local Mac",
+    "native_sha256": {
+      "bin/calc-api": "e57c14687767f6239bf5f2b56518166d25ec282cb8cb5c7152cdef129ff91c10",
+      "bin/calc-preflight": "c90471ef55021fc73299639295de899da9b5d02a80699ecb6c57b7668a6796a8",
+      "bin/calc": "24a302b43eb5b5477bd9a84066a5b10a05642a4b5d037a7c954563bbd92ead3e"
+    },
+    "rollback_release": "source-7fd47f35e7567ada5fc8-rollback",
+    "rollback_note": "Previous production API with the additive migration for SQLx compatibility; previous web and converter binaries.",
+    "rollback_archive_sha256": "48e3543a3f86644177ff2b430a8c5e3167a816e9963b1eaa047269942da062dc"
+  },
+  "installation": {
+    "release": "/opt/silicon-calc/releases/source-7fd47f35e7567ada5fc8",
+    "manifest_sha256": "ae5f347c5fb7aa452dc9c98ad6fd6d275a72b36206bb140047f72efda8932a0d",
+    "rollback_release": "/opt/silicon-calc/releases/source-7fd47f35e7567ada5fc8-rollback",
+    "rollback_manifest_sha256": "ad32377399e64617b1c2a1e7f1c8ec4c246a0f187dc88396847dd8320ad464b9",
+    "web_build_id": "rJ4ntSnxm70FKP9dZ3NVh",
+    "native_sha256": {
+      "bin/calc-api": "e57c14687767f6239bf5f2b56518166d25ec282cb8cb5c7152cdef129ff91c10",
+      "bin/calc-preflight": "c90471ef55021fc73299639295de899da9b5d02a80699ecb6c57b7668a6796a8",
+      "bin/calc": "24a302b43eb5b5477bd9a84066a5b10a05642a4b5d037a7c954563bbd92ead3e"
+    },
+    "migrations": [
+      "20261017000001",
+      "20261017100000",
+      "20261017200000",
+      "20261017300000",
+      "20261024000000",
+      "20261024100000",
+      "20261025000000",
+      "20261102000000",
+      "20261103000000",
+      "20261110000000"
+    ],
+    "routing_and_readiness_passed": true,
+    "deployment_backup": {
+      "name": "backup-20261110T125533Z-094284ee",
+      "s3_prefix": "s3://silicon-calc-production-artifacts-kjimieyvqzeh/backups/backup-20261110T125533Z-094284ee/",
+      "archive_sha256": "9e7d81f9892906b739e44875aafeafd28c772f179f9a1bf2b4f7efc156bc051a",
+      "postgres_sha256": "5414ca3ebc66e2297e4d908854730b0f3c43681bdf8ad4746eefe3561c2fd123",
+      "created_at": "20261110T125533Z"
+    }
+  },
+  "commands": {
+    "stage": "63112cf9-b3ff-4bbf-9b25-9a8425cc9023",
+    "candidate-api": "bc7bcb09-e072-44ae-bd09-24ed07eb3759",
+    "candidate-web": "4b3c7694-8ebd-474c-98df-2c24c322a6ce",
+    "install": "2a145c3b-4c33-4d7c-9352-61de0fcbebb5",
+    "final-check": "93372257-7b7f-47db-a199-fa8061032211",
+    "ting-inspect": "c9e05c6b-9257-4323-b728-5313124e21af",
+    "runtime-check": "d282e118-86c3-45f4-b66c-b19ceeaef579",
+    "cleanup-check": "15203e87-e554-4ed6-89a2-d2cd106bd9f5"
+  },
+  "ting_catalog": {
+    "registered_types": [
+      "calc.mentionReceived",
+      "calc.commentCreated",
+      "calc.commentReplied",
+      "calc.threadResolved",
+      "calc.copyMerged",
+      "calc.sheetShared",
+      "calc.importFinished"
+    ],
+    "matching_catalog": true,
+    "historical_types_retained": 6
+  },
+  "legacy_preferences": {
+    "checked_live": true,
+    "calc_per_type_rules": 0,
+    "migration_needed": false,
+    "existing_app_and_sender_preferences_unchanged": true
+  },
+  "legacy_outbox": {
+    "failed_before_rollout": 2,
+    "automatically_resent": false
+  },
+  "live": {
+    "checked_at": "2026-11-10T12:56:25.239Z",
+    "account": "si:saket-agents",
+    "checks": [
+      "Existing notification preference reads successfully without changing consent",
+      "Two distinct live Ting sessions delivered the same content-free completion hint; browser displayed completion and closed its idle receiver",
+      "Reload acquired a new Ting session and reconciled the active job; terminal failure delivered to both observers",
+      "Actual browser file upload and completion UI worked with the Ting stream blocked, through saved-status polling",
+      "Completion while disconnected remained available on fresh-session reconciliation; released CLI list and watch read the saved receipts"
+    ],
+    "jobs": [
+      "1e18345f-0f87-4926-b063-362454031aff",
+      "2eaea99d-64fe-4f34-9b7c-94db3da39f79",
+      "593e3a81-bd60-4bbf-a78c-771bc04d3ab5",
+      "1f0e8cf0-e0f9-45a3-8baa-b11bae5c082a"
+    ],
+    "sheets": [
+      "hetffuz4ui44",
+      "ifbafpeb8i8f",
+      "jwzj336kvk9e"
+    ],
+    "sessions": [
+      "recv_0affa74a8c134e4791086e5db89b5bdc",
+      "recv_dc2ea24968c6462f8e1c86bc7173b333",
+      "recv_494fc74aafdd4f6dbc093a339cbabc28"
+    ],
+    "passed": true,
+    "notification_preference_before": false,
+    "notification_preference_preserved": true,
+    "browser_events_authenticated": true,
+    "cleanup": {
+      "imports_dismissed": 4,
+      "temporary_sheets_trashed": 3,
+      "browser_test_signin_revoked": true
+    }
+  },
+  "local_checks": {
+    "rust_cli_client_and_ting_passed": 100,
+    "api_selected_passed": 27,
+    "ting_stack_passed": 4,
+    "native_journey_assertions_passed": 64,
+    "web_unit_tests_passed": 58,
+    "web_typecheck_lint_build_passed": true,
+    "deploy_tests_passed": 21,
+    "deploy_tests_skipped": 1,
+    "release_tool_tests_passed": 5,
+    "full_local_browser_suite": "Blocked before Calc loaded by local Accounts /authorize 404; live authenticated browser import checks passed."
+  },
+  "rollback_candidate_verified": true,
+  "post_cleanup": {
+    "observer_leases": 0,
+    "active_observer_leases": 0,
+    "dismissed_fixture_imports": 4,
+    "trashed_fixture_sheets": 3,
+    "verified_via_database": true
+  }
+}

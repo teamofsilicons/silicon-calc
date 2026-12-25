@@ -52,6 +52,13 @@ impl Source {
     /// The line now (`version` none, or the line's current version), else the line at `version`.
     pub(crate) async fn of(state: &AppState, ctx: &LineCtx, version: Option<i64>) -> ApiResult<Self> {
         let handle = ctx.handle(state).await?;
+        if let Some(ids) = ctx.access.tab_ids.clone() {
+            let (wb, v) = match version {
+                Some(v) if v != handle.version() => (versions::state_at(state, &ctx.line.id, v).await?.project_tabs(&ids), v),
+                _ => handle.read(move |wb, v| (wb.project_tabs(&ids), v)).await?,
+            };
+            return Ok(Self::At(Arc::new(wb), v));
+        }
         match version {
             None => Ok(Self::Live(handle)),
             Some(v) if v == handle.version() => Ok(Self::Live(handle)),
@@ -265,7 +272,7 @@ async fn cell(
     let up_to = json["version"].as_i64().unwrap_or(0);
     let mut history: Vec<Value> = Vec::new();
     let mut accounts_wanted: Vec<Uuid> = uuids.iter().filter_map(|u| Uuid::parse_str(u).ok()).collect();
-    if let Some((row, col)) = ids {
+    if let Some((row, col)) = ids.filter(|_| ctx.access.tab_ids.is_none()) {
         let changes = store::cell_changes(&state, &ctx.line.id, tab_id, row, col, up_to, CELL_HISTORY).await?;
         // Bulk changes count when the cell was inside the area they covered.
         let areas: Vec<Option<(u32, u32, u32, u32)>> = changes.iter().filter_map(|c| c.bulk).collect();
@@ -328,6 +335,13 @@ async fn edit(State(state): State<AppState>, caller: Caller, Path(p): Path<LineP
     ctx.require_edit()?;
     let text: &[u8] = if body.iter().all(u8::is_ascii_whitespace) { b"{}" } else { &body };
     let raw: Value = serde_json::from_slice(text).map_err(|e| json_problem(&e))?;
+    let scope = ctx.access.tab_ids.clone();
+    if let Some(ids) = &scope {
+        let ids = ids.clone();
+        let raw = raw.clone();
+        ctx.handle(&state).await?.read(move |wb, _| crate::tab_scope::validate_edits(&raw, wb, &ids)).await??;
+    }
+    let raw_edits = if scope.is_some() { raw["edits"].as_array().cloned().unwrap_or_default() } else { Vec::new() };
     let parsed = edits::parse(&state, raw).await?;
     if let Some(i) = parsed.owner_only
         && ctx.access.role != Role::Owner
@@ -350,8 +364,17 @@ async fn edit(State(state): State<AppState>, caller: Caller, Path(p): Path<LineP
             // `edits::parse` keeps undo and redo alone in a request, so everything here is a stage.
             let stages = items
                 .into_iter()
-                .filter_map(|i| match i {
-                    Prepared::Stage(s) => Some(s),
+                .enumerate()
+                .filter_map(|(index, i)| match i {
+                    Prepared::Stage(s) => {
+                        if let Some(ids) = scope.clone() {
+                            let raw = json!({"edits": [raw_edits[index].clone()]});
+                            Some(Box::new(move |wb: &Workbook| {
+                                crate::tab_scope::validate_edits(&raw, wb, &ids)?;
+                                s(&wb.project_tabs(&ids))
+                            }) as super::task::Stage)
+                        } else { Some(s) }
+                    },
                     Prepared::Undo | Prepared::Redo => None,
                 })
                 .collect();
@@ -359,10 +382,15 @@ async fn edit(State(state): State<AppState>, caller: Caller, Path(p): Path<LineP
             job.base_version = base_version;
             job.client_id = client_id;
             job.edits = n;
+            job.session = Some(caller.fresh());
+            job.expected_scope = Some(ctx.access.tab_ids.clone());
             handle.shared.run(job).await?
         }
     };
+    let (changes, overwrote) = if let Some(ids) = scope {
+        (ids.into_iter().map(|id| json!({"tab": id, "reload": true})).collect(), Vec::new())
+    } else { (outcome.changes, outcome.overwrote) };
     Ok(Json(json!({
-        "version": outcome.version, "changes": outcome.changes, "overwrote": outcome.overwrote, "skipped": outcome.skipped,
+        "version": outcome.version, "changes": changes, "overwrote": overwrote, "skipped": outcome.skipped,
     })))
 }

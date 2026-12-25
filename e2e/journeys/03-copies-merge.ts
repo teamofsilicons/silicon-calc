@@ -1,6 +1,6 @@
 // Copies: a Silicon makes a copy of the sheet to try a fix without touching it, and a copy of that copy for another
 // idea. Meanwhile the owner keeps working on the sheet. A second Carbon (an editor) compares the copy with the
-// sheet and merges part of it; the owner gets calc.copy.merged (the owner is told when someone else merges into
+// sheet and merges part of it; the owner gets calc.copyMerged (the owner is told when someone else merges into
 // their sheet, not when they merge themselves). Conflicting cells are chosen one by one. A copy that isn't needed
 // is deleted and stays readable in the history.
 
@@ -50,8 +50,8 @@ export default journey('A Silicon tries ideas in copies; a Carbon compares and m
     for (const p of [grace, si]) assert.equal(sharing.members.find((m: any) => m.account.uuid === p.uuid)?.role, 'editor', `${p.id} is an editor`);
   });
 
-  j.check('the second Carbon, invited by c: id, gets calc.sheet.shared', async () => {
-    const t = await w.ting.wait({ for: grace.uuid, type: 'calc.sheet.shared', after: since });
+  j.check('the second Carbon, invited by c: id, gets calc.sheetShared', async () => {
+    const t = await w.ting.wait({ for: grace.uuid, type: 'calc.sheetShared', after: since });
     assert.equal(t.data.sheet?.id, sheet.id);
   });
 
@@ -144,8 +144,8 @@ export default journey('A Silicon tries ideas in copies; a Carbon compares and m
     assert.equal(after?.status, 'open', 'the copy stays open after a merge without close');
   });
 
-  j.step('the owner gets calc.copy.merged', async () => {
-    const t = await w.ting.wait({ for: ada.uuid, type: 'calc.copy.merged', after: since });
+  j.step('the owner gets calc.copyMerged', async () => {
+    const t = await w.ting.wait({ for: ada.uuid, type: 'calc.copyMerged', after: since });
     assert.equal(t.data.sheet?.id, sheet.id);
     assert.equal(t.data.copy?.id, copy.id);
     assert.equal(t.data.copy?.name, copyName);
@@ -170,7 +170,7 @@ export default journey('A Silicon tries ideas in copies; a Carbon compares and m
     since = await w.ting.seq();
     await ada.api.post(`/v1/sheets/${sheet.id}/copies/${nested.id}/merge`, { json: {} });
     assert.equal(await value(ada.api, sheet.id, tab.id, 'G1', copy.id), 'weekly', 'the nested copy merged into its parent copy');
-    await w.ting.none({ for: ada.uuid, type: 'calc.copy.merged', after: since }, 2500);
+    await w.ting.none({ for: ada.uuid, type: 'calc.copyMerged', after: since }, 2500);
   });
 
   j.step('a copy that isn\'t needed is deleted and stays readable', async () => {

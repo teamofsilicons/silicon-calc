@@ -122,8 +122,9 @@ pub async fn guard(state: &AppState, caller: Option<&Caller>, path: &str, header
     let parts: Vec<_> = path.trim_matches('/').split('/').collect();
     if parts.len() < 2 || parts[0] != "sheets" || parts[1] == "import" { return Ok(()); }
     if parts[1].contains('%') { return Err(ApiError::invalid_field("sheet", "Use the unencoded sheet identifier.")); }
-    if parts.get(2).is_some_and(|p| matches!(*p, "visits" | "viewers" | "public" | "sharing")) { return Ok(()); }
     let access = perms::sheet_access(state, caller, parts[1]).await?;
+    crate::tab_scope::guard(&access, &parts[2..], method)?;
+    if parts.get(2).is_some_and(|p| matches!(*p, "visits" | "viewers" | "public" | "sharing")) { return Ok(()); }
     ensure(state, caller, &access.sheet, headers, method == axum::http::Method::GET).await
 }
 

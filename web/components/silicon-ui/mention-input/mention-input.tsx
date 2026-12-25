@@ -1,16 +1,18 @@
 "use client";
 
-import { forwardRef, useCallback, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, UIEvent } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from "motion/react";
 import type { Transition } from "motion/react";
 import { Hash } from "lucide-react";
 import { motionTokens } from "../lib/motion-tokens";
+import { fuzzy } from "@/lib/calc/people-filter";
 import styles from "./mention-input.module.css";
 
 export type MentionKind = "person" | "channel";
 
 export interface MentionPerson {
+  trust?: number;
   id: string;
   name: string;
   /** One short line under the name, such as a job title. */
@@ -56,6 +58,7 @@ export interface MentionInputProps {
   onChange?: (value: MentionValue) => void;
   /** People offered after `@`. Leave it out to turn person mentions off. */
   people?: MentionPerson[];
+  onPeopleQuery?: (term: string | null) => void;
   /** Channels offered after `#`. Leave it out to turn channel mentions off. */
   channels?: MentionChannel[];
   /** Called when a suggestion becomes a mention. */
@@ -145,7 +148,7 @@ function rank(label: string, extra: string, query: string) {
   if (name.startsWith(query)) return 4;
   if (name.split(/[\s\-_.]+/).some(word => word.startsWith(query))) return 3;
   if (name.includes(query)) return 2;
-  return extra.toLowerCase().includes(query) ? 1 : 0;
+  return fuzzy(query, name) || fuzzy(query, extra) ? 1 : 0;
 }
 
 function initials(name: string) {
@@ -164,7 +167,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
  * The value carries plain text plus a structured `mentions` array with offsets, ready to store or notify.
  */
 export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(function MentionInput({
-  value: valueProp, defaultValue, onChange, people, channels, onMentionAdd, onSubmit, submitOnEnter = false,
+  value: valueProp, defaultValue, onChange, people, onPeopleQuery, channels, onMentionAdd, onSubmit, submitOnEnter = false,
   placeholder, minRows = 1, maxRows = 8, placement = "auto", maxSuggestions = 6, disabled, name, id,
   "aria-label": ariaLabel, "aria-describedby": describedBy, className,
 }, ref) {
@@ -193,8 +196,11 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(fu
     onChange?.(next);
   }, [onChange, valueProp]);
 
-  const kinds = useMemo(() => ({ person: !!people?.length, channel: !!channels?.length }), [channels, people]);
+  const kinds = useMemo(() => ({ person: !!people, channel: !!channels?.length }), [channels, people]);
   const trigger = useMemo(() => caret === null ? null : findTrigger(value.text, caret, value.mentions, kinds), [caret, kinds, value.mentions, value.text]);
+
+  const peopleTerm = focused && trigger?.kind === "person" ? trigger.query : null;
+  useEffect(() => { onPeopleQuery?.(peopleTerm); }, [onPeopleQuery, peopleTerm]);
 
   const suggestions = useMemo<Suggestion[]>(() => {
     if (!trigger) return [];
@@ -202,7 +208,7 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(fu
     const scored: { entry: Suggestion; score: number }[] = trigger.kind === "person"
       ? (people ?? []).map(item => ({ entry: { kind: "person" as const, item }, score: rank(item.name, item.role ?? "", query) }))
       : (channels ?? []).map(item => ({ entry: { kind: "channel" as const, item }, score: rank(item.name, item.description ?? "", query) }));
-    return scored.filter(entry => entry.score > 0).sort((a, b) => b.score - a.score).slice(0, maxSuggestions).map(entry => entry.entry);
+    return scored.filter(entry => entry.score > 0).sort((a, b) => (b.entry.kind === "person" ? b.entry.item.trust ?? 0 : 0) - (a.entry.kind === "person" ? a.entry.item.trust ?? 0 : 0) || b.score - a.score).slice(0, maxSuggestions).map(entry => entry.entry);
   }, [channels, maxSuggestions, people, trigger]);
 
   // A sentence that simply continues after an unmatched name closes the list instead of showing an empty state.

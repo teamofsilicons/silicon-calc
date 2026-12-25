@@ -80,6 +80,7 @@ async fn start_accounts() -> (String, Accounts) {
 #[derive(Clone, Debug)]
 enum Behave {
     Accept,
+    Block,
     Refuse(&'static str),
     /// Close the TCP connection without answering.
     Drop,
@@ -134,6 +135,11 @@ async fn serve_ting(t: Ting, stream: tokio::net::TcpStream) {
         t.frames.lock().unwrap().push(frame.clone());
         let step = t.plan.lock().unwrap().pop_front().unwrap_or(Behave::Accept);
         match step {
+            Behave::Block => {
+                let mut reply = acceptance(&t, &frame);
+                reply["status"] = json!("blocked");
+                if ws.send(Message::Text(reply.to_string().into())).await.is_err() { return; }
+            }
             Behave::Accept => {
                 let reply = acceptance(&t, &frame);
                 if ws.send(Message::Text(reply.to_string().into())).await.is_err() {
@@ -190,7 +196,7 @@ fn fast() -> Options {
 }
 
 fn ting(key: &str) -> Value {
-    json!({"type": "calc.mention.received", "for": ADA, "key": key,
+    json!({"type": "calc.mentionReceived", "for": ADA, "key": key,
            "data": {"sheet": {"id": "k3j9xq2mpa7d", "title": "Q3 revenue"}, "range": "B2:B9", "comment": {"body": "@si:analyst why?"}},
            "metadata": {}})
 }
@@ -221,6 +227,26 @@ async fn sends_reuse_one_connection_and_one_proof() {
     let body = accounts.bodies.lock().unwrap()[0].clone();
     assert_eq!(body["receiving_app"], "ting");
     assert_eq!(body["scopes"], json!(["tings.send"]));
+}
+
+#[tokio::test]
+async fn session_target_and_sender_are_preserved_and_blocked_is_terminal() {
+    let (p, t, _) = setup(fast()).await;
+    t.plan(&[Behave::Block]);
+    let mut body = ting("scoped");
+    body["session_id"] = json!("session-123");
+    body["from"] = json!(ADA);
+    let accepted = p.send(&body).await.unwrap();
+    assert!(accepted.blocked);
+    assert_eq!(t.frames().len(), 1);
+    assert_eq!(serde_json::from_str::<Value>(t.frames()[0]["body"].as_str().unwrap()).unwrap(), body);
+    t.plan(&[Behave::Refuse("session_gone")]);
+    body.as_object_mut().unwrap().remove("for");
+    body["key"] = json!("anonymous");
+    let error = p.send(&body).await.unwrap_err();
+    assert_eq!(error.code(), "session_gone");
+    assert!(!error.retryable());
+    assert_eq!(t.frames().len(), 2, "never retarget a stale session to an account");
 }
 
 #[tokio::test]
@@ -430,7 +456,7 @@ async fn a_ting_that_can_never_be_accepted_is_refused_before_anything_is_sent() 
     bad["for"] = json!("c:ada");
     let e = p.send(&bad).await.unwrap_err();
     assert!(matches!(e, Error::Invalid(_)) && !e.retryable(), "{e:?}");
-    assert!(matches!(p.send(&json!({"type": "calc.sheet.shared"})).await.unwrap_err(), Error::Invalid(_)));
+    assert!(matches!(p.send(&json!({"type": "calc.sheetShared"})).await.unwrap_err(), Error::Invalid(_)));
     assert_eq!(t.connections(), 0);
     assert_eq!(accounts.issued.load(Ordering::SeqCst), 0);
 }

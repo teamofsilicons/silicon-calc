@@ -9,7 +9,7 @@
 import { useMemo, useState } from "react";
 import { MessageSquareText } from "lucide-react";
 import { CommentThread, type CommentAuthor, type ThreadComment } from "@/components/silicon-ui/comment-thread/comment-thread";
-import { MentionInput, type MentionPerson, type MentionValue } from "@/components/silicon-ui/mention-input/mention-input";
+import { MentionInput, type MentionValue } from "@/components/silicon-ui/mention-input/mention-input";
 import SegmentedControl from "@/components/silicon-ui/segmented-control/segmented-control";
 import { Button } from "@/components/silicon-ui/button/button";
 import * as calc from "@/lib/calc/api";
@@ -19,7 +19,8 @@ import { formatRelative, plural } from "@/lib/format";
 import { notifyError } from "@/lib/notify";
 import { useSessionRevision } from "@/lib/sheet/react";
 import { useEditor } from "../editor-context";
-import { personOf, useMentionPeople } from "./mentions";
+import { AccountPreview } from "@/components/people/people";
+import { useMentionPeople } from "./mentions";
 import styles from "./panels.module.css";
 
 export interface CommentTarget {
@@ -59,10 +60,12 @@ function toThreadComments(thread: Thread): ThreadComment[] {
   return [{ ...convert(first), replies: rest.map(convert) }];
 }
 
-function ThreadItem({ thread, people, me, canComment }: { thread: Thread; people: MentionPerson[]; me: Account; canComment: boolean }) {
+function ThreadItem({ thread, people, me, canComment }: { thread: Thread; people: Account[]; me: Account; canComment: boolean }) {
   const { controller, upsertThread } = useEditor();
   const comments = useMemo(() => toThreadComments(thread), [thread]);
-  const mentionPeople = useMemo(() => people.map(person => ({ id: person.id, name: person.name, avatar: person.avatar })), [people]);
+  const [term,setTerm] = useState<string | null>(null);
+  const matches = useMentionPeople(people, term);
+  const mentionPeople = useMemo(() => matches.map(person => ({ id: person.id, name: person.name, description: person.role, avatar: person.avatar })), [matches]);
 
   const withComment = (comment: Comment) => upsertThread({ ...thread, comments: thread.comments.some(c => c.id === comment.id) ? thread.comments.map(c => (c.id === comment.id ? comment : c)) : [...thread.comments, comment] });
 
@@ -79,6 +82,7 @@ function ThreadItem({ thread, people, me, canComment }: { thread: Thread; people
         comments={comments}
         currentUser={authorOf(me)}
         people={mentionPeople}
+        onPeopleQuery={setTerm}
         resolved={thread.status === "resolved"}
         maxDepth={1}
         placeholder={canComment ? "Reply, or @mention a c: or si: id" : "You can read comments here"}
@@ -125,7 +129,8 @@ function ThreadItem({ thread, people, me, canComment }: { thread: Thread; people
 function Composer({ target, known, onDone }: { target: CommentTarget; known: Account[]; onDone: () => void }) {
   const { line, upsertThread } = useEditor();
   const [value, setValue] = useState<MentionValue>({ text: "", mentions: [] });
-  const people = useMentionPeople(known, value.text);
+  const [term,setTerm] = useState<string | null>(null);
+  const people = useMentionPeople(known, term);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const send = async () => {
@@ -154,12 +159,14 @@ function Composer({ target, known, onDone }: { target: CommentTarget; known: Acc
         value={value}
         onChange={setValue}
         people={people}
+        onPeopleQuery={setTerm}
         minRows={2}
         maxRows={8}
         placement="bottom"
         onSubmit={() => void send()}
         submitOnEnter={false}
       />
+      {value.mentions.map(m => <AccountPreview key={m.id+":"+m.start} id={m.label} />)}
       {problem ? <p role="alert" className={styles.secondary} style={{ color: "var(--danger)" }}>{problem}</p> : null}
       <div className={styles.actions}>
         <Button type="button" variant="ghost" size="sm" onClick={onDone}>Cancel</Button>
@@ -185,7 +192,7 @@ export function CommentsPanel({ composing, onComposed }: { composing: CommentTar
     // The accounts map grows as cells and viewers arrive; the thread list changes with comments.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threads, sheet.owner, session.accounts.size]);
-  const people = useMemo(() => known.map(personOf), [known]);
+  const people = known;
   const shown = threads
     .filter(thread => thread.status === status)
     .sort((a, b) => (a.tab === controller.activeTab ? 0 : 1) - (b.tab === controller.activeTab ? 0 : 1) || b.created_at.localeCompare(a.created_at));

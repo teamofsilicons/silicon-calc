@@ -28,3 +28,5 @@ pub use ops::{Applied, Op, OpError};
 pub use style::{Style, StylePatch};
 pub use value::{ErrorKind, Value};
 pub use workbook::Workbook;
+
+pub mod tab_scope;

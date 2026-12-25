@@ -219,6 +219,11 @@ async fn chunk(
         answer(&state, owned(&state, &caller, id).await?).await?,
     ))
 }
+async fn remember_group_session(state: &AppState, id: Uuid, caller: &Caller) {
+    if caller.organization.get().is_some_and(|ctx| !ctx.groups.is_empty()) {
+        state.import_sessions.lock().await.insert(id, caller.fresh());
+    }
+}
 async fn start(
     State(state): State<AppState>,
     caller: Caller,
@@ -251,6 +256,9 @@ async fn start(
             .execute(&mut *tx)
             .await?;
     }
+    if current == "uploading" || current == "queued" {
+        remember_group_session(&state, id, &caller).await;
+    }
     tx.commit().await?;
     Ok(Json(
         answer(&state, owned(&state, &caller, id).await?).await?,
@@ -264,8 +272,11 @@ async fn retry(
     let job = owned(&state, &caller, id).await?;
     let request: ImportRequest = serde_json::from_value(job.request).map_err(ApiError::internal)?;
     validate_destination(&state, &caller, &request).await?;
-    sqlx::query("update import_jobs set state='queued',error=null,attempts=0,next_attempt_at=now(),updated_at=now() where id=$1 and state='failed'")
-        .bind(id).execute(&state.db).await?;
+    let mut tx = state.db.begin().await?;
+    let update = sqlx::query("update import_jobs set state='queued',error=null,attempts=0,next_attempt_at=now(),updated_at=now() where id=$1 and state='failed'")
+        .bind(id).execute(&mut *tx).await?;
+    if update.rows_affected() > 0 { remember_group_session(&state, id, &caller).await; }
+    tx.commit().await?;
     Ok(Json(
         answer(&state, owned(&state, &caller, id).await?).await?,
     ))
@@ -284,6 +295,7 @@ async fn remove(
             "It will finish in the background.",
         ));
     }
+    state.import_sessions.lock().await.remove(&id);
     release_chunks(&state, id).await?;
     Ok(Json(
         answer(&state, owned(&state, &caller, id).await?).await?,
@@ -326,15 +338,21 @@ pub async fn work_once(state: &AppState) -> ApiResult<()> {
     if let Some(job) = job {
         match process(state, &job).await {
             Ok(()) => {
+                state.import_sessions.lock().await.remove(&job.id);
                 release_chunks(state, job.id).await?;
             }
             Err(error) => {
                 let again = error.status.is_server_error() && job.attempts < 5;
-                sqlx::query("update import_jobs set state=$2,error=$3,next_attempt_at=now()+interval '10 seconds',updated_at=now() where id=$1 and state='processing'")
-                    .bind(job.id).bind(if again {"queued"}else{"failed"}).bind(json!({"message":error.message,"hint":error.hint})).execute(&state.db).await?;
+                let mut tx = state.db.begin().await?;
+                let updated = sqlx::query("update import_jobs set state=$2,error=$3,next_attempt_at=now()+interval '10 seconds',updated_at=now() where id=$1 and state='processing'")
+                    .bind(job.id).bind(if again {"queued"}else{"failed"}).bind(json!({"message":error.message,"hint":error.hint})).execute(&mut *tx).await?;
+                if !again && updated.rows_affected() == 1 { crate::notify_sessions::enqueue_import(&mut tx, job.id).await?; }
+                tx.commit().await?;
+                if !again { state.import_sessions.lock().await.remove(&job.id); }
             }
         }
     }
+    state.notify.wake();
     // Recover cleanup after a crash between committing the receipt and releasing source data.
     let done:Vec<Uuid>=sqlx::query_scalar("select distinct j.id from import_jobs j join import_chunks c on c.job_id=j.id where j.state in ('completed','cancelled')")
         .fetch_all(&state.db).await?;
@@ -345,24 +363,28 @@ pub async fn work_once(state: &AppState) -> ApiResult<()> {
 }
 async fn complete(conn: &mut sqlx::PgConnection, id: Uuid, result: Value) -> ApiResult<()> {
     let changed=sqlx::query("update import_jobs set state='completed',result=$2,error=null,updated_at=now() where id=$1 and state='processing'")
-        .bind(id).bind(result).execute(conn).await?;
+        .bind(id).bind(result).execute(&mut *conn).await?;
     if changed.rows_affected() != 1 {
         return Err(ApiError::conflict(
             "This import has already finished.",
             "Open its existing result.",
         ));
     }
+    crate::notify_sessions::enqueue_import(conn, id).await?;
     Ok(())
 }
 async fn process(state: &AppState, job: &Job) -> ApiResult<()> {
     let request: ImportRequest =
         serde_json::from_value(job.request.clone()).map_err(ApiError::internal)?;
-    let caller = Caller {
+    let session = state.import_sessions.lock().await.get(&job.id).cloned();
+    if let Some(ref caller) = session { state.accounts.verify(&caller.token).await?; }
+    let caller = session.unwrap_or_else(|| Caller {
         uuid: job.owner,
         id: job.caller_id.clone(),
         kind: job.caller_kind.clone(),
+        directory: Default::default(), organization: Default::default(),
         token: Arc::from(""),
-    };
+    });
     validate_destination(state, &caller, &request).await?;
     let keys: Vec<String> =
         sqlx::query_scalar("select blob from import_chunks where job_id=$1 order by part")
@@ -379,6 +401,7 @@ async fn process(state: &AppState, job: &Job) -> ApiResult<()> {
         ));
     }
     let imported = files::parse_bytes(state, bytes, request.filename.clone()).await?;
+    let caller = caller.fresh();
     validate_destination(state, &caller, &request).await?;
     let warnings = imported.warnings.clone();
     let notes = imported.notes.clone();
@@ -413,6 +436,8 @@ async fn process(state: &AppState, job: &Job) -> ApiResult<()> {
                 }),
             ],
         );
+        change.expected_scope = Some(None);
+        change.session = Some(caller.fresh());
         change.summary = Some(format!("imported {}", request.filename));
         let line_id = line.line_id.to_string();
         let author = job.owner;

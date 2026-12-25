@@ -33,6 +33,8 @@ async fn delete_library(State(state): State<AppState>, caller: Caller, Path(name
     Ok(Json(json!({"deleted":true})))
 }
 async fn sheet_functions(State(state): State<AppState>, MaybeCaller(caller): MaybeCaller, Path(path): Path<LinePath>) -> ApiResult<Json<Value>> {
+    let access = crate::perms::sheet_access(&state, caller.as_ref(), &path.sheet).await?;
+    if access.tab_ids.is_some() { return Ok(Json(json!({"version": crate::lines::head_version(&state, &path.sheet).await?, "epoch":0,"functions":[],"names":[],"calls":[]}))); }
     let line = handle(&state, caller.as_ref(), &path, false).await?;
     Ok(Json(line.read(|wb, version| {
         let js = wb.javascript.lock().unwrap();

@@ -18,7 +18,7 @@ use crate::{
     state::AppState,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
     Viewer,
@@ -91,7 +91,7 @@ impl Role {
 
 /// The columns `SheetRow` reads, for `select {SHEET_COLUMNS} from sheets …`.
 pub const SHEET_COLUMNS: &str = "id, title, folder_id, owner, created_by, created_at, updated_at, updated_by, trashed_at, \
-                                 public_enabled, public_access, require_email, email_gate_version";
+                                 public_enabled, public_access, require_email, email_gate_version, public_tab_ids";
 
 /// The columns `FolderRow` reads.
 pub const FOLDER_COLUMNS: &str = "id, name, parent_id, owner, created_by, created_at, trashed_at";
@@ -111,6 +111,7 @@ pub struct SheetRow {
     pub public_access: String,
     pub require_email: bool,
     pub email_gate_version: i64,
+    pub public_tab_ids: Option<Vec<i64>>,
 }
 
 #[derive(Clone, Debug, FromRow)]
@@ -127,6 +128,8 @@ pub struct FolderRow {
 /// A sheet and the caller's role on it.
 #[derive(Clone, Debug)]
 pub struct SheetAccess {
+    /// Explicit tab scope; None includes future tabs.
+    pub tab_ids: Option<Vec<u32>>,
     pub sheet: SheetRow,
     pub role: Role,
     /// The sheet or a folder above it is in the trash.
@@ -190,7 +193,7 @@ fn decide_folder(folder: &FolderRow, me: Uuid, chain: &Chain) -> (Option<Role>, 
 }
 
 /// For each sheet, what the folders above it say about `me`.
-async fn sheet_chains(state: &AppState, me: Option<Uuid>, ids: &[String]) -> ApiResult<HashMap<String, Chain>> {
+async fn sheet_chains(state: &AppState, me: Option<Uuid>, ids: &[String], groups: &[String]) -> ApiResult<HashMap<String, Chain>> {
     let rows: Vec<(String, bool, Uuid, Option<String>)> = sqlx::query_as(
         "with recursive up(sheet_id, folder_id, depth) as (
              select s.id, s.folder_id, 0 from sheets s where s.id = any($1) and s.folder_id is not null
@@ -200,10 +203,11 @@ async fn sheet_chains(state: &AppState, me: Option<Uuid>, ids: &[String]) -> Api
          )
          select u.sheet_id, f.trashed_at is not null, f.owner, m.role
          from up u join folders f on f.id = u.folder_id and f.deleted_at is null
-         left join members m on m.item_kind = 'folder' and m.item_id = f.id and m.account = $2",
+         left join calc_memberships($2,$3) m on m.item_kind = 'folder' and m.item_id = f.id",
     )
     .bind(ids)
     .bind(me)
+    .bind(groups)
     .fetch_all(&state.db)
     .await?;
     let mut out: HashMap<String, Chain> = HashMap::new();
@@ -217,7 +221,7 @@ async fn sheet_chains(state: &AppState, me: Option<Uuid>, ids: &[String]) -> Api
 }
 
 /// For each folder, what it and the folders above it say about `me`.
-async fn folder_chains(state: &AppState, me: Uuid, ids: &[String]) -> ApiResult<HashMap<String, Chain>> {
+async fn folder_chains(state: &AppState, me: Uuid, ids: &[String], groups: &[String]) -> ApiResult<HashMap<String, Chain>> {
     let rows: Vec<(String, bool, Uuid, Option<String>)> = sqlx::query_as(
         "with recursive up(start, id, depth) as (
              select f.id, f.id, 0 from folders f where f.id = any($1)
@@ -227,10 +231,11 @@ async fn folder_chains(state: &AppState, me: Uuid, ids: &[String]) -> ApiResult<
          )
          select u.start, f.trashed_at is not null, f.owner, m.role
          from up u join folders f on f.id = u.id and f.deleted_at is null
-         left join members m on m.item_kind = 'folder' and m.item_id = f.id and m.account = $2",
+         left join calc_memberships($2,$3) m on m.item_kind = 'folder' and m.item_id = f.id",
     )
     .bind(ids)
     .bind(me)
+    .bind(groups)
     .fetch_all(&state.db)
     .await?;
     let mut out: HashMap<String, Chain> = HashMap::new();
@@ -243,12 +248,13 @@ async fn folder_chains(state: &AppState, me: Uuid, ids: &[String]) -> ApiResult<
     Ok(out)
 }
 
-async fn direct_roles(state: &AppState, kind: &str, me: Uuid, ids: &[String]) -> ApiResult<HashMap<String, Role>> {
+async fn direct_roles(state: &AppState, kind: &str, me: Uuid, ids: &[String], groups: &[String]) -> ApiResult<HashMap<String, Role>> {
     let rows: Vec<(String, String)> =
-        sqlx::query_as("select item_id, role from members where item_kind = $1 and account = $2 and item_id = any($3)")
+        sqlx::query_as("select item_id, role from calc_memberships($2,$4) where item_kind = $1 and item_id = any($3)")
             .bind(kind)
             .bind(me)
             .bind(ids)
+            .bind(groups)
             .fetch_all(&state.db)
             .await?;
     Ok(rows.into_iter().filter_map(|(id, r)| Role::parse(&r).map(|r| (id, r))).collect())
@@ -256,14 +262,14 @@ async fn direct_roles(state: &AppState, kind: &str, me: Uuid, ids: &[String]) ->
 
 /// Every given sheet's role for `me` (signed in or not) and whether it is in the trash. Sheets `me` has no access
 /// to are left out.
-pub async fn sheet_roles(state: &AppState, me: Option<Uuid>, sheets: &[SheetRow]) -> ApiResult<HashMap<String, (Role, bool)>> {
+pub async fn sheet_roles(state: &AppState, me: Option<Uuid>, sheets: &[SheetRow], groups: &[String]) -> ApiResult<HashMap<String, (Role, bool)>> {
     if sheets.is_empty() {
         return Ok(HashMap::new());
     }
     let ids: Vec<String> = sheets.iter().map(|s| s.id.clone()).collect();
-    let chains = sheet_chains(state, me, &ids).await?;
+    let chains = sheet_chains(state, me, &ids, groups).await?;
     let direct = match me {
-        Some(me) => direct_roles(state, "sheet", me, &ids).await?,
+        Some(me) => direct_roles(state, "sheet", me, &ids, groups).await?,
         None => HashMap::new(),
     };
     let none = Chain::default();
@@ -277,12 +283,12 @@ pub async fn sheet_roles(state: &AppState, me: Option<Uuid>, sheets: &[SheetRow]
 }
 
 /// Every given folder's role for `me` and whether it is in the trash. Folders `me` has no access to are left out.
-pub async fn folder_roles(state: &AppState, me: Uuid, folders: &[FolderRow]) -> ApiResult<HashMap<String, (Role, bool)>> {
+pub async fn folder_roles(state: &AppState, me: Uuid, folders: &[FolderRow], groups: &[String]) -> ApiResult<HashMap<String, (Role, bool)>> {
     if folders.is_empty() {
         return Ok(HashMap::new());
     }
     let ids: Vec<String> = folders.iter().map(|f| f.id.clone()).collect();
-    let chains = folder_chains(state, me, &ids).await?;
+    let chains = folder_chains(state, me, &ids, groups).await?;
     let none = Chain::default();
     Ok(folders
         .iter()
@@ -344,34 +350,59 @@ pub async fn sheet_access(state: &AppState, caller: Option<&Caller>, sheet_id: &
     let me = caller.map(|c| c.uuid);
     let denied = || if me.is_some() { ApiError::not_found("This sheet") } else { ApiError::signed_out() };
     let Some(sheet) = load_sheet(state, sheet_id).await? else { return Err(denied()) };
-    let mut roles = sheet_roles(state, me, std::slice::from_ref(&sheet)).await?;
+    let groups: &[String] = if me == Some(sheet.owner) { &[] } else { crate::organizations::groups(state, caller).await? };
+    let mut roles = sheet_roles(state, me, std::slice::from_ref(&sheet), groups).await?;
     let Some((role, in_trash)) = roles.remove(&sheet.id) else { return Err(denied()) };
-    Ok(SheetAccess { sheet, role, in_trash })
+    let tab_ids = tab_scope(state, me, &sheet, groups).await?;
+    Ok(SheetAccess { sheet, role, in_trash, tab_ids })
+}
+
+/// An explicit direct scope is a ceiling even when a folder or public link also grants access.
+/// Without a direct membership, folder members see all tabs; link-only readers use the link scope.
+pub async fn tab_scope(state: &AppState, me: Option<Uuid>, sheet: &SheetRow, groups: &[String]) -> ApiResult<Option<Vec<u32>>> {
+    if me == Some(sheet.owner) { return Ok(None); }
+    if let Some(me) = me {
+        let direct: Option<(Option<Vec<i64>>,)> = sqlx::query_as(
+            "select tab_ids from members where item_kind='sheet' and item_id=$1 and account=$2")
+            .bind(&sheet.id).bind(me).fetch_optional(&state.db).await?;
+        if let Some((tabs,)) = direct { return Ok(tabs.map(|ids| ids.into_iter().filter_map(|v| u32::try_from(v).ok()).collect())); }
+        if !groups.is_empty() && sqlx::query_scalar::<_, bool>("select exists(select 1 from group_shares where item_kind='sheet' and item_id=$1 and principal=any($2))")
+            .bind(&sheet.id).bind(groups).fetch_one(&state.db).await? { return Ok(None); }
+        let chain = sheet_chains(state, Some(me), std::slice::from_ref(&sheet.id), groups).await?;
+        if chain.get(&sheet.id).is_some_and(|c| c.role.is_some()) { return Ok(None); }
+    }
+    Ok(sheet.public_tab_ids.as_ref().map(|ids| ids.iter().filter_map(|v| u32::try_from(*v).ok()).collect()))
+}
+
+pub async fn can_read_tab(state: &AppState, account: Uuid, sheet_id: &str, tab: u32) -> ApiResult<bool> {
+    let Some(sheet) = load_sheet(state, sheet_id).await? else { return Ok(false) };
+    if !sheet_roles(state, Some(account), std::slice::from_ref(&sheet), &[]).await?.contains_key(sheet_id) { return Ok(false); }
+    Ok(tab_scope(state, Some(account), &sheet, &[]).await?.is_none_or(|ids| ids.contains(&tab)))
 }
 
 /// `account`'s role on a sheet, or None when they can't open it (no access, or it's in the trash and they aren't
 /// its owner). For deciding who hears about something.
 pub async fn sheet_role_of(state: &AppState, account: Uuid, sheet_id: &str) -> ApiResult<Option<Role>> {
     let Some(sheet) = load_sheet(state, sheet_id).await? else { return Ok(None) };
-    Ok(sheet_roles(state, Some(account), std::slice::from_ref(&sheet)).await?.remove(&sheet.id).map(|r| r.0))
+    Ok(sheet_roles(state, Some(account), std::slice::from_ref(&sheet), &[]).await?.remove(&sheet.id).map(|r| r.0))
 }
 
 /// The caller's access to a folder.
 pub async fn folder_access(state: &AppState, caller: &Caller, folder_id: &str) -> ApiResult<FolderAccess> {
-    folder_access_for(state, caller.uuid, folder_id).await
+    folder_access_for(state, caller.uuid, folder_id, crate::organizations::groups(state, Some(caller)).await?).await
 }
 
 /// `account`'s access to a folder (404 when they have none).
-pub async fn folder_access_for(state: &AppState, account: Uuid, folder_id: &str) -> ApiResult<FolderAccess> {
+pub async fn folder_access_for(state: &AppState, account: Uuid, folder_id: &str, groups: &[String]) -> ApiResult<FolderAccess> {
     let Some(folder) = load_folder(state, folder_id).await? else { return Err(ApiError::not_found("This folder")) };
-    let mut roles = folder_roles(state, account, std::slice::from_ref(&folder)).await?;
+    let mut roles = folder_roles(state, account, std::slice::from_ref(&folder), groups).await?;
     let Some((role, in_trash)) = roles.remove(&folder.id) else { return Err(ApiError::not_found("This folder")) };
     Ok(FolderAccess { folder, role, in_trash })
 }
 
 /// `account`'s role on a folder, or None.
 pub async fn folder_role_of(state: &AppState, account: Uuid, folder_id: &str) -> ApiResult<Option<Role>> {
-    match folder_access_for(state, account, folder_id).await {
+    match folder_access_for(state, account, folder_id, &[]).await {
         Ok(a) => Ok(Some(a.role)),
         Err(e) if e.code == "not_found" => Ok(None),
         Err(e) => Err(e),
@@ -380,19 +411,19 @@ pub async fn folder_role_of(state: &AppState, account: Uuid, folder_id: &str) ->
 
 /// Every sheet `account` can read through ownership or membership (directly or through any folder above), that
 /// isn't in the trash or deleted. Public sheets they merely have the link to are not listed anywhere.
-pub async fn readable_sheet_ids(state: &AppState, account: Uuid) -> ApiResult<Vec<String>> {
+pub async fn readable_sheet_ids(state: &AppState, account: Uuid, groups: &[String]) -> ApiResult<Vec<String>> {
     let ids: Vec<(String,)> = sqlx::query_as(
         "with recursive reach(id) as (
-             select f.id from members m join folders f on f.id = m.item_id
-             where m.item_kind = 'folder' and m.account = $1 and f.deleted_at is null
+             select f.id from calc_memberships($1,$2) m join folders f on f.id = m.item_id
+             where m.item_kind = 'folder' and f.deleted_at is null
              union
              select f.id from folders f join reach r on f.parent_id = r.id where f.deleted_at is null
          ),
          cand(id, folder_id) as (
              select id, folder_id from sheets where owner = $1 and deleted_at is null and trashed_at is null
              union
-             select s.id, s.folder_id from members m join sheets s on s.id = m.item_id
-             where m.item_kind = 'sheet' and m.account = $1 and s.deleted_at is null and s.trashed_at is null
+             select s.id, s.folder_id from calc_memberships($1,$2) m join sheets s on s.id = m.item_id
+             where m.item_kind = 'sheet' and s.deleted_at is null and s.trashed_at is null
              union
              select s.id, s.folder_id from reach r join sheets s on s.folder_id = r.id
              where s.deleted_at is null and s.trashed_at is null
@@ -409,6 +440,7 @@ pub async fn readable_sheet_ids(state: &AppState, account: Uuid) -> ApiResult<Ve
          )",
     )
     .bind(account)
+    .bind(groups)
     .fetch_all(&state.db)
     .await?;
     Ok(ids.into_iter().map(|r| r.0).collect())
@@ -430,6 +462,14 @@ fn trash_conflict(what: &str, title: &str) -> ApiError {
 }
 
 impl SheetAccess {
+    pub fn allows_tab(&self, tab: u32) -> bool { self.tab_ids.as_ref().is_none_or(|ids| ids.contains(&tab)) }
+
+    pub fn require_all_tabs(&self) -> ApiResult<()> {
+        if self.tab_ids.is_some() {
+            Err(ApiError::not_allowed("This action needs access to the whole workbook.", "Ask the owner for access to all tabs."))
+        } else { Ok(()) }
+    }
+
     pub fn require_comment(&self) -> ApiResult<()> {
         if self.role.can_comment() {
             Ok(())
@@ -471,6 +511,7 @@ impl SheetAccess {
 
     /// Inviting, changing roles and the public link: the owner and editors, outside the trash.
     pub fn require_share(&self) -> ApiResult<()> {
+        self.require_all_tabs()?;
         if !self.role.can_share() {
             return Err(ApiError::not_allowed(
                 format!("You can't share \"{}\": you are {} on it, and only its owner and editors can.", self.sheet.title, self.role.with_article()),

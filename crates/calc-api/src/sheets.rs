@@ -197,17 +197,25 @@ pub async fn sheet_json(state: &AppState, access: &SheetAccess) -> Value {
 /// `sheet_json`, failing when anything can't be read.
 pub async fn sheet_json_full(state: &AppState, access: &SheetAccess) -> ApiResult<Value> {
     let r = &access.sheet;
-    let (version, tabs) = lines::sheet_tabs(state, &r.id).await?;
-    let copies = lines::open_copies(state, &r.id).await?;
+    let (version, tabs) = if let Some(ids) = access.tab_ids.clone() {
+        state.lines.open(state, &crate::ids::main_line(&r.id)).await?.read(move |wb, version| {
+            let wb = wb.project_tabs(&ids);
+            let tabs = wb.tabs.iter().enumerate().map(|(i, t)| lines::tab_json(&wb, t, i)).collect();
+            (version, tabs)
+        }).await?
+    } else { lines::sheet_tabs(state, &r.id).await? };
+    let copies = if access.tab_ids.is_some() { 0 } else { lines::open_copies(state, &r.id).await? };
     let trashed_at =
         if access.in_trash { perms::trashed_since(state, r.trashed_at, r.folder_id.as_deref()).await? } else { None };
     let accounts = state.accounts.get_map([r.owner, r.created_by, r.updated_by]).await;
-    Ok(render(state, r, access.role, trashed_at, version, copies, Some(tabs), &accounts))
+    let mut answer = render(state, r, access.role, trashed_at, version, copies, Some(tabs), &accounts);
+    answer["tab_scope"] = json!(access.tab_ids);
+    Ok(answer)
 }
 
 /// docs/API.md `Sheet` (without tabs) for each row `me` can open, in the same order; others are left out.
-pub async fn sheet_list_json(state: &AppState, me: Option<Uuid>, rows: &[SheetRow]) -> ApiResult<Vec<Value>> {
-    let roles = perms::sheet_roles(state, me, rows).await?;
+pub async fn sheet_list_json(state: &AppState, me: Option<Uuid>, rows: &[SheetRow], groups: &[String]) -> ApiResult<Vec<Value>> {
+    let roles = perms::sheet_roles(state, me, rows, groups).await?;
     let accounts = state.accounts.get_map(rows.iter().flat_map(|r| [r.owner, r.created_by, r.updated_by])).await;
     let visible: Vec<(&SheetRow, Role, bool)> =
         rows.iter().filter_map(|r| roles.get(&r.id).map(|&(role, trash)| (r, role, trash))).collect();
@@ -265,7 +273,7 @@ fn parse_cursor(c: &str) -> ApiResult<(OffsetDateTime, String)> {
 
 /// The parameters every listing query reads, as `p.me`, `p.q`, `p.ct`, `p.cid`, `p.lim`, `p.folder`.
 const PARAMS: &str = "p as (select $1::uuid as me, $2::text as q, $3::timestamptz as ct, $4::text as cid, \
-                      $5::bigint as lim, $6::text as folder)";
+                      $5::bigint as lim, $6::text as folder, $7::text[] as groups)";
 
 /// Folders of the caller's in the trash, with everything under them.
 const BINNED: &str = "binned(id) as (
@@ -276,8 +284,8 @@ const BINNED: &str = "binned(id) as (
 
 /// Folders shared with the caller, with everything under them.
 const REACH: &str = "reach(id) as (
-        select f.id from members m join folders f on f.id = m.item_id, p
-        where m.item_kind = 'folder' and m.account = p.me and f.deleted_at is null
+        select f.id from calc_memberships($1,$7) m join folders f on f.id = m.item_id, p
+        where m.item_kind = 'folder' and f.deleted_at is null
         union
         select f.id from folders f join reach r on f.parent_id = r.id where f.deleted_at is null
     )";
@@ -389,11 +397,11 @@ async fn list(State(state): State<AppState>, caller: Caller, QueryParams(q): Que
             ),
         ),
         (false, "all" | "shared", searching) => {
-            let direct_sheets = "select m.item_id from members m join sheets s on s.id = m.item_id, p
-                 where m.item_kind = 'sheet' and m.account = p.me and s.owner <> p.me
+            let direct_sheets = "select m.item_id from calc_memberships($1,$7) m join sheets s on s.id = m.item_id, p
+                 where m.item_kind = 'sheet' and s.owner <> p.me
                    and s.deleted_at is null and s.trashed_at is null";
-            let direct_folders = "select m.item_id from members m join folders f on f.id = m.item_id, p
-                 where m.item_kind = 'folder' and m.account = p.me and f.owner <> p.me
+            let direct_folders = "select m.item_id from calc_memberships($1,$7) m join folders f on f.id = m.item_id, p
+                 where m.item_kind = 'folder' and f.owner <> p.me
                    and f.deleted_at is null and f.trashed_at is null";
             let mut sheet_candidates = vec![direct_sheets.to_owned()];
             let mut folder_candidates = vec![direct_folders.to_owned()];
@@ -443,6 +451,7 @@ async fn list(State(state): State<AppState>, caller: Caller, QueryParams(q): Que
         Some((t, id)) => (Some(*t), Some(id.clone())),
         None => (None, None),
     };
+    let groups = crate::organizations::groups(&state, Some(&caller)).await?;
     let mut rows: Vec<SheetRow> = sqlx::query_as(sqlx::AssertSqlSafe(sheets_sql))
         .bind(caller.uuid)
         .bind(&text)
@@ -450,6 +459,7 @@ async fn list(State(state): State<AppState>, caller: Caller, QueryParams(q): Que
         .bind(&cid)
         .bind(limit + 1)
         .bind(&folder)
+        .bind(groups)
         .fetch_all(&state.db)
         .await?;
     let more = rows.len() as i64 > limit;
@@ -467,13 +477,14 @@ async fn list(State(state): State<AppState>, caller: Caller, QueryParams(q): Que
             .bind(&cid)
             .bind(limit + 1)
             .bind(&folder)
+        .bind(groups)
             .fetch_all(&state.db)
             .await?;
-        crate::folders::folder_list_json(&state, caller.uuid, &frows).await?
+        crate::folders::folder_list_json(&state, caller.uuid, &frows, groups).await?
     } else {
         Vec::new()
     };
-    let sheets = sheet_list_json(&state, Some(caller.uuid), &rows).await?;
+    let sheets = sheet_list_json(&state, Some(caller.uuid), &rows, groups).await?;
     Ok(Json(json!({"sheets": sheets, "folders": folders, "next_cursor": next_cursor})))
 }
 
@@ -773,6 +784,10 @@ pub(crate) async fn purge_sheets(conn: &mut PgConnection, sheet_ids: &[String]) 
     .fetch_all(&mut *conn)
     .await?;
     db::purge_references(conn, "sheets", "id", "select id from sheets where id = any($1)", sheet_ids).await?;
+    sqlx::query("delete from group_shares where item_kind = 'sheet' and item_id = any($1)")
+        .bind(sheet_ids)
+        .execute(&mut *conn)
+        .await?;
     sqlx::query("delete from members where item_kind = 'sheet' and item_id = any($1)")
         .bind(sheet_ids)
         .execute(&mut *conn)

@@ -55,12 +55,13 @@ export interface Tab {
 }
 
 export interface Sheet {
+  tab_scope?: number[] | null;
   id: string;
   title: string;
   owner: Account;
   folder_id: string | null;
   role: Role;
-  public: { enabled: boolean; require_email?: boolean; access: PublicAccess };
+  public: { tab_ids?: number[] | null; enabled: boolean; require_email?: boolean; access: PublicAccess };
   version: number;
   created_at: string;
   created_by: Account;
@@ -122,12 +123,15 @@ export interface Transfer {
 }
 
 export interface Member {
+  direct_role?: Exclude<Role, "owner"> | null;
+  tab_ids?: number[] | null;
   account: Account;
   role: Exclude<Role, "owner">;
   via: "direct" | { folder: Folder };
 }
 
 export interface Invite {
+  tab_ids?: number[] | null;
   email: string;
   role: Exclude<Role, "owner">;
   invited_by: Account;
@@ -139,7 +143,7 @@ export interface Sharing {
   owner: Account;
   members: Member[];
   invites: Invite[];
-  public: { enabled: boolean; require_email?: boolean; access: PublicAccess; url?: string };
+  public: { tab_ids?: number[] | null; enabled: boolean; require_email?: boolean; access: PublicAccess; url?: string };
 }
 
 /* ---- styles (the engine's Style JSON) ---------------------------------------------------------------------------- */

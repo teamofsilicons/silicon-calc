@@ -1,0 +1,128 @@
+{
+  "verified_at": "2026-11-18T02:36:26.523534+00:00",
+  "release": {
+    "revision": "source-80ac9d983dd6fcbd19ed",
+    "source_sha256": "ccc8517853a7f13f5c2ff31c7d0be3eb4214ae18f68d71057da6fd26c41527de",
+    "release_sha256": "6b5fe32876ed1c260612a123ef4e7cf6d6898e547a2201ad60f9039a5cb18ef3",
+    "manifest_sha256": "9cd8b474a2b82975d1cad86e7f12e21ad6be69c988f29077434cd358ecb0945a",
+    "rollback_sha256": "e60cf7c3647baa39f147002c6d259fb66c35c4171eee78001d70ca426ff3ac82",
+    "web_build_id": "RIij2aWEXqo3xOpJMTbKb"
+  },
+  "installation": {
+    "release": "/opt/silicon-calc/releases/source-80ac9d983dd6fcbd19ed",
+    "manifest_sha256": "9cd8b474a2b82975d1cad86e7f12e21ad6be69c988f29077434cd358ecb0945a",
+    "rollback_release": "/opt/silicon-calc/releases/source-80ac9d983dd6fcbd19ed-rollback",
+    "rollback_manifest_sha256": "6ce9abd55042ae66a3477c819599daaf6a1053dcecadbead9d157780a09def6f",
+    "web_build_id": "RIij2aWEXqo3xOpJMTbKb",
+    "native_sha256": {
+      "bin/calc-api": "3e7f5d65ed0247bdbf882f2b9553d2d4a46cfd14ab047f5c75ec1f1b9f9c2f11",
+      "bin/calc-preflight": "11af7bcce294f459a24cde13866e4d87453d50116991309c4ebf734b60fdcf83",
+      "bin/calc": "7b9e9bf2905f21116c919da1cba6e990cbb94aaf4625b1941be4d39e7b2e4cd3"
+    },
+    "migrations": [
+      "20261017000001",
+      "20261017100000",
+      "20261017200000",
+      "20261017300000",
+      "20261024000000",
+      "20261024100000",
+      "20261025000000",
+      "20261102000000",
+      "20261103000000",
+      "20261110000000",
+      "20261118000000"
+    ],
+    "routing_and_readiness_passed": true,
+    "deployment_backup": {
+      "name": "backup-20261118T022739Z-16dd095a",
+      "s3_prefix": "s3://silicon-calc-production-artifacts-kjimieyvqzeh/backups/backup-20261118T022739Z-16dd095a/",
+      "archive_sha256": "d3658e9514106350217a0b719b4e5e55e4497b05087f5e60a6743973b2d8b87f",
+      "postgres_sha256": "472a99b9cbb59b51cece31b64dd3f6bde0651fcdc1d0c16ba6642d1dad2fa7ec",
+      "created_at": "20261118T022739Z"
+    }
+  },
+  "commands": {
+    "builder-release": "58177bb6-c69e-4426-a203-341d045edd40",
+    "builder-verifyqa": "207b1d2e-face-41dc-a866-55cd1d8aa863",
+    "prod-stage": "beea1e43-07f2-493c-beff-c75963d7cfa1",
+    "prod-candidate-api": "827f55d9-3482-4696-81c8-0e6d524369e9",
+    "prod-candidate-web": "4c6ef7fd-5b2c-4066-b669-642769d9dcd3",
+    "prod-install": "93ab03c7-b110-4cd1-95f3-b7705083f971"
+  },
+  "published_guide": {
+    "app_id": "calc",
+    "catalog": "https://apps.teamofsilicons.com/apps/calc",
+    "metadata_endpoint": "https://apps.teamofsilicons.com/v1/apps/calc",
+    "guide": "https://calc-api.teamofsilicons.com/docs/interface-api.md",
+    "guide_sha256": "a0fc6c6647d19dbcd7108bd18ea73307ef47307b4b05999026102162ae265ea9",
+    "reachable": true,
+    "verified_at": "2026-11-18T02:33:17.007437+00:00",
+    "production_version": "0.2.3",
+    "production_release_id": "08418f07-f2e7-44c6-80ab-c48a13733aed",
+    "targets": [
+      "linux-aarch64",
+      "linux-x86_64",
+      "macos-aarch64",
+      "windows-x86_64"
+    ]
+  },
+  "production_browser_and_api": {
+    "at": "2026-11-18T02:30:10.419Z",
+    "identity": "si:saket-agents",
+    "checks": [
+      "Anonymous public guide matches the deployed source",
+      "Calc sign-in reads its real Contacts, Organizations and Ting integrations",
+      "A separate browser origin created a private sheet, calculated a formula and read it using only the Calc bearer",
+      "Private sheet access and unavailable team-grant rejection are enforced live",
+      "The live Contacts dialog saved a temporary alias with trust 42 to the shared account’s actual address book",
+      "The live share field fuzzy-matched the saved identity and kept its avatar and name visible after selection",
+      "Ting inbox and optional receiver configuration are accessible from Calc",
+      "Browser fixtures exercised admin team creation, adding a member, sharing and revocation, and the selected private contact photo in the released frontend"
+    ],
+    "guide_sha256": "a0fc6c6647d19dbcd7108bd18ea73307ef47307b4b05999026102162ae265ea9",
+    "live_organization_count": 0,
+    "live_canonical_picture_loaded": true,
+    "passed": true,
+    "temporary_contact_removed": true,
+    "temporary_sheet_removed": true,
+    "revoked_status": 401
+  },
+  "production_ting": {
+    "identity": "si:saket-agents",
+    "at": "2026-11-18T02:28:25.609Z",
+    "existing_hooks": 0,
+    "account_wide_delivery_read_back": true,
+    "preference_restored": true,
+    "calc_import_completion": {
+      "verified_at": "2026-11-18T02:34:05.380Z",
+      "identity": "si:saket-agents",
+      "initial_consent": false,
+      "backend_hint_received": true,
+      "account_consent_preserved": true,
+      "job_dismissed": true,
+      "sheet_removed": true
+    }
+  },
+  "organization_verification": "Test work accounts exercised current permissions, visible admin targets, access withdrawal on open streams, folder inheritance, group-only mentions, queued imports, and admin action authorization. Browser fixtures exercised controls in the deployed web build. The shared production identity has no organization membership. The Organizations server also passed its current-membership, role, app-policy and idempotency suite against a separate PostgreSQL database, including the Calc client.",
+  "checks": {
+    "native_tests_passed": 162,
+    "ting_stack_passed": 4,
+    "web_unit_tests_passed": 58,
+    "typecheck_lint_production_build_passed": true,
+    "deployment_tests_passed": 21,
+    "deployment_tests_skipped": 1,
+    "candidate_forward_rollback_forward_verified": true,
+    "organizations_authority_contract_passed": true,
+    "release_tool_tests_passed": 5
+  },
+  "cli": "deploy/cli-release-0.2.3.json",
+  "cleanup": {
+    "instances": {
+      "i-04b5099d5aefa481b": "terminated",
+      "i-0cd63b87807e6503a": "terminated"
+    },
+    "test_sheets_and_temporary_contact_removed": true,
+    "at": "2026-11-18T02:32:54.018830+00:00",
+    "windows_test_package_removed": true
+  }
+}

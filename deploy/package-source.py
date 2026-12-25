@@ -10,7 +10,7 @@ import tarfile
 root = pathlib.Path(__file__).resolve().parent.parent
 skip = {'node_modules', '.next', '.git', '__pycache__', 'test-results', 'playwright-report', 'screens'}
 files = []
-for name in ['Cargo.toml', 'Cargo.lock', 'rustfmt.toml', 'LICENSE', 'crates', 'migrations', 'runner', 'web', 'deploy', 'docs/CLI.md']:
+for name in ['Cargo.toml', 'Cargo.lock', 'rustfmt.toml', 'LICENSE', 'crates', 'migrations', 'runner', 'web', 'deploy', 'docs/CLI.md', 'docs/API.md', 'scripts/register-ting-types.py']:
     path = root / name
     if not path.exists():
         continue

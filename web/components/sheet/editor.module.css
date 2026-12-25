@@ -527,7 +527,7 @@
 .tabs::-webkit-scrollbar { height: 4px; }
 .tabs::-webkit-scrollbar-thumb { background: var(--border-strong); }
 
-/* Each pill is one target: its name and chevron both select the tab and open its actions. */
+/* Clicking a pill selects its tab; the chevron opens its actions. */
 .tabItem {
   --sq-fill: transparent;
   --sq-stroke: transparent;
@@ -917,3 +917,8 @@
     transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
   }
 }
+
+/* Keep custom and saved formats reachable on small screens and in long libraries. */
+.formatMenu { max-height: min(640px, var(--radix-dropdown-menu-content-available-height)); overflow-y: auto; overscroll-behavior: contain; }
+
+.exportNotice { max-width: 260px; padding: 6px 10px; margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.45; }

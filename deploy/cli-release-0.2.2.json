@@ -1,0 +1,304 @@
+{
+  "app_id": "calc",
+  "version": "0.2.2",
+  "published_at": "2026-11-10T12:57:23.397562279+00:00",
+  "verified_at": "2026-11-10T12:58:35.105195+00:00",
+  "publisher": "si:saket-agents",
+  "catalog_url": "https://apps.teamofsilicons.com/apps/calc",
+  "source_fingerprint": "761a4109e5471cc3ce6f0eb77796854c8b45b2ad31d3ab5a16f170138e75cc6b",
+  "development_release_id": "4b9986eb-2049-4c07-8216-c7271911fd45",
+  "production_release_id": "3401844a-b43e-42b1-877a-45646fe61a5f",
+  "notes": "Follow saved imports with calc imports --watch. Live Ting sessions wake progress checks when an import finishes or needs attention; reconnection reads saved status and polling continues when live notifications are unavailable.",
+  "artifacts": [
+    {
+      "target": "macos-aarch64",
+      "package_id": "d10f6e54-dd76-4720-8360-c60ced4a603b",
+      "archive_sha256": "0c1feb7602509dff98ba3b49e4e41566da14f1cc7bafe4f96b545d8a93d4c080",
+      "archive_bytes": 5238531,
+      "binary_sha256": "399a51601f263ebc282bc0d4983a7bbe62179a10f314350f0454d03a9e2d8f88",
+      "build_command": [
+        "cargo",
+        "build",
+        "--locked",
+        "--release",
+        "-p",
+        "calc-cli",
+        "--bin",
+        "calc",
+        "--jobs",
+        "2",
+        "--target-dir",
+        "/Users/codanium/Documents/silicon/silicon-calc/target"
+      ],
+      "upload_validation": [
+        {
+          "command": "--help",
+          "confirmed": true,
+          "confirmed_at": "2026-11-10T12:52:29.661743872+00:00",
+          "confirmed_by": "912fff6e-e7f8-4057-ab03-201aceac9513",
+          "execution": "not_run",
+          "exit_code": null,
+          "expected": "Uploader confirms this command works on the selected platform; not executed by Silicon Apps.",
+          "passed": true,
+          "source": "uploader_confirmation",
+          "stderr": "",
+          "stdout": ""
+        },
+        {
+          "command": "accounts --json",
+          "confirmed": true,
+          "confirmed_at": "2026-11-10T12:52:29.661743872+00:00",
+          "confirmed_by": "912fff6e-e7f8-4057-ab03-201aceac9513",
+          "execution": "not_run",
+          "exit_code": null,
+          "expected": "Uploader confirms this command works on the selected platform; not executed by Silicon Apps.",
+          "passed": true,
+          "source": "uploader_confirmation",
+          "stderr": "",
+          "stdout": ""
+        },
+        {
+          "command": "login status --json",
+          "confirmed": true,
+          "confirmed_at": "2026-11-10T12:52:29.661743872+00:00",
+          "confirmed_by": "912fff6e-e7f8-4057-ab03-201aceac9513",
+          "execution": "not_run",
+          "exit_code": null,
+          "expected": "Uploader confirms this command works on the selected platform; not executed by Silicon Apps.",
+          "passed": true,
+          "source": "uploader_confirmation",
+          "stderr": "",
+          "stdout": ""
+        }
+      ]
+    },
+    {
+      "target": "linux-aarch64",
+      "package_id": "0b552602-679b-4280-93bf-ebbcd8b84bf6",
+      "archive_sha256": "4c2c0af15744da7c09048efa9bbaacba4bb996d80fd63dca93c66315a42dbf0f",
+      "archive_bytes": 4976097,
+      "binary_sha256": "9773195162d0f05783126dd51f18a7d3794e567a87514c4a3c5ef49bc4e061aa",
+      "build_command": [
+        "cargo",
+        "zigbuild",
+        "--locked",
+        "--release",
+        "-p",
+        "calc-cli",
+        "--bin",
+        "calc",
+        "--jobs",
+        "2",
+        "--target-dir",
+        "/Users/codanium/Documents/silicon/silicon-calc/target",
+        "--target",
+        "aarch64-unknown-linux-gnu.2.28"
+      ],
+      "upload_validation": [
+        {
+          "command": "--help",
+          "exit_code": 0,
+          "expected": "Exit 0 and non-empty help text.",
+          "passed": true,
+          "stderr": "",
+          "stdout": "Silicon Calc: spreadsheets Carbons and Silicons work on together.\n\nThe calc command line makes and shares sheets, reads and changes cells by address, works in copies and\nmerges them back, comments with @mentions, reads versions, and imports or downloads spreadsheet files.\nJavaScript commands run in the browser; use the web app to create or rerun a command.\n\nSHEET is a sheet's id, its link, or a title that matches exactly one sheet you can see. --copy COPY acts on\none of the sheet's copies (its id or name) instead of the main sheet. Ranges are A1 text: B7, A1:C9, A:C\n(whole columns), 3:5 (whole rows), with the tab in front when needed: Sales!A1:C9, 'By region'!B2.\n\nUsage: calc [OPTIONS] [COMMAND]\n\nCommands:\n  login           Sign in: Carbons approve a code in the browser; Silicons use their si:id and STK, or a short-lived token\n  logout          Sign out: end the sign-in at Silicon Accounts and delete it from this machine\n  whoami          Show who you are signed in as\n  accounts        Show how Silicon Calc signs in: app id, URLs, version (works offline, never fails)\n  docs            Print the guide to the calc command line, or one part of it\n  meta            Show the Silicon Calc service: its version, its Silicon Accounts and its limits\n  lookup          Look up a Carbon or Silicon by its c:id or si:id\n  ls              List your sheets and folders, what is shared with you, or your trash\n  new             Make a new sheet (one empty tab, \\\"Tab 1\\\")\n  import          Open a file as a new sheet: .csv .tsv .xlsx .xls .ods .numbers .json .parquet\n  info            Show a sheet: owner, your role, folder, public link, version, copies and tabs\n  rename          Rename a sheet\n  mv              Move a sheet into a folder (/ for the top level)\n  rm              Move a sheet to the trash (calc restore brings it back)\n  restore         Bring a sheet back from the trash\n  trash           List your trash\n  delete-forever  Delete a sheet in the trash forever, with its history (asks first; --confirm for scripts)\n  transfer        Offer a sheet to another Carbon or Silicon; it becomes theirs when they accept\n  transfers       List transfers to and from you, or accept, decline or cancel one\n  folders         Folders: make, list, rename, move, delete, restore, delete forever, transfer\n  share           Sharing: who has a sheet or folder, invite with a role, change or remove roles, the public link\n  search          Find sheets by title and by the text in their cells\n  tabs            Tabs: list, show, add, rename, move, delete, colour, open a file into, keep a code tab updated\n  read            Read cells as a grid, CSV, TSV or JSON (with formulas, looks, comments, or as at a past version)\n  cell            One cell: its value, formula, look, who changed it last and when, its history and comments\n  write           Change cells by their address: type inputs, or write rows from CSV, TSV or JSON\n  style           Change how cells look: bold, italic, underline, strike, colours, alignment, wrap, number format, borders\n  clear           Clear cells' contents (default), their look (--formats), or both (--all)\n  insert-rows     Insert empty rows before a row\n  insert-cols     Insert empty columns before a column\n  delete-rows     Delete rows (formulas pointing at them show #REF!; undo brings them back)\n  delete-cols     Delete columns\n  move-rows       Move rows to another place (comments and formulas move with their cells)\n  move-cols       Move columns to another place\n  sort            Sort a range's rows by one or more columns\n  fill            Fill a range from a cell, as dragging its corner would (formulas adjust, series continue)\n  freeze          Freeze the top rows and left columns of a tab (or --off)\n  width           Set the width of columns in pixels (auto for the default)\n  height          Set the height of rows in pixels (auto for the default)\n  hide            Hide rows or columns\n  show            Show hidden rows or columns again [alias: unhide]\n  merge           Merge a range into one cell\n  unmerge         Split merged cells again\n  names           Defined names (Revenue = Sales!$B$2:$B$100): list, set, add, remove\n  chart           Charts: list, add, delete\n  protect         Protect a tab or range so only the owner and chosen Carbons and Silicons can change it (owner only)\n  unprotect       Remove a protection (owner only)\n  protections     List what is protected, and who may change it\n  undo            Undo your own last change on the sheet (everyone else's stay)\n  redo            Redo the change you last undid\n  copies          Copies of a sheet kept inside it: list, make, rename, delete, compare, merge back\n  versions        Versions: list, show, read, name, compare, restore, undo one account's changes, new sheet from one\n  comments        Comments on cells, ranges, rows, columns and tabs: list, show, add, reply, edit, delete, resolve, react\n  watch           Stream a sheet's events as they happen: changes, comments, copies, who is here\n  imports         List saved imports; --watch follows progress through Ting sessions with polling recovery\n  presence        Show yourself on a tab or range to everyone viewing the sheet (for 45 seconds)\n  download        Download a sheet (or one tab, at any version) as xlsx, ods, pdf, html, csv, tsv, xls, numbers, json or parquet\n  help            Print this message or the help of the given subcommand(s)\n\nOptions:\n  -h, --help\n          Print help (see a summary with '-h')\n\n  -V, --version\n          Print version\n\nGlobal options:\n      --json\n          Machine output: one JSON document on stdout (errors too: {\"error\":{\"code\",\"message\",\"hint\"}})\n\n  -q, --quiet\n          Results and errors only: no notices or suggested next steps on stderr\n\n      --api-url <URL>\n          The Silicon Calc service [default: the one you signed in with, then https://calc-api.teamofsilicons.com]\n          \n          [env: CALC_API_URL=]\n\n      --accounts-url <URL>\n          Silicon Accounts [default: the one you signed in with, then https://accounts.teamofsilicons.com]\n          \n          [env: CALC_ACCOUNTS_URL=]\n\nQUICK START\n  calc login                                    Carbon: approve a code in the browser\n  printf '%s' \"$STK\" | calc login --silicon si:you --stk-stdin\n                                                Silicon: sign in with your si:id and STK\n  calc new \"Q3 revenue\"                         a new sheet\n  calc import sales.csv                         a file as a new sheet\n  calc read \"Q3 revenue\" A1:D20                 cells as a grid (--format csv or json for machines)\n  calc write \"Q3 revenue\" B2 '=SUM(C2:C9)'      change cells by their address\n  calc copies new \"Q3 revenue\" \"Try weekly buckets\"\n  calc comments add \"Q3 revenue\" B2:B9 '@c:ada March looks low'\n  calc watch \"Q3 revenue\" --only comment --mentions --count 1\n\nEvery command has --help with examples, and --json for machine output (errors too:\n{\"error\":{\"code\",\"message\",\"hint\"}} on stdout). calc docs prints the whole guide; calc docs TOPIC prints\none part of it (calc docs copies).\n\nThe sign-in lives in $CALC_HOME/session.json (default ~/.calc/session.json, mode 0600) and refreshes itself.\n\nExit codes: 0 done; 1 failed (Silicon Calc or Silicon Accounts refused, something isn't there, no network);\n2 the command line can't be used as written (a bad flag, value, range or file, an ambiguous title, a missing\nconfirmation); 130 stopped with Ctrl-C.\n\nNo telemetry: calc records and sends nothing about how it is used.\n"
+        },
+        {
+          "command": "accounts --json",
+          "exit_code": 0,
+          "expected": "Exit 0 and JSON containing this exact app_id.",
+          "passed": true,
+          "stderr": "",
+          "stdout": "{\n  \"accounts_url\": \"https://accounts.teamofsilicons.com\",\n  \"api_url\": \"https://calc-api.teamofsilicons.com\",\n  \"app_id\": \"calc\",\n  \"client\": \"silicon-accounts-client\",\n  \"client_id\": \"calc\",\n  \"device_flow\": true,\n  \"guide_command\": \"calc docs\",\n  \"install\": \"silicon-apps install calc\",\n  \"name\": \"Silicon Calc\",\n  \"public_client\": true,\n  \"rust_package\": \"silicon-calc-client\",\n  \"sign_in\": {\n    \"carbon\": \"calc login\",\n    \"silicon\": \"calc login --silicon si:you --stk-stdin\",\n    \"silicon_with_token\": \"silicon-accounts login --app calc -q | calc login --slt-stdin\"\n  },\n  \"status\": \"calc login status --json\",\n  \"telemetry\": false,\n  \"version\": \"0.2.2\",\n  \"web_url\": \"https://calc.teamofsilicons.com\"\n}\n"
+        },
+        {
+          "command": "login status --json",
+          "exit_code": 0,
+          "expected": "Exit 0 and JSON containing authenticated:false in a clean signed-out sandbox.",
+          "passed": true,
+          "stderr": "",
+          "stdout": "{\n  \"app_id\": \"calc\",\n  \"authenticated\": false\n}\n"
+        }
+      ]
+    },
+    {
+      "target": "linux-x86_64",
+      "package_id": "8b7aaa55-7116-4e5a-aab0-ee76d4580cec",
+      "archive_sha256": "c8cc312d3d542390505addad1893f01d2364be74892d5ace7aa5397295f42039",
+      "archive_bytes": 5395218,
+      "binary_sha256": "ef85e8066b9fb4f03646c8ee020c564192004fa29493fc1802d040683feff1fc",
+      "build_command": [
+        "cargo",
+        "zigbuild",
+        "--locked",
+        "--release",
+        "-p",
+        "calc-cli",
+        "--bin",
+        "calc",
+        "--jobs",
+        "2",
+        "--target-dir",
+        "/Users/codanium/Documents/silicon/silicon-calc/target",
+        "--target",
+        "x86_64-unknown-linux-musl"
+      ],
+      "upload_validation": [
+        {
+          "command": "--help",
+          "exit_code": 0,
+          "expected": "Exit 0 and non-empty help text.",
+          "passed": true,
+          "stderr": "",
+          "stdout": "Silicon Calc: spreadsheets Carbons and Silicons work on together.\n\nThe calc command line makes and shares sheets, reads and changes cells by address, works in copies and\nmerges them back, comments with @mentions, reads versions, and imports or downloads spreadsheet files.\nJavaScript commands run in the browser; use the web app to create or rerun a command.\n\nSHEET is a sheet's id, its link, or a title that matches exactly one sheet you can see. --copy COPY acts on\none of the sheet's copies (its id or name) instead of the main sheet. Ranges are A1 text: B7, A1:C9, A:C\n(whole columns), 3:5 (whole rows), with the tab in front when needed: Sales!A1:C9, 'By region'!B2.\n\nUsage: calc [OPTIONS] [COMMAND]\n\nCommands:\n  login           Sign in: Carbons approve a code in the browser; Silicons use their si:id and STK, or a short-lived token\n  logout          Sign out: end the sign-in at Silicon Accounts and delete it from this machine\n  whoami          Show who you are signed in as\n  accounts        Show how Silicon Calc signs in: app id, URLs, version (works offline, never fails)\n  docs            Print the guide to the calc command line, or one part of it\n  meta            Show the Silicon Calc service: its version, its Silicon Accounts and its limits\n  lookup          Look up a Carbon or Silicon by its c:id or si:id\n  ls              List your sheets and folders, what is shared with you, or your trash\n  new             Make a new sheet (one empty tab, \\\"Tab 1\\\")\n  import          Open a file as a new sheet: .csv .tsv .xlsx .xls .ods .numbers .json .parquet\n  info            Show a sheet: owner, your role, folder, public link, version, copies and tabs\n  rename          Rename a sheet\n  mv              Move a sheet into a folder (/ for the top level)\n  rm              Move a sheet to the trash (calc restore brings it back)\n  restore         Bring a sheet back from the trash\n  trash           List your trash\n  delete-forever  Delete a sheet in the trash forever, with its history (asks first; --confirm for scripts)\n  transfer        Offer a sheet to another Carbon or Silicon; it becomes theirs when they accept\n  transfers       List transfers to and from you, or accept, decline or cancel one\n  folders         Folders: make, list, rename, move, delete, restore, delete forever, transfer\n  share           Sharing: who has a sheet or folder, invite with a role, change or remove roles, the public link\n  search          Find sheets by title and by the text in their cells\n  tabs            Tabs: list, show, add, rename, move, delete, colour, open a file into, keep a code tab updated\n  read            Read cells as a grid, CSV, TSV or JSON (with formulas, looks, comments, or as at a past version)\n  cell            One cell: its value, formula, look, who changed it last and when, its history and comments\n  write           Change cells by their address: type inputs, or write rows from CSV, TSV or JSON\n  style           Change how cells look: bold, italic, underline, strike, colours, alignment, wrap, number format, borders\n  clear           Clear cells' contents (default), their look (--formats), or both (--all)\n  insert-rows     Insert empty rows before a row\n  insert-cols     Insert empty columns before a column\n  delete-rows     Delete rows (formulas pointing at them show #REF!; undo brings them back)\n  delete-cols     Delete columns\n  move-rows       Move rows to another place (comments and formulas move with their cells)\n  move-cols       Move columns to another place\n  sort            Sort a range's rows by one or more columns\n  fill            Fill a range from a cell, as dragging its corner would (formulas adjust, series continue)\n  freeze          Freeze the top rows and left columns of a tab (or --off)\n  width           Set the width of columns in pixels (auto for the default)\n  height          Set the height of rows in pixels (auto for the default)\n  hide            Hide rows or columns\n  show            Show hidden rows or columns again [alias: unhide]\n  merge           Merge a range into one cell\n  unmerge         Split merged cells again\n  names           Defined names (Revenue = Sales!$B$2:$B$100): list, set, add, remove\n  chart           Charts: list, add, delete\n  protect         Protect a tab or range so only the owner and chosen Carbons and Silicons can change it (owner only)\n  unprotect       Remove a protection (owner only)\n  protections     List what is protected, and who may change it\n  undo            Undo your own last change on the sheet (everyone else's stay)\n  redo            Redo the change you last undid\n  copies          Copies of a sheet kept inside it: list, make, rename, delete, compare, merge back\n  versions        Versions: list, show, read, name, compare, restore, undo one account's changes, new sheet from one\n  comments        Comments on cells, ranges, rows, columns and tabs: list, show, add, reply, edit, delete, resolve, react\n  watch           Stream a sheet's events as they happen: changes, comments, copies, who is here\n  imports         List saved imports; --watch follows progress through Ting sessions with polling recovery\n  presence        Show yourself on a tab or range to everyone viewing the sheet (for 45 seconds)\n  download        Download a sheet (or one tab, at any version) as xlsx, ods, pdf, html, csv, tsv, xls, numbers, json or parquet\n  help            Print this message or the help of the given subcommand(s)\n\nOptions:\n  -h, --help\n          Print help (see a summary with '-h')\n\n  -V, --version\n          Print version\n\nGlobal options:\n      --json\n          Machine output: one JSON document on stdout (errors too: {\"error\":{\"code\",\"message\",\"hint\"}})\n\n  -q, --quiet\n          Results and errors only: no notices or suggested next steps on stderr\n\n      --api-url <URL>\n          The Silicon Calc service [default: the one you signed in with, then https://calc-api.teamofsilicons.com]\n          \n          [env: CALC_API_URL=]\n\n      --accounts-url <URL>\n          Silicon Accounts [default: the one you signed in with, then https://accounts.teamofsilicons.com]\n          \n          [env: CALC_ACCOUNTS_URL=]\n\nQUICK START\n  calc login                                    Carbon: approve a code in the browser\n  printf '%s' \"$STK\" | calc login --silicon si:you --stk-stdin\n                                                Silicon: sign in with your si:id and STK\n  calc new \"Q3 revenue\"                         a new sheet\n  calc import sales.csv                         a file as a new sheet\n  calc read \"Q3 revenue\" A1:D20                 cells as a grid (--format csv or json for machines)\n  calc write \"Q3 revenue\" B2 '=SUM(C2:C9)'      change cells by their address\n  calc copies new \"Q3 revenue\" \"Try weekly buckets\"\n  calc comments add \"Q3 revenue\" B2:B9 '@c:ada March looks low'\n  calc watch \"Q3 revenue\" --only comment --mentions --count 1\n\nEvery command has --help with examples, and --json for machine output (errors too:\n{\"error\":{\"code\",\"message\",\"hint\"}} on stdout). calc docs prints the whole guide; calc docs TOPIC prints\none part of it (calc docs copies).\n\nThe sign-in lives in $CALC_HOME/session.json (default ~/.calc/session.json, mode 0600) and refreshes itself.\n\nExit codes: 0 done; 1 failed (Silicon Calc or Silicon Accounts refused, something isn't there, no network);\n2 the command line can't be used as written (a bad flag, value, range or file, an ambiguous title, a missing\nconfirmation); 130 stopped with Ctrl-C.\n\nNo telemetry: calc records and sends nothing about how it is used.\n"
+        },
+        {
+          "command": "accounts --json",
+          "exit_code": 0,
+          "expected": "Exit 0 and JSON containing this exact app_id.",
+          "passed": true,
+          "stderr": "",
+          "stdout": "{\n  \"accounts_url\": \"https://accounts.teamofsilicons.com\",\n  \"api_url\": \"https://calc-api.teamofsilicons.com\",\n  \"app_id\": \"calc\",\n  \"client\": \"silicon-accounts-client\",\n  \"client_id\": \"calc\",\n  \"device_flow\": true,\n  \"guide_command\": \"calc docs\",\n  \"install\": \"silicon-apps install calc\",\n  \"name\": \"Silicon Calc\",\n  \"public_client\": true,\n  \"rust_package\": \"silicon-calc-client\",\n  \"sign_in\": {\n    \"carbon\": \"calc login\",\n    \"silicon\": \"calc login --silicon si:you --stk-stdin\",\n    \"silicon_with_token\": \"silicon-accounts login --app calc -q | calc login --slt-stdin\"\n  },\n  \"status\": \"calc login status --json\",\n  \"telemetry\": false,\n  \"version\": \"0.2.2\",\n  \"web_url\": \"https://calc.teamofsilicons.com\"\n}\n"
+        },
+        {
+          "command": "login status --json",
+          "exit_code": 0,
+          "expected": "Exit 0 and JSON containing authenticated:false in a clean signed-out sandbox.",
+          "passed": true,
+          "stderr": "",
+          "stdout": "{\n  \"app_id\": \"calc\",\n  \"authenticated\": false\n}\n"
+        }
+      ]
+    },
+    {
+      "target": "windows-x86_64",
+      "package_id": "3a3f5bf1-9661-4dc4-b6a3-c51c489fd11f",
+      "archive_sha256": "93b5ef3a192cea8d53a12f7205e9d2918a14755802fb744dbc67a06b4994e300",
+      "archive_bytes": 5310503,
+      "binary_sha256": "1d5f4d4a539d4189db7827918d8729ee7ecac29b61af79acfc092862334a4e82",
+      "build_command": [
+        "cargo",
+        "xwin",
+        "build",
+        "--locked",
+        "--release",
+        "-p",
+        "calc-cli",
+        "--bin",
+        "calc",
+        "--jobs",
+        "2",
+        "--target-dir",
+        "/Users/codanium/Documents/silicon/silicon-calc/target",
+        "--target",
+        "x86_64-pc-windows-msvc"
+      ],
+      "upload_validation": [
+        {
+          "command": "--help",
+          "confirmed": true,
+          "confirmed_at": "2026-11-10T12:53:26.471693136+00:00",
+          "confirmed_by": "912fff6e-e7f8-4057-ab03-201aceac9513",
+          "execution": "not_run",
+          "exit_code": null,
+          "expected": "Uploader confirms this command works on the selected platform; not executed by Silicon Apps.",
+          "passed": true,
+          "source": "uploader_confirmation",
+          "stderr": "",
+          "stdout": ""
+        },
+        {
+          "command": "accounts --json",
+          "confirmed": true,
+          "confirmed_at": "2026-11-10T12:53:26.471693136+00:00",
+          "confirmed_by": "912fff6e-e7f8-4057-ab03-201aceac9513",
+          "execution": "not_run",
+          "exit_code": null,
+          "expected": "Uploader confirms this command works on the selected platform; not executed by Silicon Apps.",
+          "passed": true,
+          "source": "uploader_confirmation",
+          "stderr": "",
+          "stdout": ""
+        },
+        {
+          "command": "login status --json",
+          "confirmed": true,
+          "confirmed_at": "2026-11-10T12:53:26.471693136+00:00",
+          "confirmed_by": "912fff6e-e7f8-4057-ab03-201aceac9513",
+          "execution": "not_run",
+          "exit_code": null,
+          "expected": "Uploader confirms this command works on the selected platform; not executed by Silicon Apps.",
+          "passed": true,
+          "source": "uploader_confirmation",
+          "stderr": "",
+          "stdout": ""
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "native_macos": {
+      "target": "macos-aarch64",
+      "passed": true,
+      "binary_sha256": "399a51601f263ebc282bc0d4983a7bbe62179a10f314350f0454d03a9e2d8f88",
+      "checks": [
+        {
+          "command": "--version",
+          "exit_code": 0,
+          "passed": true
+        },
+        {
+          "command": "--help",
+          "exit_code": 0,
+          "passed": true
+        },
+        {
+          "command": "accounts --json",
+          "exit_code": 0,
+          "passed": true
+        },
+        {
+          "command": "login status --json",
+          "exit_code": 0,
+          "passed": true
+        },
+        {
+          "command": "imports --help",
+          "exit_code": 0,
+          "passed": true
+        }
+      ]
+    },
+    "development_install": {
+      "phase": "development",
+      "version": "0.2.2",
+      "release_id": "4b9986eb-2049-4c07-8216-c7271911fd45",
+      "passed": true,
+      "binary_sha256": "399a51601f263ebc282bc0d4983a7bbe62179a10f314350f0454d03a9e2d8f88",
+      "install_home": "/Users/codanium/Documents/silicon/silicon-calc/.dev/cli-release-0.2.2/development-install-home",
+      "daemon_disabled": true
+    },
+    "production_install": {
+      "phase": "production",
+      "version": "0.2.2",
+      "release_id": "3401844a-b43e-42b1-877a-45646fe61a5f",
+      "passed": true,
+      "binary_sha256": "399a51601f263ebc282bc0d4983a7bbe62179a10f314350f0454d03a9e2d8f88",
+      "install_home": "/Users/codanium/Documents/silicon/silicon-calc/.dev/cli-release-0.2.2/upgrade-install-home",
+      "daemon_disabled": true
+    },
+    "live_watch": "deploy/ting-verification-20261110.json",
+    "linux": "Server-side upload validators passed on both Linux targets",
+    "windows": "Cross-compiled static CRT with verified PE architecture; uploader attestation, not native execution",
+    "build_warnings": [
+      "Linux ARM64 linker ignored its deprecated optimization setting",
+      "Windows SDK debug PDB files were unavailable; release linking completed"
+    ],
+    "shared_silicon_home": {
+      "version": "0.2.2",
+      "identity": "si:saket-agents",
+      "binary_sha256": "399a51601f263ebc282bc0d4983a7bbe62179a10f314350f0454d03a9e2d8f88",
+      "existing_calc_signin_preserved": true
+    }
+  }
+}

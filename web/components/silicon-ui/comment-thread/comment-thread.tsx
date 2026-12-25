@@ -6,9 +6,11 @@ import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } fr
 import type { Transition, Variants } from "motion/react";
 import { Check, ChevronRight, CornerDownRight, RotateCcw, SmilePlus, X } from "lucide-react";
 import { motionTokens } from "../lib/motion-tokens";
+import { fuzzy } from "@/lib/calc/people-filter";
 import styles from "./comment-thread.module.css";
 
 export interface CommentAuthor {
+  description?: string;
   id: string;
   name: string;
   /** Square image URL. Initials are shown without one. */
@@ -137,6 +139,7 @@ export interface CommentThreadProps {
   currentUser: CommentAuthor;
   /** People who can be mentioned. Defaults to everyone in the thread. */
   people?: CommentAuthor[];
+  onPeopleQuery?: (term: string | null) => void;
   resolved?: boolean;
   defaultResolved?: boolean;
   onResolvedChange?: (resolved: boolean) => void;
@@ -276,6 +279,7 @@ function AutoHeight({ children, reduced, morphKey }: { children: ReactNode; redu
 }
 
 interface ComposerProps {
+  onPeopleQuery?: (term: string | null) => void;
   people: CommentAuthor[];
   initial?: string;
   placeholder: string;
@@ -291,17 +295,19 @@ interface ComposerProps {
 }
 
 /** A growing text field with @mention suggestions. ⌘ or Ctrl + Enter sends; Escape cancels. */
-function Composer({ people, initial = "", placeholder, submitLabel, autoFocus, focusKey, onSubmit, onCancel, leading, compact, cancelLabel, mentionsLabel }: ComposerProps) {
+function Composer({ people, onPeopleQuery, initial = "", placeholder, submitLabel, autoFocus, focusKey, onSubmit, onCancel, leading, compact, cancelLabel, mentionsLabel }: ComposerProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const reduced = useReducedFlag();
   const field = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(initial);
   const [query, setQuery] = useState<{ start: number; term: string } | null>(null);
   const [active, setActive] = useState(0);
+  const term = query?.term ?? null;
+  useEffect(() => { onPeopleQuery?.(term); }, [onPeopleQuery, term]);
   const suggestions = useMemo(() => {
     if (!query) return [];
     const term = query.term.toLowerCase();
-    return people.filter(person => person.name.toLowerCase().split(" ").some(part => part.startsWith(term)) || person.name.toLowerCase().startsWith(term)).slice(0, 5);
+    return people.filter(person => fuzzy(term, person.name) || fuzzy(term, person.description ?? "")).slice(0, 5);
   }, [people, query]);
   const open = !!query && suggestions.length > 0;
 
@@ -314,7 +320,7 @@ function Composer({ people, initial = "", placeholder, submitLabel, autoFocus, f
   }, [autoFocus, focusKey]);
 
   const readQuery = (value: string, caret: number) => {
-    const match = /(^|\s)@([\p{L}]*)$/u.exec(value.slice(0, caret));
+    const match = /(^|\s)@([\p{L}\p{N}:._-]*)$/u.exec(value.slice(0, caret));
     setQuery(match ? { start: caret - match[2]!.length - 1, term: match[2]! } : null);
     setActive(0);
   };
@@ -361,7 +367,7 @@ function Composer({ people, initial = "", placeholder, submitLabel, autoFocus, f
           initial={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={reduced ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, height: 0, transition: { duration: motionTokens.duration.instant, ease: standard } }} transition={reduced ? { duration: 0 } : { height: HEIGHT, opacity: { duration: motionTokens.duration.fast, ease: enter } }}>
           {suggestions.map((person, index) => <li key={person.id} id={`${uid}-person-${index}`} role="option" aria-selected={index === active} className={styles.suggestion}
             onPointerDown={event => event.preventDefault()} onPointerMove={() => setActive(index)} onClick={() => insert(person)}>
-            <Avatar author={person} size={20} />{person.name}
+            <Avatar author={person} size={20} />{person.name} {person.description}
           </li>)}
         </motion.ul>}
       </AnimatePresence>
@@ -376,7 +382,7 @@ function Composer({ people, initial = "", placeholder, submitLabel, autoFocus, f
 type Ui = { editing: string | null; confirming: string | null; picker: string | null; collapsed: Record<string, boolean> };
 
 export const CommentThread = forwardRef<HTMLElement, CommentThreadProps>(function CommentThread({
-  comments, defaultComments = [], onCommentsChange, currentUser, people, resolved, defaultResolved = false, onResolvedChange,
+  comments, defaultComments = [], onCommentsChange, currentUser, people, onPeopleQuery, resolved, defaultResolved = false, onResolvedChange,
   title, reactions = DEFAULT_REACTIONS, placeholder = "Reply, or @mention someone", maxDepth = 2, nowLabel = "Just now", labels, className,
 }, forwardedRef) {
   const t = withDefaults(DEFAULT_LABELS, labels);
@@ -471,7 +477,7 @@ export const CommentThread = forwardRef<HTMLElement, CommentThreadProps>(functio
               <AutoHeight reduced={reduced} morphKey={editing ? "edit" : confirming ? "confirm" : picking ? "picker" : "view"}>
                 <AnimatePresence mode="popLayout" initial={false}>
                 {editing
-                ? <motion.div key="edit" {...swap}><Composer people={mentionable} initial={comment.body} placeholder={t.editComment} submitLabel={t.save} cancelLabel={t.cancel} mentionsLabel={t.mentions} autoFocus compact onSubmit={body => edit(comment.id, body)} onCancel={() => setUi(current => ({ ...current, editing: null }))} /></motion.div>
+                ? <motion.div key="edit" {...swap}><Composer onPeopleQuery={onPeopleQuery} people={mentionable} initial={comment.body} placeholder={t.editComment} submitLabel={t.save} cancelLabel={t.cancel} mentionsLabel={t.mentions} autoFocus compact onSubmit={body => edit(comment.id, body)} onCancel={() => setUi(current => ({ ...current, editing: null }))} /></motion.div>
                 : <motion.div key="view" {...swap}>
                 <Body text={comment.body} people={mentionable} />
 
@@ -581,7 +587,7 @@ export const CommentThread = forwardRef<HTMLElement, CommentThreadProps>(functio
                   </span>
                 </motion.div>}
               </AnimatePresence>
-              <Composer people={mentionable} placeholder={placeholder} submitLabel={t.send} cancelLabel={t.cancel} mentionsLabel={t.mentions} focusKey={focusKey} onSubmit={addReply}
+              <Composer onPeopleQuery={onPeopleQuery} people={mentionable} placeholder={placeholder} submitLabel={t.send} cancelLabel={t.cancel} mentionsLabel={t.mentions} focusKey={focusKey} onSubmit={addReply}
                 onCancel={replyTo ? () => setReplyTo(null) : undefined} leading={<Avatar author={currentUser} />} />
             </div>
           </motion.div>}

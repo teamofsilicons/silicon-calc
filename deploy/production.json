@@ -1,6 +1,6 @@
 {
   "version": "0.2.0",
-  "verified_at": "2026-10-30T10:11:03.580411+00:00",
+  "verified_at": "2026-11-18T02:36:26.523534+00:00",
   "web_url": "https://calc.teamofsilicons.com",
   "api_url": "https://calc-api.teamofsilicons.com",
   "runtime": "native-systemd",
@@ -10,35 +10,42 @@
     "artifact_region": "us-east-2",
     "stack": "silicon-calc-production",
     "instance_id": "i-0b2cc2e0cd638505f",
-    "instance_type": "t4g.large",
+    "instance_type": "t4g.micro",
     "state": "running",
     "public_ip": "184.32.23.224",
-    "architecture": "arm64"
+    "architecture": "arm64",
+    "memory_recovery": {
+      "verified_at": "2026-11-03T17:09:16.963097+00:00",
+      "usable_ram_mib": 904,
+      "swap_file_bytes": 2147483648,
+      "swappiness": 10,
+      "receipt": "deploy/memory-recovery-20261103.json"
+    }
   },
   "release": {
-    "revision": "source-cd3183cd49ec91895cbb",
-    "base_git_revision": "5c2c90af0dc9ec82c24de7bd42052926bb65b026",
-    "source_archive_sha256": "696eb28c27e91aaf067b5c9a3068fcbf983a7a752e8dab68bc35eac500026d1e",
-    "release_archive_sha256": "7aa79e9da8f59b9d274d4be6843dd859d584cd61cf34453494fbbf79684c4c1e",
-    "manifest_sha256": "47619fa444dd4a83fdc211006b6a2cbad52c954b6403c9d673cd6d6c86bb4091",
-    "api_sha256": "af385076dbdf2d4be041e9d3f21a3d27cf44c566732e365b0856e2608e720c65",
-    "preflight_sha256": "7fb5758fc7248da2fb8cb445b8f4ab161375548dfd9b2b9ff3294a3bf5f7c7d7",
-    "cli_sha256": "03fc1bdbd1481ea154ee9e500c86088074130f3e2e58743a0183b394d1769744",
-    "api_source_revision": "source-b10eba8f78af7645e5ba",
-    "cli_source_revision": "source-b10eba8f78af7645e5ba",
-    "web_source_revision": "source-cd3183cd49ec91895cbb",
-    "web_build_id": "B1rJ7_wqstNGVaRO4_EqX",
-    "build_command_id": null,
-    "api_build_command_id": "95c55dac-fde9-472a-9c17-fff0e9c700b9",
-    "install_command_id": "0f425b6d-4b2c-4615-abfb-985efa0e3c61",
-    "candidate_command_id": "083b1eba-5c6f-4ebc-8894-d94ee601e7d1",
-    "api_candidate_command_id": "ebe7775f-d0d0-4373-b8f8-7eaf0012b801",
-    "build_kind": "web-only",
-    "native_binaries_rebuilt": false,
-    "baseline_release": "source-2b9081c59296e376cf41",
-    "release_provenance_receipt": "deploy/logo-verification-20261030.json",
-    "build_platform": "linux/arm64 container on local Mac",
-    "stage_command_id": "0ff931d7-ff99-4125-a63f-0cf880929690"
+    "revision": "source-80ac9d983dd6fcbd19ed",
+    "base_git_revision": "39761a419b7e2ed4929f27f968d19bd372086a90",
+    "source_archive_sha256": "ccc8517853a7f13f5c2ff31c7d0be3eb4214ae18f68d71057da6fd26c41527de",
+    "release_archive_sha256": "6b5fe32876ed1c260612a123ef4e7cf6d6898e547a2201ad60f9039a5cb18ef3",
+    "manifest_sha256": "9cd8b474a2b82975d1cad86e7f12e21ad6be69c988f29077434cd358ecb0945a",
+    "api_sha256": "3e7f5d65ed0247bdbf882f2b9553d2d4a46cfd14ab047f5c75ec1f1b9f9c2f11",
+    "preflight_sha256": "11af7bcce294f459a24cde13866e4d87453d50116991309c4ebf734b60fdcf83",
+    "cli_sha256": "7b9e9bf2905f21116c919da1cba6e990cbb94aaf4625b1941be4d39e7b2e4cd3",
+    "api_source_revision": "source-80ac9d983dd6fcbd19ed",
+    "web_source_revision": "source-80ac9d983dd6fcbd19ed",
+    "cli_source_revision": "source-80ac9d983dd6fcbd19ed",
+    "web_build_id": "RIij2aWEXqo3xOpJMTbKb",
+    "install_command_id": "93ab03c7-b110-4cd1-95f3-b7705083f971",
+    "candidate_command_id": "4c6ef7fd-5b2c-4066-b669-642769d9dcd3",
+    "api_candidate_command_id": "827f55d9-3482-4696-81c8-0e6d524369e9",
+    "build_kind": "native-and-web",
+    "native_binaries_rebuilt": true,
+    "baseline_release": "source-7fd47f35e7567ada5fc8",
+    "build_platform": "Linux ARM64, Ubuntu 24.04",
+    "stage_command_id": "beea1e43-07f2-493c-beff-c75963d7cfa1",
+    "rollback_release": "/opt/silicon-calc/releases/source-80ac9d983dd6fcbd19ed-rollback",
+    "rollback_manifest_sha256": "6ce9abd55042ae66a3477c819599daaf6a1053dcecadbead9d157780a09def6f",
+    "release_provenance_receipt": "deploy/verification-interfaces-2026-11-18.json"
   },
   "commands": {
     "language": "javascript",
@@ -47,36 +54,10 @@
     "network_access": false
   },
   "verification": {
-    "verified_at": "2026-10-26T23:22:40.948040+00:00",
+    "verified_at": "2026-11-18T02:36:26.523534+00:00",
     "final_public_checks": {
-      "web": {
-        "url": "https://calc.teamofsilicons.com/",
-        "status": 200,
-        "tls_verified": true,
-        "bytes": 42382,
-        "sha256": "c05ce15b7f393706af7fbb3132d24ec3c2062fb8fd528d708f23d6763195fff2"
-      },
-      "api": {
-        "url": "https://calc-api.teamofsilicons.com/readyz",
-        "status": 204,
-        "tls_verified": true,
-        "bytes": 0,
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-      },
-      "javascript_guide": {
-        "url": "https://calc.teamofsilicons.com/docs/javascript",
-        "status": 200,
-        "tls_verified": true,
-        "bytes": 51300,
-        "sha256": "dd9a513b34f9ff34b1f1a36818d48e13e16871664f304803bec34a7c3889a65d"
-      },
-      "build_manifest": {
-        "url": "https://calc.teamofsilicons.com/_next/static/kfmLwqdFcv_W9VZ-cdIla/_buildManifest.js",
-        "status": 200,
-        "tls_verified": true,
-        "bytes": 219,
-        "sha256": "9476e0afd3f9da68a64e6ec58631191fd3eaca62c9f5a377e7517fe9a89e59ea"
-      }
+      "web": 200,
+      "api_ready": 204
     },
     "public_routing_checks_passed": true,
     "candidate_routing_checks_passed": true,
@@ -84,81 +65,55 @@
     "native_binaries_unchanged": false,
     "installer_converter_preflight_passed": true,
     "local_checks": {
-      "verified_at": "2026-10-26T23:19:49.367198+00:00",
-      "api_integration": {
-        "passed": 20,
-        "suites": [
-          "platform_sheets",
-          "platform_folders",
-          "platform_sharing"
-        ],
-        "log": ".dev/probes/shared-home-api-tests.log"
-      },
-      "web": {
-        "typecheck": true,
-        "lint": true,
-        "unit_tests_passed": 56,
-        "production_build": true,
-        "full_browser_suite": {
-          "passed": 48,
-          "failed": 1,
-          "log": ".dev/probes/shared-home/browser-tests.log",
-          "failure": "JavaScript persistence test selected A1 after reload instead of intended A3."
-        },
-        "browser_recheck": {
-          "passed": 4,
-          "failed": 0,
-          "includes": [
-            "Accounts setup",
-            "both JavaScript function tests",
-            "combined homepage journey"
-          ],
-          "log": ".dev/probes/shared-home/browser-recheck.log"
-        }
-      },
-      "native_build": {
-        "api": true,
-        "cli": true,
-        "log": ".dev/probes/shared-home/native-build.log"
-      }
+      "native_tests_passed": 162,
+      "ting_stack_passed": 4,
+      "web_unit_tests_passed": 58,
+      "typecheck_lint_production_build_passed": true,
+      "deployment_tests_passed": 21,
+      "deployment_tests_skipped": 1,
+      "candidate_forward_rollback_forward_verified": true,
+      "organizations_authority_contract_passed": true,
+      "release_tool_tests_passed": 5
     },
-    "local_checks_receipt": ".dev/production/2026-10-27-shared-home/local-checks.json",
+    "local_checks_receipt": "deploy/verification-interfaces-2026-11-18.json",
     "current_release_browser_journey": {
-      "passed": true,
-      "verified_at": "2026-10-26T23:22:40.948040+00:00",
-      "browser": "Google Chrome on macOS",
-      "release": "source-b10eba8f78af7645e5ba",
-      "url": "https://calc.teamofsilicons.com/sheets",
-      "checks": {
-        "owned_and_shared_sheets_together": true,
-        "shared_folder_on_home": true,
-        "private_sheet_excluded": true,
-        "shared_only_view_excludes_owned": true,
-        "viewer_actions_restricted": true,
-        "viewer_sheet_opens_read_only": true,
-        "home_search_finds_shared_sheet": true,
-        "temporary_sheets_and_folder_recoverably_trashed": true,
-        "cleanup_verified_in_browser": true
-      },
-      "fixture_counts": {
-        "owned_sheets_visible": 5,
-        "shared_sheets_visible": 1,
-        "shared_folders_visible": 1
-      },
-      "screenshot": {
-        "path": ".dev/production/2026-10-27-shared-home/live-shared-home.jpg",
-        "sha256": "32b872b9fe977c626e1fd32b931fb9c86612ab08641e20c4123b9ec57d621abb"
-      }
+      "release": "source-80ac9d983dd6fcbd19ed",
+      "authenticated_live_browser_run": true,
+      "checks": [
+        "Anonymous public guide matches the deployed source",
+        "Calc sign-in reads its real Contacts, Organizations and Ting integrations",
+        "A separate browser origin created a private sheet, calculated a formula and read it using only the Calc bearer",
+        "Private sheet access and unavailable team-grant rejection are enforced live",
+        "The live Contacts dialog saved a temporary alias with trust 42 to the shared account’s actual address book",
+        "The live share field fuzzy-matched the saved identity and kept its avatar and name visible after selection",
+        "Ting inbox and optional receiver configuration are accessible from Calc",
+        "Browser fixtures exercised admin team creation, adding a member, sharing and revocation, and the selected private contact photo in the released frontend"
+      ]
     },
     "production_api_verification": {
+      "verified_at": "2026-11-18T02:36:26.523534+00:00",
+      "release": "source-80ac9d983dd6fcbd19ed",
+      "at": "2026-11-18T02:30:10.419Z",
+      "identity": "si:saket-agents",
+      "checks": [
+        "Anonymous public guide matches the deployed source",
+        "Calc sign-in reads its real Contacts, Organizations and Ting integrations",
+        "A separate browser origin created a private sheet, calculated a formula and read it using only the Calc bearer",
+        "Private sheet access and unavailable team-grant rejection are enforced live",
+        "The live Contacts dialog saved a temporary alias with trust 42 to the shared account’s actual address book",
+        "The live share field fuzzy-matched the saved identity and kept its avatar and name visible after selection",
+        "Ting inbox and optional receiver configuration are accessible from Calc",
+        "Browser fixtures exercised admin team creation, adding a member, sharing and revocation, and the selected private contact photo in the released frontend"
+      ],
+      "guide_sha256": "a0fc6c6647d19dbcd7108bd18ea73307ef47307b4b05999026102162ae265ea9",
+      "live_organization_count": 0,
+      "live_canonical_picture_loaded": true,
       "passed": true,
-      "at": "2026-10-26T23:21:00.515407+00:00",
-      "scope_all_matches_owned_and_shared_union": true,
-      "no_duplicates": true,
-      "sheet_count": 3,
-      "folder_count": 1
+      "temporary_contact_removed": true,
+      "temporary_sheet_removed": true,
+      "revoked_status": 401
     },
-    "rollout_receipt": ".dev/production/2026-10-27-shared-home/rollout-verification.json",
+    "rollout_receipt": "deploy/verification-interfaces-2026-11-18.json",
     "browser_pending": false,
     "previous_release_evidence": {
       "receipt": ".dev/production/2026-10-27-shared-home/previous-production.json",
@@ -203,6 +158,40 @@
     "favicon_release": {
       "receipt": "deploy/favicon-verification-20261029.json",
       "evidence": ".dev/favicon-20261029"
+    },
+    "tab_interactions": {
+      "verified_at": "2026-11-02T17:26:16.515706+00:00",
+      "receipt": "deploy/tabs-verification-20261102.json"
+    },
+    "number_formats": {
+      "indian_grouping": true,
+      "legacy_rupee_grouping_fixed": true,
+      "account_saved_formats": true,
+      "reuse_across_sheets": true,
+      "existing_cells_retained_after_library_edit_delete": true,
+      "schema_compatible_rollback_verified": true,
+      "receipt": "deploy/formats-verification-20261102.json"
+    },
+    "tab_sharing": {
+      "default_all_tabs": true,
+      "per_member_and_public_link_scope": true,
+      "hidden_dependencies_remain_live": true,
+      "private_formulas_export_as_values": true,
+      "export_disclaimer": true,
+      "anonymous_download_precheck_verified": true,
+      "receipt": "deploy/tab-sharing-verification-20261103.json"
+    },
+    "ting_sessions": {
+      "types_registered": 7,
+      "simultaneous_receivers_verified": true,
+      "content_free_hints_verified": true,
+      "reconnect_and_polling_verified": true,
+      "receipt": "deploy/ting-verification-20261110.json"
+    },
+    "interfaces_and_organizations": {
+      "receipt": "deploy/verification-interfaces-2026-11-18.json",
+      "guide": "https://calc-api.teamofsilicons.com/docs/interface-api.md",
+      "cli_version": "0.2.3"
     }
   },
   "backups": {
@@ -216,67 +205,67 @@
     "temporary_restore_database_removed": true,
     "verification_command_id": "89b53710-f5b5-455a-a7cb-94bc81c7aacb",
     "latest_deployment_backup": {
-      "name": "backup-20261026T232007Z-eed9c41e",
-      "s3_prefix": "s3://silicon-calc-production-artifacts-kjimieyvqzeh/backups/backup-20261026T232007Z-eed9c41e/",
-      "archive_sha256": "e04f5871467d016b5f896f268f412ff1f948bf483558c40482a4af66da550f0c",
-      "postgres_sha256": "95cfc2750f5e7ae430f7e2cedde204d4f3b34a813a75a200ff026bff1f143463",
-      "created_at": "20261026T232007Z",
-      "restore_tested": false,
-      "created_for_release": "source-b10eba8f78af7645e5ba"
+      "name": "backup-20261118T022739Z-16dd095a",
+      "s3_prefix": "s3://silicon-calc-production-artifacts-kjimieyvqzeh/backups/backup-20261118T022739Z-16dd095a/",
+      "archive_sha256": "d3658e9514106350217a0b719b4e5e55e4497b05087f5e60a6743973b2d8b87f",
+      "postgres_sha256": "472a99b9cbb59b51cece31b64dd3f6bde0651fcdc1d0c16ba6642d1dad2fa7ec",
+      "created_at": "20261118T022739Z"
     }
   },
   "catalog": {
     "app_id": "calc",
-    "version": "0.2.0",
-    "production_release_id": "133ef7cc-9b00-41f3-ad32-a8a596658fe2",
+    "version": "0.2.3",
+    "production_release_id": "08418f07-f2e7-44c6-80ab-c48a13733aed",
     "targets": [
       {
         "target": "macos-aarch64",
-        "archive": "/Users/codanium/Documents/silicon/silicon-calc/.dev/packages/calc-0.2.0-macos-aarch64.tar.gz",
-        "archiveSha256": "4260e68925b1dd9bd3e007be58d266737acf135bc35f93cfbd18da2cd06724bb",
-        "archiveBytes": 5250432,
-        "binarySha256": "abcf186f8b48d2a574dba51a7c0ebb20f87cf1e3f1c2dc36b485b2b67fadbb11",
-        "binaryBytes": 13298800
-      },
-      {
-        "target": "windows-x86_64",
-        "archive": "/Users/codanium/Documents/silicon/silicon-calc/.dev/packages/release-0.2.0/calc-0.2.0-windows-x86_64.tar.gz",
-        "archiveSha256": "bf2c1cdedd30a2e6efabd184cc4edcaf2e57ed4b94aa5721fe72dd1a28056fa3",
-        "archiveBytes": 5229417,
-        "binarySha256": "ddab48398ba8e6085be19ab4b757964606c2560374e690e2b7d8b554a533eb0f",
-        "binaryBytes": 14130176
-      },
-      {
-        "target": "linux-x86_64",
-        "archive": "/Users/codanium/Documents/silicon/silicon-calc/.dev/packages/release-0.2.0/calc-0.2.0-linux-x86_64.tar.gz",
-        "archiveSha256": "661ba87f9db203896227f8f8ae779765c831a3cd8e7840aff2569eb061b6cdfe",
-        "archiveBytes": 5322092,
-        "binarySha256": "b4a302bc6c32549d8a0a3a50070709c27401b14a76543e47ad09472b9686d945",
-        "binaryBytes": 13250560
+        "archive": "/Users/codanium/Documents/silicon/silicon-calc/.dev/interfaces-cli-0.2.3/packages/calc-0.2.3-macos-aarch64.tar.gz",
+        "archiveSha256": "7a2cd3582bea3959e377ab8340578966cc8569d61c2fc5afcbd5ba334f0102a3",
+        "archiveBytes": 5286957,
+        "binarySha256": "077f5d513c950f23e3b66c72eb5fa2e596db510e639990bea70f164eb7c0681c",
+        "binaryBytes": 13471648
       },
       {
         "target": "linux-aarch64",
-        "archive": "/Users/codanium/Documents/silicon/silicon-calc/.dev/packages/release-0.2.0/calc-0.2.0-linux-aarch64.tar.gz",
-        "archiveSha256": "01041460d71d2139b10e0afea50bff0858e7761a72510542c78d1f5b053f400c",
-        "archiveBytes": 5634910,
-        "binarySha256": "fbeea1c4dec65fec52d1d736cc662dc1145c51cdfd42ea0c554d41e2091aaf90",
-        "binaryBytes": 14800720
+        "archive": "/Users/codanium/Documents/silicon/silicon-calc/.dev/interfaces-cli-0.2.3/packages/calc-0.2.3-linux-aarch64.tar.gz",
+        "archiveSha256": "312894e5765bc8e48a1497841d4d0ba82df32ae35c68927fd83afd9551434103",
+        "archiveBytes": 5020672,
+        "binarySha256": "e26ae29704b0b42bb637bb5cc153a1783070c380feaaf7a6fa2df42780f51a43",
+        "binaryBytes": 11269128
+      },
+      {
+        "target": "linux-x86_64",
+        "archive": "/Users/codanium/Documents/silicon/silicon-calc/.dev/interfaces-cli-0.2.3/packages/calc-0.2.3-linux-x86_64.tar.gz",
+        "archiveSha256": "141f53dc95b775fdf8ad52d62b7f5ffc8f69771214a624e8473e681b0f0be23a",
+        "archiveBytes": 5445337,
+        "binarySha256": "c1783e8e53b305ef4606fb723ec6f4a619c455375793ebd307917d9a22018d30",
+        "binaryBytes": 13526080
+      },
+      {
+        "target": "windows-x86_64",
+        "archive": "/Users/codanium/Documents/silicon/silicon-calc/.dev/interfaces-cli-0.2.3/packages/calc-0.2.3-windows-x86_64.tar.gz",
+        "archiveSha256": "1b0ae67cc463338c0b4ea69d7bf7fe30f8e70ce4d32305a6aedcced2b3957136",
+        "archiveBytes": 5352314,
+        "binarySha256": "1ac888bc2b1de6d0edf90a3d0eb573c7b1ec72932d8fb37b8e9ca1f8aa3f4d8f",
+        "binaryBytes": 14487040
       }
     ],
     "anonymous_resolution_verified": true,
-    "native_mac_and_windows_installs_verified": true,
-    "publication_receipt": ".dev/packages/release-0.2.0/public-verification.json",
-    "temporary_mac_runner_cleanup_verified": true,
+    "native_windows_package_verified": true,
+    "native_mac_install_verified": true,
+    "publication_receipt": "deploy/cli-release-0.2.3.json",
+    "interface_api_documentation_url": "https://calc-api.teamofsilicons.com/docs/interface-api.md",
     "notification_types": {
       "registered_ids": [
-        "calc.comment.created",
-        "calc.comment.replied",
-        "calc.copy.merged",
-        "calc.mention.received",
-        "calc.sheet.shared",
-        "calc.thread.resolved"
+        "calc.mentionReceived",
+        "calc.commentCreated",
+        "calc.commentReplied",
+        "calc.threadResolved",
+        "calc.copyMerged",
+        "calc.sheetShared",
+        "calc.importFinished"
       ],
-      "count": 6
+      "count": 7
     }
   },
   "limitations": {
@@ -666,11 +655,253 @@
       "release_provenance_receipt": "deploy/favicon-verification-20261029.json",
       "build_platform": "linux/arm64 container on local Mac",
       "stage_command_id": "9b45ff23-d2cb-43ee-86ab-c53e404889de"
+    },
+    {
+      "verified_at": "2026-10-30T10:11:03.580411+00:00",
+      "release": {
+        "revision": "source-cd3183cd49ec91895cbb",
+        "base_git_revision": "5c2c90af0dc9ec82c24de7bd42052926bb65b026",
+        "source_archive_sha256": "696eb28c27e91aaf067b5c9a3068fcbf983a7a752e8dab68bc35eac500026d1e",
+        "release_archive_sha256": "7aa79e9da8f59b9d274d4be6843dd859d584cd61cf34453494fbbf79684c4c1e",
+        "manifest_sha256": "47619fa444dd4a83fdc211006b6a2cbad52c954b6403c9d673cd6d6c86bb4091",
+        "api_sha256": "af385076dbdf2d4be041e9d3f21a3d27cf44c566732e365b0856e2608e720c65",
+        "preflight_sha256": "7fb5758fc7248da2fb8cb445b8f4ab161375548dfd9b2b9ff3294a3bf5f7c7d7",
+        "cli_sha256": "03fc1bdbd1481ea154ee9e500c86088074130f3e2e58743a0183b394d1769744",
+        "api_source_revision": "source-b10eba8f78af7645e5ba",
+        "cli_source_revision": "source-b10eba8f78af7645e5ba",
+        "web_source_revision": "source-cd3183cd49ec91895cbb",
+        "web_build_id": "B1rJ7_wqstNGVaRO4_EqX",
+        "build_command_id": null,
+        "api_build_command_id": "95c55dac-fde9-472a-9c17-fff0e9c700b9",
+        "install_command_id": "0f425b6d-4b2c-4615-abfb-985efa0e3c61",
+        "candidate_command_id": "083b1eba-5c6f-4ebc-8894-d94ee601e7d1",
+        "api_candidate_command_id": "ebe7775f-d0d0-4373-b8f8-7eaf0012b801",
+        "build_kind": "web-only",
+        "native_binaries_rebuilt": false,
+        "baseline_release": "source-2b9081c59296e376cf41",
+        "release_provenance_receipt": "deploy/logo-verification-20261030.json",
+        "build_platform": "linux/arm64 container on local Mac",
+        "stage_command_id": "0ff931d7-ff99-4125-a63f-0cf880929690"
+      },
+      "note": "Superseded by tab interaction web release; native components reused unchanged."
+    },
+    {
+      "verified_at": "2026-11-02T17:26:16.515706+00:00",
+      "release": {
+        "revision": "source-eadccf6250fdefea975a",
+        "base_git_revision": "39761a419b7e2ed4929f27f968d19bd372086a90",
+        "source_archive_sha256": "e98f4219abaf21d0d6840058a633ed74207620bf888804f063e5cd04736b5a4b",
+        "release_archive_sha256": "9d52026d148607a2771d2a8a7413b201c8429ad33a44e63d7353e98c0529dea6",
+        "manifest_sha256": "2e92eeb3e80d53df7172ea8c33ed9cfd16b7b9eaf2dc78f12bcaa0a724a5e1c3",
+        "api_sha256": "af385076dbdf2d4be041e9d3f21a3d27cf44c566732e365b0856e2608e720c65",
+        "preflight_sha256": "7fb5758fc7248da2fb8cb445b8f4ab161375548dfd9b2b9ff3294a3bf5f7c7d7",
+        "cli_sha256": "03fc1bdbd1481ea154ee9e500c86088074130f3e2e58743a0183b394d1769744",
+        "api_source_revision": "source-b10eba8f78af7645e5ba",
+        "cli_source_revision": "source-b10eba8f78af7645e5ba",
+        "web_source_revision": "source-eadccf6250fdefea975a",
+        "web_build_id": "j-nL6X2XHId97wOoay656",
+        "build_command_id": null,
+        "api_build_command_id": "95c55dac-fde9-472a-9c17-fff0e9c700b9",
+        "install_command_id": "8aa21b37-657f-4fe6-82c9-cf2826500673",
+        "candidate_command_id": "4fea1551-bf1b-4f13-b4c9-cd2e0af45366",
+        "api_candidate_command_id": "ebe7775f-d0d0-4373-b8f8-7eaf0012b801",
+        "build_kind": "web-only",
+        "native_binaries_rebuilt": false,
+        "baseline_release": "source-cd3183cd49ec91895cbb",
+        "release_provenance_receipt": "deploy/tabs-verification-20261102.json",
+        "build_platform": "linux/arm64 container on local Mac",
+        "stage_command_id": "4deecc4b-3ff7-48c4-acaa-20d1c5d8481f"
+      },
+      "note": "Superseded by Indian formatting and account-wide saved formats release."
     }
   ],
   "styling": {
     "font_family": "Paper Mono",
     "source_revision": "source-27e365a496dadeac0fdd",
     "browser_verification_pending": false
-  }
+  },
+  "previous_releases": [
+    {
+      "verified_at": "2026-11-02T18:25:57.470114+00:00",
+      "release": {
+        "revision": "source-4cee9f6e583b2a821d80",
+        "base_git_revision": "39761a419b7e2ed4929f27f968d19bd372086a90",
+        "source_archive_sha256": "7d9b289d3d276fc223fe515766bcf8a6dcc7a7684fbc39b9b1fa311f81496ba3",
+        "release_archive_sha256": "650d46c74a93395df7b50c9e3066ddd12eccf63afd6647518e47a25198563777",
+        "manifest_sha256": "3bd6ca6c31d7eaee267f15cfd87120f5c6067edaa1db7d7d739d87352712b2da",
+        "api_sha256": "9dc3137c164f3dceebdfd40635e3dfc9e28529a063a62e76299a279beea8f121",
+        "preflight_sha256": "41610cd5093d233d0ef4fd1baf680c98c487d1ff25b5656e9e36976e34aa0847",
+        "cli_sha256": "5883a4950baec402fb10e104e2361df89a9f8a419d9f4879ce4ecc1a36c3e456",
+        "api_source_revision": "source-ce5d31543650c157c478",
+        "cli_source_revision": "source-ce5d31543650c157c478",
+        "web_source_revision": "source-4cee9f6e583b2a821d80",
+        "web_build_id": "r4meTJvKuqjno3On23IZm",
+        "build_command_id": null,
+        "api_build_command_id": null,
+        "install_command_id": "1139ccfa-674b-4f6a-a1f6-cf4a3bf3119b",
+        "candidate_command_id": "7412b213-d617-4c58-9a58-4ed801ac17b8",
+        "api_candidate_command_id": "943cc583-91c1-4d96-b236-d2dc540d0f9b",
+        "build_kind": "native-and-web",
+        "native_binaries_rebuilt": true,
+        "baseline_release": "source-eadccf6250fdefea975a",
+        "release_provenance_receipt": "deploy/formats-verification-20261102.json",
+        "build_platform": "linux/arm64 containers on local Mac",
+        "stage_command_id": "0a3495d5-cedb-417e-97c5-9255e7708a12",
+        "native_source_archive_sha256": "898b8e1131af1df54b623d65c1784ec803a22321bb4254155a11067b9101e449",
+        "rollback_release": "/opt/silicon-calc/releases/source-4cee9f6e583b2a821d80-rollback",
+        "rollback_manifest_sha256": "13539666fe60577c6f1c29288acb33bc380e72c4c1a5c3803db548b095991ba1"
+      },
+      "note": "Superseded by selected-tab sharing and private-source export handling."
+    },
+    {
+      "release": {
+        "revision": "source-e61727562c0a2e098961",
+        "source_sha256": "e5d79ebbf0717c381e194759ecfa224a127e792f64784905ce180cc482507831",
+        "release_archive_sha256": "28288ffae3494b4641bb3f6b882e4215a60bcb3b53ddfb6d5261267465c9d88b",
+        "manifest_sha256": "eac45e1df3ab5a5be0d0ac3974a36381953595dc9cec4f0b7816b257be3a73d0",
+        "web_build_id": "0N-n5Eeaft3K_EdYbzUsU",
+        "build_kind": "native-and-web",
+        "native_binaries_rebuilt": true,
+        "baseline_release": "source-4cee9f6e583b2a821d80",
+        "source_archive_sha256": "e5d79ebbf0717c381e194759ecfa224a127e792f64784905ce180cc482507831",
+        "web_source_revision": "source-e61727562c0a2e098961",
+        "api_source_revision": "source-e61727562c0a2e098961",
+        "cli_source_revision": "source-e61727562c0a2e098961",
+        "build_platform": "linux/arm64 containers on local Mac",
+        "native_sha256": {
+          "bin/calc-api": "d46801fb47a981b61c93718747080ec965237c3204419c777ce7cd374a6a3985",
+          "bin/calc-preflight": "c90471ef55021fc73299639295de899da9b5d02a80699ecb6c57b7668a6796a8",
+          "bin/calc": "93df752bbf3478ff2db3c16da798859bc78525ad288cb97c8825636144c11732"
+        },
+        "rollback_release": "source-e61727562c0a2e098961-rollback",
+        "rollback_note": "Previous API plus the additive migration; workbooks with selected-tab grants stay inaccessible during rollback.",
+        "rollback_archive_sha256": "0f808b8bebd4df407b5390f10c87ef4f41527f6653e9af010e73fc20f9e665b3"
+      },
+      "note": "Initial tab-sharing deployment; followed by a web-only fix for anonymous export prechecks."
+    },
+    {
+      "verified_at": "2026-11-03T16:29:02.018732+00:00",
+      "release": {
+        "revision": "source-39350b262f16e7c0c653",
+        "base_git_revision": "39761a419b7e2ed4929f27f968d19bd372086a90",
+        "source_archive_sha256": "3859bb3952c15dd936473dd966886e4c74222d7917a3ceafe0d6cd239bca8deb",
+        "native_source_archive_sha256": "e5d79ebbf0717c381e194759ecfa224a127e792f64784905ce180cc482507831",
+        "release_archive_sha256": "350fbaeafb9ce86dfa92122e1b602be127ff5625fc289123465bb02818271183",
+        "manifest_sha256": "9acda4ef3f619a72eae28e511d58f0827ce7c797f1d21d92a34843ebe9fee3fb",
+        "api_sha256": "d46801fb47a981b61c93718747080ec965237c3204419c777ce7cd374a6a3985",
+        "preflight_sha256": "c90471ef55021fc73299639295de899da9b5d02a80699ecb6c57b7668a6796a8",
+        "cli_sha256": "93df752bbf3478ff2db3c16da798859bc78525ad288cb97c8825636144c11732",
+        "api_source_revision": "source-e61727562c0a2e098961",
+        "cli_source_revision": "source-e61727562c0a2e098961",
+        "web_source_revision": "source-39350b262f16e7c0c653",
+        "web_build_id": "7nAPm35WsIpK7eFCt-QBz",
+        "build_command_id": null,
+        "api_build_command_id": null,
+        "install_command_id": "5f818d2f-5094-4578-a414-1e911d70c583",
+        "candidate_command_id": "dfa3fb6e-3d82-4019-bfdb-870aaef47396",
+        "api_candidate_command_id": "d1a90c14-95bc-4996-a0d2-efb49eb6e581",
+        "build_kind": "web-only",
+        "native_binaries_rebuilt": false,
+        "baseline_release": "source-e61727562c0a2e098961",
+        "release_provenance_receipt": "deploy/tab-sharing-verification-20261103.json",
+        "build_platform": "linux/arm64 containers on local Mac",
+        "stage_command_id": "d1176782-a015-40d7-b889-7405ce0084ae",
+        "rollback_release": "/opt/silicon-calc/releases/source-e61727562c0a2e098961"
+      },
+      "note": "Superseded by Ting sessions for saved imports and Ting 0.3 notification type migration."
+    },
+    {
+      "verified_at": "2026-11-10T12:58:35.046054+00:00",
+      "release": {
+        "revision": "source-7fd47f35e7567ada5fc8",
+        "base_git_revision": "39761a419b7e2ed4929f27f968d19bd372086a90",
+        "source_archive_sha256": "2199512b651c84475693162cfc7f75cf490fec5ea99cc17dd4bc410c62c59051",
+        "native_source_archive_sha256": "2199512b651c84475693162cfc7f75cf490fec5ea99cc17dd4bc410c62c59051",
+        "release_archive_sha256": "5f7c0024a1d618598164a1bdb1e1bb3652dd3d8d1706ebb0f3fafc8f82169aa1",
+        "manifest_sha256": "ae5f347c5fb7aa452dc9c98ad6fd6d275a72b36206bb140047f72efda8932a0d",
+        "api_sha256": "e57c14687767f6239bf5f2b56518166d25ec282cb8cb5c7152cdef129ff91c10",
+        "preflight_sha256": "c90471ef55021fc73299639295de899da9b5d02a80699ecb6c57b7668a6796a8",
+        "cli_sha256": "24a302b43eb5b5477bd9a84066a5b10a05642a4b5d037a7c954563bbd92ead3e",
+        "api_source_revision": "source-7fd47f35e7567ada5fc8",
+        "cli_source_revision": "source-7fd47f35e7567ada5fc8",
+        "web_source_revision": "source-7fd47f35e7567ada5fc8",
+        "web_build_id": "rJ4ntSnxm70FKP9dZ3NVh",
+        "install_command_id": "2a145c3b-4c33-4d7c-9352-61de0fcbebb5",
+        "candidate_command_id": "4b3c7694-8ebd-474c-98df-2c24c322a6ce",
+        "api_candidate_command_id": "bc7bcb09-e072-44ae-bd09-24ed07eb3759",
+        "build_kind": "native-and-web",
+        "native_binaries_rebuilt": true,
+        "baseline_release": "source-39350b262f16e7c0c653",
+        "release_provenance_receipt": "deploy/ting-verification-20261110.json",
+        "build_platform": "linux/arm64 containers on local Mac",
+        "stage_command_id": "63112cf9-b3ff-4bbf-9b25-9a8425cc9023",
+        "rollback_release": "/opt/silicon-calc/releases/source-7fd47f35e7567ada5fc8-rollback",
+        "rollback_manifest_sha256": "ad32377399e64617b1c2a1e7f1c8ec4c246a0f187dc88396847dd8320ad464b9"
+      },
+      "note": "Superseded by interface API, Contacts and Organizations integration."
+    }
+  ],
+  "cli_distribution": {
+    "version": "0.2.3",
+    "production_release_id": "08418f07-f2e7-44c6-80ab-c48a13733aed",
+    "published_at": "2026-11-18T02:31:02.810503581+00:00",
+    "verified_at": "2026-11-18T02:36:26.523534+00:00",
+    "receipt": "deploy/cli-release-0.2.3.json"
+  },
+  "catalog_history": [
+    {
+      "app_id": "calc",
+      "version": "0.2.0",
+      "production_release_id": "133ef7cc-9b00-41f3-ad32-a8a596658fe2",
+      "targets": [
+        {
+          "target": "macos-aarch64",
+          "archive": "/Users/codanium/Documents/silicon/silicon-calc/.dev/packages/calc-0.2.0-macos-aarch64.tar.gz",
+          "archiveSha256": "4260e68925b1dd9bd3e007be58d266737acf135bc35f93cfbd18da2cd06724bb",
+          "archiveBytes": 5250432,
+          "binarySha256": "abcf186f8b48d2a574dba51a7c0ebb20f87cf1e3f1c2dc36b485b2b67fadbb11",
+          "binaryBytes": 13298800
+        },
+        {
+          "target": "windows-x86_64",
+          "archive": "/Users/codanium/Documents/silicon/silicon-calc/.dev/packages/release-0.2.0/calc-0.2.0-windows-x86_64.tar.gz",
+          "archiveSha256": "bf2c1cdedd30a2e6efabd184cc4edcaf2e57ed4b94aa5721fe72dd1a28056fa3",
+          "archiveBytes": 5229417,
+          "binarySha256": "ddab48398ba8e6085be19ab4b757964606c2560374e690e2b7d8b554a533eb0f",
+          "binaryBytes": 14130176
+        },
+        {
+          "target": "linux-x86_64",
+          "archive": "/Users/codanium/Documents/silicon/silicon-calc/.dev/packages/release-0.2.0/calc-0.2.0-linux-x86_64.tar.gz",
+          "archiveSha256": "661ba87f9db203896227f8f8ae779765c831a3cd8e7840aff2569eb061b6cdfe",
+          "archiveBytes": 5322092,
+          "binarySha256": "b4a302bc6c32549d8a0a3a50070709c27401b14a76543e47ad09472b9686d945",
+          "binaryBytes": 13250560
+        },
+        {
+          "target": "linux-aarch64",
+          "archive": "/Users/codanium/Documents/silicon/silicon-calc/.dev/packages/release-0.2.0/calc-0.2.0-linux-aarch64.tar.gz",
+          "archiveSha256": "01041460d71d2139b10e0afea50bff0858e7761a72510542c78d1f5b053f400c",
+          "archiveBytes": 5634910,
+          "binarySha256": "fbeea1c4dec65fec52d1d736cc662dc1145c51cdfd42ea0c554d41e2091aaf90",
+          "binaryBytes": 14800720
+        }
+      ],
+      "anonymous_resolution_verified": true,
+      "native_mac_and_windows_installs_verified": true,
+      "publication_receipt": ".dev/packages/release-0.2.0/public-verification.json",
+      "temporary_mac_runner_cleanup_verified": true,
+      "notification_types": {
+        "registered_ids": [
+          "calc.comment.created",
+          "calc.comment.replied",
+          "calc.copy.merged",
+          "calc.mention.received",
+          "calc.sheet.shared",
+          "calc.thread.resolved"
+        ],
+        "count": 6
+      }
+    }
+  ]
 }

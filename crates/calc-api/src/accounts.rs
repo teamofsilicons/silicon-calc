@@ -121,15 +121,21 @@ impl Accounts {
     pub async fn verify(&self, token: &str) -> ApiResult<TokenAccount> {
         let app = self.client.as_app(self.app_id.clone(), self.app_secret.to_string());
         let mut jwks = self.jwks(false).await?;
-        let claims = match app.verify_access_token_locally(&jwks, token) {
+        let mut options = silicon_accounts_client::VerifyOptions::for_app(&self.app_id).with_issuer(&self.issuer);
+        options.leeway_seconds = 0;
+        let claims = match silicon_accounts_client::verify_access_token(&jwks, token, &options) {
             Ok(c) => c,
             Err(_) => {
                 // A key rotation shows up as an unknown key: fetch the keys once more.
                 jwks = self.jwks(true).await?;
-                app.verify_access_token_locally(&jwks, token).map_err(|_| ApiError::signed_out())?
+                silicon_accounts_client::verify_access_token(&jwks, token, &options).map_err(|_| ApiError::signed_out())?
             }
         };
-        if !claims.iss.is_empty() && claims.iss.trim_end_matches('/') != self.issuer {
+        let live = app.introspect(token).await.map_err(|_| ApiError::unavailable(
+            "Silicon Accounts could not check this sign-in.", "Retry when Accounts is available."))?;
+        if !live.active || live.token_type.as_deref() != Some("access_token")
+            || live.client_id.as_deref() != Some(self.app_id.as_str())
+            || live.sub.as_deref() != Some(claims.sub.as_str()) {
             return Err(ApiError::signed_out());
         }
         let uuid = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::signed_out())?;
@@ -206,7 +212,8 @@ impl Accounts {
         if !(key.starts_with("c:") || key.starts_with("si:")) {
             return Err(ApiError::invalid_field("id", format!("{id} is not an account id; ids look like c:ada or si:analyst.")));
         }
-        if let Some((u, t)) = self.by_id.lock().await.get(&key).copied()
+        let cached = self.by_id.lock().await.get(&key).copied();
+        if let Some((u, t)) = cached
             && t.elapsed() < LOOKUP_TTL
         {
             return Ok(Some(self.get(u).await));

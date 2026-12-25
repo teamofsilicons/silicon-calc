@@ -105,6 +105,20 @@ struct On {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Call a documented JSON interface operation with this Calc sign-in.
+    #[command(after_help = "Examples:\n  calc api '/v1/people?q=ada'\n  calc api /v1/organizations\n  calc api /v1/contacts --method POST --data contact.json")]
+    Api {
+        /// Versioned resource path including optional query parameters.
+        path: String,
+        #[arg(short = 'X', long, default_value = "GET", value_parser = ["GET","POST","PUT","PATCH","DELETE"])]
+        method: String,
+        /// JSON request file, or - to read JSON from standard input.
+        #[arg(long)]
+        data: Option<String>,
+        /// Reuse this key when retrying an organization action.
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
     // ── Signing in ──────────────────────────────────────────────────────────────────────────────────────
     /// Sign in: Carbons approve a code in the browser; Silicons use their si:id and STK, or a short-lived token
     #[command(after_help = "\
@@ -717,6 +731,11 @@ Examples:
 With --count and --timeout, not reaching the count in time exits 1 (code timed_out). The stream
 reconnects by itself from the last version seen, so nothing is missed.")]
     Watch(WatchCmd),
+    /// List saved imports; --watch follows progress through Ting sessions with polling recovery
+    Imports {
+        #[arg(long)]
+        watch: bool,
+    },
     /// Show yourself on a tab or range to everyone viewing the sheet (for 45 seconds)
     #[command(after_help = "Example:\n  calc presence \"Q3 revenue\" Sales!B2:B9")]
     Presence {
@@ -927,6 +946,12 @@ account yet becomes an invite that turns into a role when that address first sig
         /// The item is a folder
         #[arg(long)]
         folder: bool,
+        /// Share only these tab IDs or names (repeat --tab for multiple tabs)
+        #[arg(long = "tab", conflicts_with = "all_tabs")]
+        tabs: Vec<String>,
+        /// Share every tab, including tabs added later
+        #[arg(long)]
+        all_tabs: bool,
     },
     /// Change someone's role
     #[command(after_help = "Example:\n  calc share role \"Q3 revenue\" si:analyst viewer")]
@@ -940,6 +965,12 @@ account yet becomes an invite that turns into a role when that address first sig
         /// The item is a folder
         #[arg(long)]
         folder: bool,
+        /// Share only these tab IDs or names (repeat --tab for multiple tabs)
+        #[arg(long = "tab", conflicts_with = "all_tabs")]
+        tabs: Vec<String>,
+        /// Share every tab, including tabs added later
+        #[arg(long)]
+        all_tabs: bool,
     },
     /// Remove someone (or an email invite)
     #[command(after_help = "\
@@ -978,6 +1009,12 @@ Examples:
         /// view (default), comment or edit
         #[arg(long)]
         access: Option<String>,
+        /// Share only these tab IDs or names (repeat --tab for multiple tabs)
+        #[arg(long = "tab", conflicts_with = "all_tabs")]
+        tabs: Vec<String>,
+        /// Share every tab, including tabs added later
+        #[arg(long)]
+        all_tabs: bool,
     },
 }
 
@@ -1803,6 +1840,21 @@ async fn run(ctx: &Ctx, command: Command) -> CliResult<()> {
     use cmd_cells as cells;
     use cmd_library as lib;
     match command {
+        Command::Api { path, method, data, idempotency_key } => {
+            ctx.require_session()?;
+            let data = match data.as_deref() {
+                None => None,
+                Some(file) => {
+                    let input: Box<dyn std::io::Read> = if file == "-" { Box::new(std::io::stdin()) }
+                        else { Box::new(std::fs::File::open(file).map_err(|e| CliError::file(e.to_string()))?) };
+                    Some(serde_json::from_reader(input).map_err(|e| CliError::usage(e.to_string(), "Supply valid JSON in --data FILE or --data -."))?)
+                }
+            };
+            let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| CliError::usage("Invalid method.", "Use an HTTP method from --help."))?;
+            let response = ctx.client.interface_json(method, &path, data, idempotency_key.as_deref()).await?;
+            ctx.emit(&response, || response.as_ref().map(|v| format!("{v:#}")).unwrap_or_else(|| "Done.".into()));
+            Ok(())
+        }
         Command::Login(args) => match args.command {
             Some(LoginCmd::Status { offline }) => auth::status(ctx, offline).await,
             None => {
@@ -1923,21 +1975,21 @@ async fn run(ctx: &Ctx, command: Command) -> CliResult<()> {
                 who,
                 role,
                 no_notify,
-                folder,
-            } => lib::share_add(ctx, &item, &who, &role, !no_notify, folder).await,
+                folder, tabs, all_tabs: _,
+            } => lib::share_add(ctx, &item, &who, &role, !no_notify, folder, &tabs).await,
             ShareCmd::Role {
                 item,
                 who,
                 role,
-                folder,
-            } => lib::share_role(ctx, &item, &who, &role, folder).await,
+                folder, tabs, all_tabs,
+            } => lib::share_role(ctx, &item, &who, &role, folder, &tabs, all_tabs).await,
             ShareCmd::Rm { item, who, folder } => lib::share_rm(ctx, &item, &who, folder).await,
             ShareCmd::Leave { item, folder } => lib::share_leave(ctx, &item, folder).await,
             ShareCmd::Public {
                 sheet,
                 state,
-                access,
-            } => lib::share_public(ctx, &sheet, &state, access.as_deref()).await,
+                access, tabs, all_tabs,
+            } => lib::share_public(ctx, &sheet, &state, access.as_deref(), &tabs, all_tabs).await,
         },
         Command::Search { text, limit } => lib::search(ctx, &text, limit).await,
         Command::Tabs(cmd) => match cmd {
@@ -2504,6 +2556,7 @@ async fn run(ctx: &Ctx, command: Command) -> CliResult<()> {
                 remove,
             } => cmd_comments::react(ctx, &comment, &emoji, remove).await,
         },
+        Command::Imports { watch } => cmd_files::imports(ctx, watch).await,
         Command::Watch(w) => {
             let args = cmd_watch::WatchArgs {
                 sheet: w.on.sheet,

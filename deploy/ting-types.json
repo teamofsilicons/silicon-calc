@@ -1,0 +1,61 @@
+[
+  {
+    "type": "calc.mentionReceived",
+    "description": "Someone mentioned you in a Calc comment.",
+    "schema": {
+      "type": "object"
+    }
+  },
+  {
+    "type": "calc.commentCreated",
+    "description": "Someone commented on a sheet you own.",
+    "schema": {
+      "type": "object"
+    }
+  },
+  {
+    "type": "calc.commentReplied",
+    "description": "Someone replied in a comment thread you participate in.",
+    "schema": {
+      "type": "object"
+    }
+  },
+  {
+    "type": "calc.threadResolved",
+    "description": "Someone resolved a comment thread you started.",
+    "schema": {
+      "type": "object"
+    }
+  },
+  {
+    "type": "calc.copyMerged",
+    "description": "Someone merged a copy into your sheet.",
+    "schema": {
+      "type": "object"
+    }
+  },
+  {
+    "type": "calc.sheetShared",
+    "description": "A sheet or folder was shared with you.",
+    "schema": {
+      "type": "object"
+    }
+  },
+  {
+    "type": "calc.importFinished",
+    "description": "An import being observed in this session finished or needs attention.",
+    "schema": {
+      "type": "object",
+      "required": [
+        "import_id"
+      ],
+      "properties": {
+        "import_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+]

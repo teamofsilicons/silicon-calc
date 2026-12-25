@@ -233,23 +233,33 @@ fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }
 
-/// How a cell looks (the engine's Style JSON). Absent fields are the defaults.
 /// An in-cell control; entered options are literal text, never formulas.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CellControl {
+    /// A checkbox with optional custom values.
     Checkbox {
+        /// Literal value for the checked state; absent uses the default.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         checked: Option<String>,
+        /// Literal value for the unchecked state; absent uses the default.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unchecked: Option<String>,
     },
-    Dropdown { options: Vec<String> },
+    /// A choice from literal text options.
+    Dropdown {
+        /// Available choices, in display order.
+        options: Vec<String>,
+    },
+    /// A Carbon or Silicon picker.
     Person,
+    /// A file attachment control.
     File,
+    /// A rating control.
     Rating,
 }
 
+/// How a cell looks (the engine's Style JSON). Absent fields are the defaults.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Style {
@@ -286,10 +296,13 @@ pub struct Style {
     /// Wrap text.
     #[serde(skip_serializing_if = "is_false")]
     pub wrap: bool,
+    /// Clip text at the cell boundary.
     #[serde(skip_serializing_if = "is_false")]
     pub clip: bool,
+    /// Text rotation in degrees.
     #[serde(skip_serializing_if = "is_default")]
     pub rotation: i16,
+    /// An optional in-cell control.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub control: Option<CellControl>,
     /// An Excel number format (`0.00`, `#,##0`, `yyyy-mm-dd`, `0%`); none is General.
@@ -450,10 +463,13 @@ pub struct StylePatch {
     /// Wrap on or off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wrap: Option<bool>,
+    /// Clip text at the cell boundary, on or off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clip: Option<bool>,
+    /// Text rotation in degrees.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<i16>,
+    /// In-cell control, or `Some(None)` to remove it.
     #[serde(skip_serializing_if = "Option::is_none", with = "double_option")]
     pub control: Option<Option<CellControl>>,
     /// Number format, or `Some(None)` for General.
@@ -566,9 +582,12 @@ impl PublicAccess {
 }
 
 /// A sheet's public link setting.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Public {
+    /// None shares all tabs, including future tabs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_ids: Option<Vec<u32>>,
     /// Whether the link works.
     pub enabled: bool,
     /// What it lets people do.
@@ -579,6 +598,9 @@ pub struct Public {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Sheet {
+    /// Selected-tab access, or None for the whole workbook.
+    #[serde(default)]
+    pub tab_scope: Option<Vec<u32>>,
     /// 12 characters of `[a-z0-9]`.
     pub id: String,
     /// Its title.
@@ -895,6 +917,9 @@ impl<'de> Deserialize<'de> for Via {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Member {
+    /// None shares all tabs, including future tabs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_ids: Option<Vec<u32>>,
     /// Who.
     pub account: Account,
     /// Their role.
@@ -916,6 +941,9 @@ pub struct Member {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Invite {
+    /// None shares all tabs, including future tabs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_ids: Option<Vec<u32>>,
     /// The address.
     pub email: String,
     /// The role it will get.
@@ -946,6 +974,9 @@ pub struct Sharing {
 /// `POST {item}/sharing`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShareRequest {
+    /// None shares all tabs, including future tabs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_ids: Option<Vec<u32>>,
     /// `c:` ids, `si:` ids and email addresses.
     pub invite: Vec<String>,
     /// The role they get.
@@ -1155,8 +1186,10 @@ pub struct TabList {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Cell {
+    /// Text colour selected by the cell's number format.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tc: Option<String>,
+    /// Displayed style after applying conditional formatting rules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cs: Option<Style>,
     /// Its address (`B2`).

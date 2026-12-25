@@ -4,6 +4,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends build-essential clang pkg-config libssl-dev ca-certificates curl xz-utils unzip python3-venv postgresql postgresql-client apparmor bubblewrap libreoffice-calc-nogui fonts-dejavu-core fonts-liberation caddy
+bash "$(dirname "${BASH_SOURCE[0]}")/ensure-swap.sh"
 getent passwd calc >/dev/null || useradd --system --home-dir /var/lib/silicon-calc --create-home --shell /usr/sbin/nologin calc
 getent passwd calc-web >/dev/null || useradd --system --no-create-home --shell /usr/sbin/nologin calc-web
 install -d -o calc -g calc -m 0750 /var/lib/silicon-calc/blobs

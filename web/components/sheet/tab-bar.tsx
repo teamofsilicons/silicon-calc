@@ -23,7 +23,7 @@ import styles from "./editor.module.css";
 
 const TAB_COLORS = TEXT_COLORS.slice(8, 16);
 
-/** Keep Radix's anchor and ARIA wiring, but open on click. Its pointer-down toggle prevents native dragging. */
+/** Keep Radix's anchor and ARIA wiring; explicit handlers distinguish selection from actions and allow dragging. */
 const TabTrigger = forwardRef<HTMLButtonElement, ComponentPropsWithoutRef<"button">>(function TabTrigger(props, ref) {
   return <button {...props} ref={ref} onPointerDown={undefined} />;
 });
@@ -35,7 +35,8 @@ function renamePosition(button: HTMLButtonElement) {
 }
 
 export function TabBar() {
-  const { controller, session, canEdit } = useEditor();
+  const { controller, session, canEdit: editCells, sheet } = useEditor();
+  const canEdit = editCells && sheet.tab_scope == null;
   useControllerRevision(controller);
   useSessionRevision(session);
   const tabs = session.tabs;
@@ -123,7 +124,10 @@ export function TabBar() {
       event.preventDefault();
       selectTab(next.id);
       focusTab(next.id);
-    } else if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown" || event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+    } else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      selectTab(tab.id);
+    } else if (event.key === "ArrowDown" || event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       event.preventDefault();
       openMenu(tab.id);
     } else if (event.key === "F2" && canEdit) {
@@ -208,9 +212,14 @@ export function TabBar() {
                       data-sq="surface"
                       data-testid={`tab-${tab.name}`}
                       draggable={canEdit}
-                      onClick={() => openMenu(tab.id)}
+                      onClick={event => {
+                        if (event.target instanceof Element && event.target.closest("[data-tab-chevron]")) openMenu(tab.id);
+                        else selectTab(tab.id);
+                      }}
                       onKeyDown={event => onTabKeyDown(event, tab)}
-                      onDoubleClick={() => startRename(tab.id)}
+                      onDoubleClick={event => {
+                        if (event.target instanceof Element && event.target.closest("[data-tab-name]")) startRename(tab.id);
+                      }}
                       onContextMenu={event => { event.preventDefault(); openMenu(tab.id); }}
                       onDragStart={event => {
                         if (!canEdit) { event.preventDefault(); return; }
@@ -223,7 +232,7 @@ export function TabBar() {
                       onDragEnd={() => setDrag(null)}
                     >
                       {tab.code ? <span className={styles.tabCode} aria-hidden="true"><Braces size={14} strokeWidth={1.75} /></span> : null}
-                      <span className={styles.tabName}>{tab.name}</span>
+                      <span className={styles.tabName} data-tab-name="">{tab.name}</span>
                       <ChevronDown className={styles.tabChevron} data-tab-chevron="" size={15} strokeWidth={1.75} aria-hidden="true" />
                     </TabTrigger>
                 </DropdownMenuTrigger>

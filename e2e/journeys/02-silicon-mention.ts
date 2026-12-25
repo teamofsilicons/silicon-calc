@@ -84,8 +84,8 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
     assert.equal(sharing.owner.uuid, ada.uuid);
   });
 
-  j.step('the Silicon gets calc.sheet.shared', async () => {
-    const t = await w.ting.wait({ for: si.uuid, type: 'calc.sheet.shared', after: since });
+  j.step('the Silicon gets calc.sheetShared', async () => {
+    const t = await w.ting.wait({ for: si.uuid, type: 'calc.sheetShared', after: since });
     assert.equal(t.issuing_app, 'calc');
     assert.equal(t.data.sheet?.id, sheet.id, 'the ting names the sheet');
     assert.equal(t.data.sheet?.title, 'Sales 2026');
@@ -137,8 +137,8 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
     assert.ok(typeof thr.quote === 'string' && thr.quote.length > 0, 'the thread keeps the cells\' text');
   });
 
-  j.step('the Silicon gets calc.mention.received with enough to act on', async () => {
-    mention = await w.ting.wait({ for: si.uuid, type: 'calc.mention.received', after: since });
+  j.step('the Silicon gets calc.mentionReceived with enough to act on', async () => {
+    mention = await w.ting.wait({ for: si.uuid, type: 'calc.mentionReceived', after: since });
     const d = mention.data;
     assert.equal(d.sheet?.id, sheet.id, 'the sheet');
     assert.equal(d.sheet?.title, 'Sales 2026');
@@ -164,8 +164,8 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
     assert.ok(text.includes(thr.id) || text.includes('why did March drop?'), `calc watch printed the comment (${text.slice(0, 300)})`);
   });
 
-  j.check('the owner is not told about a comment the owner wrote (no calc.comment.created)', async () => {
-    await w.ting.none({ for: ada.uuid, type: 'calc.comment.created', after: since }, 2500);
+  j.check('the owner is not told about a comment the owner wrote (no calc.commentCreated)', async () => {
+    await w.ting.none({ for: ada.uuid, type: 'calc.commentCreated', after: since }, 2500);
   });
 
   j.check('the Silicon reads the cells the ting names with the CLI (calc read … --format csv)', async () => {
@@ -256,8 +256,8 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
     },
   });
 
-  j.step('the Carbon gets calc.comment.replied', async () => {
-    const t = await w.ting.wait({ for: ada.uuid, type: 'calc.comment.replied', after: since });
+  j.step('the Carbon gets calc.commentReplied', async () => {
+    const t = await w.ting.wait({ for: ada.uuid, type: 'calc.commentReplied', after: since });
     assert.equal(t.data.thread_id, thr.id);
     assert.equal(t.data.sheet?.id, sheet.id);
     assert.equal(t.data.comment?.author?.id, si.id, 'the reply is the Silicon\'s');
@@ -266,7 +266,7 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
   });
 
   j.check('the replier is not told about its own reply', async () => {
-    await w.ting.none({ for: si.uuid, type: 'calc.comment.replied', after: since }, 2000);
+    await w.ting.none({ for: si.uuid, type: 'calc.commentReplied', after: since }, 2000);
   });
 
   j.check('the Silicon reads the thread with the CLI (calc comments show)', async () => {
@@ -300,8 +300,8 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
     },
   });
 
-  j.step('the Carbon, who started the thread, gets calc.thread.resolved', async () => {
-    const t = await w.ting.wait({ for: ada.uuid, type: 'calc.thread.resolved', after: since });
+  j.step('the Carbon, who started the thread, gets calc.threadResolved', async () => {
+    const t = await w.ting.wait({ for: ada.uuid, type: 'calc.threadResolved', after: since });
     assert.equal(t.data.thread_id, thr.id);
     assert.equal(t.data.sheet?.id, sheet.id);
   });
@@ -326,7 +326,7 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
 
   let siComment: Thread;
   let byMonth: Tab;
-  viaCli(j, 'the Silicon comments on its own tab; the owner gets calc.comment.created', 'calc comments add', {
+  viaCli(j, 'the Silicon comments on its own tab; the owner gets calc.commentCreated', 'calc comments add', {
     cli: async () => {
       needs(cliSignedIn, 'the CLI is not signed in (see the login check)');
       since = await w.ting.seq();
@@ -346,7 +346,7 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
       siComment = list.threads.find((x) => x.comments[0]?.author.uuid === si.uuid)!;
       assert.ok(siComment, `the Silicon's comment is on ${monthlyTab}`);
       assert.equal(siComment.range, 'C4');
-      const ting = await w.ting.wait({ for: ada.uuid, type: 'calc.comment.created', after: since });
+      const ting = await w.ting.wait({ for: ada.uuid, type: 'calc.commentCreated', after: since });
       assert.equal(ting.data.thread_id, siComment.id);
       assert.equal(ting.data.comment?.author?.id, si.id);
       assert.equal(ting.data.range, 'C4');

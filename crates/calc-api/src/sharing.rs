@@ -5,7 +5,7 @@
 //! the public link; anyone can leave. Sharing a folder shares everything in it, including what is added later, and
 //! the higher of direct and folder access wins. An email with no account yet waits as an invite and becomes a
 //! membership when an account with that verified email first signs in to Calc. Everyone who gains access hears
-//! about it through Silicon Ting (`calc.sheet.shared`), written in the same transaction as the membership.
+//! about it through Silicon Ting (`calc.sheetShared`), written in the same transaction as the membership.
 
 use std::collections::HashMap;
 
@@ -33,6 +33,8 @@ use crate::{
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/sheets/{sheet}/group-shares", get(sheet_groups).put(sheet_group_save).delete(sheet_group_remove))
+        .route("/folders/{folder}/group-shares", get(folder_groups).put(folder_group_save).delete(folder_group_remove))
         .route("/sheets/{sheet}/sharing", get(sheet_sharing).post(sheet_invite))
         .route("/sheets/{sheet}/sharing/{account}", patch(sheet_change).delete(sheet_remove))
         .route("/sheets/{sheet}/invites/{email}", delete(sheet_uninvite))
@@ -76,6 +78,7 @@ struct Item {
     parent: Option<String>,
     role: Role,
     in_trash: bool,
+    scoped: bool,
     public: Option<(bool, String, bool)>,
 }
 
@@ -88,7 +91,7 @@ impl Item {
     }
 
     fn require_share(&self) -> ApiResult<()> {
-        if !self.role.can_share() {
+        if self.scoped || !self.role.can_share() {
             return Err(ApiError::not_allowed(
                 format!(
                     "You can't share {}: you are {} on it, and only its owner and editors can.",
@@ -122,6 +125,7 @@ async fn item(state: &AppState, caller: &Caller, kind: Kind, id: &str) -> ApiRes
             let a = perms::sheet_access(state, Some(caller), id).await?;
             Ok(Item {
                 kind,
+                scoped: a.tab_ids.is_some(),
                 id: a.sheet.id.clone(),
                 title: a.sheet.title.clone(),
                 owner: a.sheet.owner,
@@ -135,6 +139,7 @@ async fn item(state: &AppState, caller: &Caller, kind: Kind, id: &str) -> ApiRes
             let a = perms::folder_access(state, caller, id).await?;
             Ok(Item {
                 kind,
+                scoped: false,
                 id: a.folder.id.clone(),
                 title: a.folder.name.clone(),
                 owner: a.folder.owner,
@@ -155,7 +160,7 @@ async fn member_role(state: &AppState, kind: Kind, item_id: &str, account: Uuid)
             let Some(sheet) = perms::load_sheet(state, item_id).await? else { return Ok(None) };
             let mut private = sheet.clone();
             private.public_enabled = false;
-            Ok(perms::sheet_roles(state, Some(account), std::slice::from_ref(&private)).await?.remove(&sheet.id).map(|r| r.0))
+            Ok(perms::sheet_roles(state, Some(account), std::slice::from_ref(&private), &[]).await?.remove(&sheet.id).map(|r| r.0))
         }
         Kind::Folder => perms::folder_role_of(state, account, item_id).await,
     }
@@ -275,13 +280,28 @@ async fn sharing_json(state: &AppState, caller: &Caller, item: &Item) -> ApiResu
         Some((enabled, access, require_email)) => json!({"enabled": enabled, "access": access, "require_email": require_email}),
         None => json!({"enabled": false, "access": "view"}),
     };
-    Ok(json!({
+    let mut answer = json!({
         "owner": acct(item.owner),
         "role": item.role.as_str(),
         "members": members,
         "invites": invites,
         "public": public,
-    }))
+    });
+    if item.kind == Kind::Sheet && !item.scoped {
+        let scopes: Vec<(Uuid, Option<Vec<i64>>)> = sqlx::query_as("select account, tab_ids from members where item_kind='sheet' and item_id=$1")
+            .bind(&item.id).fetch_all(&state.db).await?;
+        for member in answer["members"].as_array_mut().unwrap() {
+            if let Some((_, Some(tabs))) = scopes.iter().find(|(id, _)| member["account"]["uuid"] == json!(id)) { member["tab_ids"] = json!(tabs); }
+        }
+        let scopes: Vec<(String, Option<Vec<i64>>)> = sqlx::query_as("select email::text, tab_ids from invites where item_kind='sheet' and item_id=$1")
+            .bind(&item.id).fetch_all(&state.db).await?;
+        for invite in answer["invites"].as_array_mut().unwrap() {
+            if let Some((_, Some(tabs))) = scopes.iter().find(|(email, _)| invite["email"] == json!(email)) { invite["tab_ids"] = json!(tabs); }
+        }
+        let tabs: Option<Vec<i64>> = sqlx::query_scalar("select public_tab_ids from sheets where id=$1").bind(&item.id).fetch_one(&state.db).await?;
+        if let Some(tabs) = tabs { answer["public"]["tab_ids"] = json!(tabs); }
+    }
+    Ok(answer)
 }
 
 async fn show(state: AppState, caller: Caller, kind: Kind, id: String) -> ApiResult<Json<Value>> {
@@ -310,6 +330,7 @@ enum OneOrMany {
 
 #[derive(Deserialize)]
 struct InviteBody {
+    tab_ids: Option<Vec<u32>>,
     invite: Option<OneOrMany>,
     role: Option<String>,
     notify: Option<bool>,
@@ -347,7 +368,7 @@ fn not_above(item: &Item, role: Role) -> ApiResult<()> {
     Ok(())
 }
 
-/// The ting data for `calc.sheet.shared`.
+/// The ting data for `calc.sheetShared`.
 fn shared_data(state: &AppState, kind: Kind, id: &str, title: &str, role: Role, by: &Account) -> Value {
     let (url, cli) = match kind {
         Kind::Sheet => (state.cfg.sheet_url(id), format!("calc sheets show {id}")),
@@ -374,13 +395,27 @@ async fn queue_shared(
     to: Uuid,
     by: &Account,
 ) -> ApiResult<()> {
-    let key = format!("calc.sheet.shared:{}:{id}:{to}:{}", kind.as_str(), Uuid::now_v7());
-    notify::enqueue(conn, "calc.sheet.shared", to, &key, shared_data(state, kind, id, title, role, by)).await
+    let key = format!("calc.sheetShared:{}:{id}:{to}:{}", kind.as_str(), Uuid::now_v7());
+    notify::enqueue_from(conn, "calc.sheetShared", to, &key, shared_data(state, kind, id, title, role, by), Some(by.uuid)).await
+}
+
+async fn validate_tabs(state: &AppState, item: &Item, tabs: Option<&[u32]>) -> ApiResult<()> {
+    let Some(tabs) = tabs else { return Ok(()) };
+    if item.kind != Kind::Sheet || tabs.is_empty() || tabs.len() > 1024 {
+        return Err(ApiError::invalid_field("tab_ids", "Select one or more tabs of a sheet, or use null for all tabs."));
+    }
+    let ids = tabs.to_vec();
+    let valid = state.lines.open(state, &crate::ids::main_line(&item.id)).await?
+        .read(move |wb, _| ids.iter().all(|id| wb.tab(*id).is_some())).await?;
+    if !valid { return Err(ApiError::invalid_field("tab_ids", "One of the selected tabs is unavailable. Refresh the sheet and select its tabs again.")); }
+    Ok(())
 }
 
 async fn invite(state: AppState, caller: Caller, kind: Kind, id: String, body: InviteBody) -> ApiResult<Json<Value>> {
     let item = item(&state, &caller, kind, &id).await?;
     item.require_share()?;
+    validate_tabs(&state, &item, body.tab_ids.as_deref()).await?;
+    let tab_ids = body.tab_ids.map(|v| v.into_iter().map(i64::from).collect::<Vec<_>>());
     let role = shareable(body.role.as_deref(), "role")?;
     not_above(&item, role)?;
     let notify_them = body.notify.unwrap_or(true);
@@ -452,14 +487,15 @@ async fn invite(state: AppState, caller: Caller, kind: Kind, id: String, body: I
         }
         done.push(a.uuid);
         let res = sqlx::query(
-            "insert into members (item_kind, item_id, account, role, invited_by) values ($1, $2, $3, $4, $5)
-             on conflict (item_kind, item_id, account) do update set role = excluded.role",
+            "insert into members (item_kind, item_id, account, role, invited_by, tab_ids) values ($1, $2, $3, $4, $5, $6)
+             on conflict (item_kind, item_id, account) do update set role = excluded.role, tab_ids = excluded.tab_ids",
         )
         .bind(kind.as_str())
         .bind(&item.id)
         .bind(a.uuid)
         .bind(role.as_str())
         .bind(caller.uuid)
+        .bind(&tab_ids)
         .execute(&mut *tx)
         .await?;
         if res.rows_affected() > 0 && notify_them && !had_access.get(&a.uuid).copied().unwrap_or(false) && a.uuid != caller.uuid {
@@ -468,9 +504,9 @@ async fn invite(state: AppState, caller: Caller, kind: Kind, id: String, body: I
     }
     for email in &emails {
         sqlx::query(
-            "insert into invites (item_kind, item_id, email, role, invited_by, notify) values ($1, $2, $3, $4, $5, $6)
+            "insert into invites (item_kind, item_id, email, role, invited_by, notify, tab_ids) values ($1, $2, $3, $4, $5, $6, $7)
              on conflict (item_kind, item_id, email) do update
-               set role = excluded.role, invited_by = excluded.invited_by, notify = excluded.notify",
+               set role = excluded.role, invited_by = excluded.invited_by, notify = excluded.notify, tab_ids = excluded.tab_ids",
         )
         .bind(kind.as_str())
         .bind(&item.id)
@@ -478,11 +514,13 @@ async fn invite(state: AppState, caller: Caller, kind: Kind, id: String, body: I
         .bind(role.as_str())
         .bind(caller.uuid)
         .bind(notify_them)
+        .bind(&tab_ids)
         .execute(&mut *tx)
         .await?;
     }
     tx.commit().await?;
     state.notify.wake();
+    if kind == Kind::Sheet { state.lines.access_changed(&id); }
     let item = self::item(&state, &caller, kind, &id).await?;
     Ok(Json(sharing_json(&state, &caller, &item).await?))
 }
@@ -499,8 +537,8 @@ async fn folder_invite(State(state): State<AppState>, caller: Caller, Path(folde
 /// signs in to Calc), telling each new member through Ting. Answers how many became memberships.
 pub async fn accept_invites(state: &AppState, account: Uuid, email: &str) -> ApiResult<usize> {
     let mut tx = state.db.begin().await?;
-    let taken: Vec<(String, String, String, Uuid, bool)> = sqlx::query_as(
-        "delete from invites where email = $1::citext returning item_kind, item_id, role, invited_by, notify",
+    let taken: Vec<(String, String, String, Uuid, bool, Option<Vec<i64>>)> = sqlx::query_as(
+        "delete from invites where email = $1::citext returning item_kind, item_id, role, invited_by, notify, tab_ids",
     )
     .bind(email)
     .fetch_all(&mut *tx)
@@ -510,7 +548,7 @@ pub async fn accept_invites(state: &AppState, account: Uuid, email: &str) -> Api
     }
     let mut made = 0;
     let mut tings: Vec<(Kind, String, String, Role, Uuid)> = Vec::new();
-    for (kind, item_id, role, invited_by, notify_them) in taken {
+    for (kind, item_id, role, invited_by, notify_them, tab_ids) in taken {
         let (Some(kind), Some(role)) = (Kind::parse(&kind), Role::parse_shareable(&role)) else { continue };
         let row: Option<(Uuid, String)> = match kind {
             Kind::Sheet => sqlx::query_as("select owner, title from sheets where id = $1 and deleted_at is null"),
@@ -534,21 +572,23 @@ pub async fn accept_invites(state: &AppState, account: Uuid, email: &str) -> Api
         match existing.and_then(|e| Role::parse(&e.0)) {
             Some(current) if current >= role => continue,
             Some(_) => {
-                sqlx::query("update members set role = $4 where item_kind = $1 and item_id = $2 and account = $3")
+                sqlx::query("update members set role = $4, tab_ids = case when tab_ids is null then $5 when $5::bigint[] is null then tab_ids else array(select unnest(tab_ids) intersect select unnest($5::bigint[])) end where item_kind = $1 and item_id = $2 and account = $3")
                     .bind(kind.as_str())
                     .bind(&item_id)
                     .bind(account)
                     .bind(role.as_str())
+                    .bind(&tab_ids)
                     .execute(&mut *tx)
                     .await?;
             }
             None => {
-                sqlx::query("insert into members (item_kind, item_id, account, role, invited_by) values ($1, $2, $3, $4, $5)")
+                sqlx::query("insert into members (item_kind, item_id, account, role, invited_by, tab_ids) values ($1, $2, $3, $4, $5, $6)")
                     .bind(kind.as_str())
                     .bind(&item_id)
                     .bind(account)
                     .bind(role.as_str())
                     .bind(invited_by)
+                    .bind(&tab_ids)
                     .execute(&mut *tx)
                     .await?;
                 if notify_them {
@@ -573,6 +613,8 @@ pub async fn accept_invites(state: &AppState, account: Uuid, email: &str) -> Api
 
 #[derive(Deserialize)]
 struct RoleBody {
+    #[serde(default, deserialize_with = "sheets::explicit_null")]
+    tab_ids: Option<Option<Vec<u32>>>,
     role: Option<String>,
 }
 
@@ -637,10 +679,17 @@ async fn change(state: AppState, caller: Caller, kind: Kind, id: String, account
     let item = item(&state, &caller, kind, &id).await?;
     item.require_share()?;
     let account = parse_member(&account)?;
-    let Some(role) = body.role.as_deref() else {
-        return Err(ApiError::invalid_field("role", "Give the new role: editor, commenter or viewer."));
+    if body.role.is_none() && body.tab_ids.is_none() {
+        return Err(ApiError::invalid_field("role", "Give a role or the tabs to share."));
+    }
+    let current = direct_role(&state, kind, &item.id, account).await?;
+    let role = match body.role.as_deref() {
+        Some(role) => shareable(Some(role), "role")?,
+        None => current.unwrap_or(Role::Viewer),
     };
-    let role = shareable(Some(role), "role")?;
+    if let Some(tabs) = &body.tab_ids { validate_tabs(&state, &item, tabs.as_deref()).await?; }
+    let change_tabs = body.tab_ids.is_some();
+    let tab_ids = body.tab_ids.flatten().map(|v| v.into_iter().map(i64::from).collect::<Vec<_>>());
     not_above(&item, role)?;
     if account == item.owner {
         return Err(ApiError::conflict(
@@ -651,13 +700,16 @@ async fn change(state: AppState, caller: Caller, kind: Kind, id: String, account
     if direct_role(&state, kind, &item.id, account).await?.is_none() {
         return Err(not_direct(&state, &item, account, account == caller.uuid).await);
     }
-    sqlx::query("update members set role = $4 where item_kind = $1 and item_id = $2 and account = $3")
+    sqlx::query("update members set role = $4, tab_ids = case when $5 then $6 else tab_ids end where item_kind = $1 and item_id = $2 and account = $3")
         .bind(kind.as_str())
         .bind(&item.id)
         .bind(account)
         .bind(role.as_str())
+        .bind(change_tabs)
+        .bind(&tab_ids)
         .execute(&state.db)
         .await?;
+    if kind == Kind::Sheet { state.lines.access_changed(&id); }
     let item = self::item(&state, &caller, kind, &id).await?;
     Ok(Json(sharing_json(&state, &caller, &item).await?))
 }
@@ -692,6 +744,7 @@ async fn remove(state: AppState, caller: Caller, kind: Kind, id: String, account
         .bind(account)
         .execute(&state.db)
         .await?;
+    if kind == Kind::Sheet { state.lines.access_changed(&id); }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -737,6 +790,8 @@ async fn folder_uninvite(State(state): State<AppState>, caller: Caller, Path((fo
 
 #[derive(Deserialize)]
 struct PublicBody {
+    #[serde(default, deserialize_with = "sheets::explicit_null")]
+    tab_ids: Option<Option<Vec<u32>>>,
     require_email: Option<bool>,
     enabled: Option<bool>,
     access: Option<String>,
@@ -744,6 +799,9 @@ struct PublicBody {
 
 async fn sheet_public(State(state): State<AppState>, caller: Caller, Path(sheet): Path<String>, JsonBody(body): JsonBody<PublicBody>) -> ApiResult<Json<Value>> {
     let item = item(&state, &caller, Kind::Sheet, &sheet).await?;
+    if let Some(tabs) = &body.tab_ids { validate_tabs(&state, &item, tabs.as_deref()).await?; }
+    let change_tabs = body.tab_ids.is_some();
+    let tab_ids = body.tab_ids.flatten().map(|v| v.into_iter().map(i64::from).collect::<Vec<_>>());
     let (was_enabled, was_access, was_require_email) = item.public.clone().unwrap_or((false, "view".into(), false));
     let require_email = body.require_email.unwrap_or(was_require_email);
     if require_email != was_require_email && caller.uuid != item.owner {
@@ -760,12 +818,14 @@ async fn sheet_public(State(state): State<AppState>, caller: Caller, Path(sheet)
     }
     sqlx::query("update sheets set public_enabled = $2, public_access = $3, updated_at = now(), updated_by = $4,
         email_gate_version = email_gate_version + case when public_enabled <> $2 or public_access <> $3 or require_email <> $5 then 1 else 0 end,
-        require_email = $5 where id = $1")
+        require_email = $5, public_tab_ids = case when $6 then $7 else public_tab_ids end where id = $1")
         .bind(&item.id)
         .bind(enabled)
         .bind(&access)
         .bind(caller.uuid)
         .bind(require_email)
+        .bind(change_tabs)
+        .bind(&tab_ids)
         .execute(&state.db)
         .await?;
     state.lines.access_changed(&item.id);
@@ -778,4 +838,54 @@ async fn folder_public(State(state): State<AppState>, caller: Caller, Path(folde
         "Folders can't be made public; only sheets have public links.",
         "Make the sheets inside it public one by one, or share the folder with the Carbons and Silicons who need it.",
     ))
+}
+
+#[derive(Deserialize)]
+struct GroupGrant { principal: String, role: Role }
+#[derive(Deserialize)]
+struct GroupKey { principal: String }
+
+async fn group_list(state: &AppState, caller: &Caller, kind: Kind, id: &str) -> ApiResult<Json<Value>> {
+    let resource = item(state, caller, kind, id).await?;
+    resource.require_share()?;
+    let rows: Vec<(String,String,String)> = sqlx::query_as("select principal, name, role from group_shares where item_kind=$1 and item_id=$2 order by name, principal")
+        .bind(kind.as_str()).bind(id).fetch_all(&state.db).await?;
+    Ok(Json(json!({"items":rows.into_iter().map(|(principal,name,role)|json!({ "principal":principal, "name":name, "role":role })).collect::<Vec<_>>()})))
+}
+async fn group_save(state: &AppState, caller: &Caller, kind: Kind, id: &str, grant: GroupGrant) -> ApiResult<StatusCode> {
+    let resource = item(state, caller, kind, id).await?;
+    resource.require_share()?;
+    if grant.role == Role::Owner || grant.role > resource.role { return Err(ApiError::invalid_field("role", "Choose viewer, commenter or editor within your sharing permissions.")); }
+    let ctx = crate::organizations::context(state, caller).await?;
+    let target = ctx.share_targets.iter().find(|t| t.principal() == grant.principal)
+        .ok_or_else(|| ApiError::not_allowed("This sharing target is unavailable to your work account.", "Choose a team or organization from your current list."))?;
+    sqlx::query("insert into group_shares(item_kind,item_id,principal,name,role) values($1,$2,$3,$4,$5) on conflict(item_kind,item_id,principal) do update set name=excluded.name, role=excluded.role")
+        .bind(kind.as_str()).bind(id).bind(&grant.principal).bind(&target.name).bind(grant.role.as_str()).execute(&state.db).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn group_remove(state: &AppState, caller: &Caller, kind: Kind, id: &str, principal: &str) -> ApiResult<StatusCode> {
+    item(state, caller, kind, id).await?.require_share()?;
+    sqlx::query("delete from group_shares where item_kind=$1 and item_id=$2 and principal=$3")
+        .bind(kind.as_str()).bind(id).bind(principal).execute(&state.db).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn sheet_groups(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    group_list(&state, &caller, Kind::Sheet, &id).await
+}
+async fn sheet_group_save(State(state): State<AppState>, caller: Caller, Path(id): Path<String>, JsonBody(grant): JsonBody<GroupGrant>) -> ApiResult<StatusCode> {
+    group_save(&state, &caller, Kind::Sheet, &id, grant).await
+}
+async fn sheet_group_remove(State(state): State<AppState>, caller: Caller, Path(id): Path<String>, crate::error::QueryParams(key): crate::error::QueryParams<GroupKey>) -> ApiResult<StatusCode> {
+    group_remove(&state, &caller, Kind::Sheet, &id, &key.principal).await
+}
+
+async fn folder_groups(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    group_list(&state, &caller, Kind::Folder, &id).await
+}
+async fn folder_group_save(State(state): State<AppState>, caller: Caller, Path(id): Path<String>, JsonBody(grant): JsonBody<GroupGrant>) -> ApiResult<StatusCode> {
+    group_save(&state, &caller, Kind::Folder, &id, grant).await
+}
+async fn folder_group_remove(State(state): State<AppState>, caller: Caller, Path(id): Path<String>, crate::error::QueryParams(key): crate::error::QueryParams<GroupKey>) -> ApiResult<StatusCode> {
+    group_remove(&state, &caller, Kind::Folder, &id, &key.principal).await
 }
