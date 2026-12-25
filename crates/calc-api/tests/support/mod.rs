@@ -108,6 +108,7 @@ impl MockAccounts {
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let header = json!({"alg": "EdDSA", "typ": "JWT", "kid": KID});
         let claims = json!({"iss": self.url, "sub": uuid.to_string(), "aud": "calc", "exp": now + 1800, "iat": now,
+                            "nbf": now, "jti": "test-token", "mid": format!("calc:{uuid}"), "fid": Uuid::nil().to_string(),
                             "kind": kind, "id": id, "scope": "profile email"});
         let signing_input = format!(
             "{}.{}",
@@ -116,6 +117,16 @@ impl MockAccounts {
         );
         let sig = self.state.key.sign(signing_input.as_bytes());
         format!("{signing_input}.{}", b64(&sig.to_bytes()))
+    }
+
+    /// An OIDC ID token for the same account and audience, signed by the same key.
+    pub fn mint_id_token(&self, uuid: Uuid) -> String {
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let header = json!({"alg":"EdDSA", "typ":"JWT", "kid":KID});
+        let claims = json!({"iss":self.url, "sub":uuid.to_string(), "aud":"calc", "exp":now+1800, "iat":now});
+        let input = format!("{}.{}", b64(header.to_string().as_bytes()), b64(claims.to_string().as_bytes()));
+        let signature = self.state.key.sign(input.as_bytes());
+        format!("{input}.{}", b64(&signature.to_bytes()))
     }
 
     /// Adds an account and returns it with a token.

@@ -14,7 +14,7 @@ calc-engine = { path = "crates/calc-engine" }
 calc-runner = { path = "crates/calc-runner" }
 calc-ting = { path = "crates/calc-ting" }
 silicon-calc-client = { path = "crates/silicon-calc-client" }
-silicon-accounts-client = "0.6"
+silicon-accounts-client = { git = "https://github.com/teamofsilicons/silicon-accounts.git", rev = "5ca7e1839240614c6ec2b33972323f497d82697c", version = "0.7.0" }
 axum = { version = "0.8", features = ["ws", "macros", "multipart"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "time", "json", "macros", "migrate"] }
 tokio = { version = "1", features = ["full"] }

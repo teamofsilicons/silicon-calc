@@ -3181,9 +3181,8 @@ dependencies = [
 
 [[package]]
 name = "silicon-accounts-client"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31d33a45f7c80d4a7886917d85c8a8dc394c3b0a44a1a1c5d57947017dbfcbc3"
+version = "0.7.0"
+source = "git+https://github.com/teamofsilicons/silicon-accounts.git?rev=5ca7e1839240614c6ec2b33972323f497d82697c#5ca7e1839240614c6ec2b33972323f497d82697c"
 dependencies = [
  "base64 0.22.1",
  "bytes",
