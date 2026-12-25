@@ -135,7 +135,7 @@ The browser calls `/api/<the service's own path>`; the kit forwards it to `APP_A
 } })` becomes `api.get("/v1/x")` in a client component, or `apiFetch("/v1/x")` in a Server Component.
 
 - **Paths** stay the service's own (`/v1/reminders/42`). Encode ids with `seg()` (`/v1/accounts/by-id/${seg("c:ada")}`).
-- **Headers**: the proxy forwards an allowlist (README, "The API proxy"). A header the service needs from the browser
+- **Headers**: the proxy forwards an allowlist (SIGN-IN.md, "The API proxy"). A header the service needs from the browser
   (`x-<app>-cursor`) goes in `appConfig.api.forwardHeaders`; one the browser needs back (`x-total-count`) in
   `exposeHeaders`. Cookies and the browser's `Authorization` never cross.
 - **Writes** need this site's `Origin` (browsers send it on every fetch and form post). Send `idempotencyKey: true` on

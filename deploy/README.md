@@ -1,8 +1,37 @@
-# Native Linux deployment
+# deploy: putting Calc on a server
 
-The deployment files prepare a native Ubuntu 24.04 ARM64 service. They do not publish DNS, create an
-Accounts app, or make a release live until the installer is explicitly run on the target host.
-Use one API process: live line actors, event streams and presence are held in that process.
+Last updated: 2026-12-26
+
+The files that build a release of the backend and the website and install it on Ubuntu 24.04 (ARM64) as system services.
+Nothing here runs by itself: merging to `main` changes nothing that is live. Someone builds a release and runs the
+installer on the server.
+
+**Before you release, read [live/README.md](live/README.md).** Calc now shares a server with other apps, and some steps in
+this folder were written for a server of its own.
+
+| Files | What they do |
+| --- | --- |
+| `package-source.py`, `build-on-host.sh`, `build-release.sh`, `package-web.sh`, `finalize-release.py` | Pack the source, build it on Linux, and list every file of the release with its checksum |
+| `install.py` | Checks a release, backs up, switches to it, and goes back if it does not come up healthy |
+| `backup.py`, `verify-backup.py`, `calc-backup.*` | The daily backup, and a check that a backup can be restored |
+| `calc-api.service`, `calc-web.service`, `silicon-calc.apparmor`, `Caddyfile` | The services, the sandbox rules and the HTTPS proxy |
+| `bootstrap.sh`, `ensure-swap.sh`, `ssm.py` | Prepare a new server, and run commands on it through AWS |
+| `runtime.env.example`, `ting-types.json` | The names of the backend's settings, and Calc's kinds of notifications |
+| `production.json`, `cli-release-*.json`, `*-verification-*.json` | Records of past releases. Don't edit them |
+
+[PRODUCTION.md](PRODUCTION.md) is the release checklist for the previous server. Data is in the `silicon_calc` database
+and in `/var/lib/silicon-calc/blobs`; settings are in `/etc/silicon-calc`, which only root can read. The sections below
+explain each step.
+
+Things that surprise people:
+
+- `install.py` stops Calc for a short time, because it takes a backup before it switches.
+- Going back to an older release does not undo database changes.
+- The backup holds the sheets and the settings, but not the website's saved sign-ins. After a restore, people sign in again.
+- `Caddyfile` is the whole file for a server of Calc's own. On the shared server, change only Calc's part.
+
+The files do not publish DNS, create an Accounts app, or make a release live until the installer is explicitly run on the
+target host. Use one API process: live line actors, event streams and presence are held in that process.
 
 ## Downloadable CLI releases
 
