@@ -22,15 +22,6 @@ jobs:
     concurrency:
       group: pod-${{ github.ref }}
       cancel-in-progress: false
-    services:
-      postgres:
-        image: postgres:18-alpine
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ["5482:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,12 +32,36 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
+      - name: Install LibreOffice, a sandbox and the pinned Python, for the tests of the converters
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends bubblewrap libreoffice-calc-nogui fonts-dejavu-core fonts-liberation
+          # Ubuntu blocks the namespaces of this sandbox. Only on this machine, which is thrown away after the test.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          pipx install uv==0.9.28
+          scripts/setup-runner.sh
+      - name: Start Postgres
+        run: |
+          docker run -d --name pg -p 127.0.0.1:5482:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18-alpine -c max_connections=300
+          for n in $(seq 60); do docker exec pg pg_isready -q -h 127.0.0.1 -U postgres && break; sleep 1; done
       - name: Compile
-        run: cargo test -p calc-api -p calc-runner -p calc-ting --locked --no-run
+        run: |
+          set -o pipefail
+          cargo test -p calc-api -p calc-runner -p calc-ting --locked --no-run 2>&1 | tee compile.log
       - name: Tests
         env:
           CALC_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5482/postgres
-        run: cargo test -p calc-api -p calc-runner -p calc-ting --locked --no-fail-fast
+        run: |
+          set -o pipefail
+          cargo test -p calc-api -p calc-runner -p calc-ting --locked --no-fail-fast 2>&1 | tee tests.log
+      - name: What failed
+        if: failure()
+        run: |
+          # The reasons as messages of this run, so that nobody has to read the whole log.
+          cat compile.log tests.log 2>/dev/null >all.log || true
+          { grep -A4 -E '^error(\[E[0-9]+\])?:' all.log | head -60; grep -A3 -E "^test .* FAILED|panicked at" all.log | head -120; } >why.log || true
+          cat why.log
+          echo "::error title=Rust tests::$(python3 -c 'print(open("why.log",errors="replace").read()[:3500].replace("%","%25").replace("\r","").replace("\n","%0A"))')"
 
   image:
     name: Image and its tests
@@ -81,7 +96,15 @@ jobs:
             type=gha,scope=image
           cache-to: type=gha,scope=image,mode=max
       - name: Test it
-        run: deploy/pods/test.sh calc-server
+        run: |
+          set -o pipefail
+          deploy/pods/test.sh calc-server 2>&1 | tee test.log
+      - name: What failed
+        if: failure()
+        run: |
+          grep -vE '^ *[0-9]+ passed|^\{' test.log | tail -c 3500 >why.log || echo "The image was not built: see the step before." >why.log
+          cat why.log
+          echo "::error title=The image::$(python3 -c 'print(open("why.log",errors="replace").read().replace("%","%25").replace("\r","").replace("\n","%0A"))')"
       # Not needed to go live with one copy. When this passes, deploy/pod.yaml may ask for more.
       - name: Two copies at once
         continue-on-error: true
