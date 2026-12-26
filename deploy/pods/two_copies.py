@@ -338,17 +338,11 @@ def still_works(a, b):
     sheet = new_sheet(a, "Still works")
     set_cell(a, sheet, "C3", "after")
     assert cells(b, sheet, "C3") == [["after"]]
-    # Files: some are made in the server, some need a sandbox that this image doesn't have yet.
-    for kind in ("csv", "xlsx", "json", "parquet"):
+    # Files: some are made in the server, the last four by LibreOffice or Python in their box.
+    for kind in ("csv", "xlsx", "json", "parquet", "pdf", "ods", "xls", "numbers"):
         assert calc(b, "GET", f"/sheets/{sheet}/download?format={kind}", raw=True), kind
-    refused = []
-    for kind in ("pdf", "ods", "xls", "numbers"):
-        status, answer = request("GET", f"http://{host(b)}/v1/sheets/{sheet}/download?format={kind}", token=STATE["ada"]["token"], raw=True)
-        if status != 200:
-            refused.append(kind)
-            print(f"{kind}: {status} {json.loads(answer)['error']['message']}")
     assert ready(a) and ready(b)
-    print("Changes, CSV, XLSX, JSON and Parquet work" + (f"; {', '.join(refused)} say that they can't run here" if refused else ", and so do PDF, ODS, XLS and Numbers"))
+    print("Changes work, and so do CSV, XLSX, JSON, Parquet, PDF, ODS, XLS and Numbers")
 
 
 def fill(copy):

@@ -4,7 +4,8 @@
 //!   interpreter's own files and the run's scratch folder, and writing in the scratch folder. No network, no
 //!   other programs (not even forking), nothing else on the disk.
 //! - **Linux**: `bwrap` with every namespace unshared (no network), the system and the interpreter mounted read
-//!   only, and only the scratch folder writable.
+//!   only, and only the scratch folder writable. In containers, where `bwrap` is refused, the box of `crates/confine`
+//!   instead (`boxed.rs`), which has its own limits.
 //! - **Off**: no sandbox, for local development only.
 //!
 //! Everywhere: a fresh environment, the child in its own process group (killed whole on timeout), a watchdog that
@@ -28,7 +29,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{Limits, RunError, SandboxMode, values::group_digits};
+use crate::{Limits, RunError, SandboxMode, boxed, values::group_digits};
 
 /// The sandbox in use.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,7 +89,7 @@ impl Kind {
     /// Starts `/usr/bin/true` (or `/bin/true`) in the sandbox, so a sandbox that can't work here says so at once.
     fn self_test(&self) -> Result<(), RunError> {
         if *self == Self::Landlock {
-            return Err(no_landlock());
+            return boxed::check();
         }
         let truth = ["/usr/bin/true", "/bin/true"]
             .into_iter()
@@ -162,17 +163,6 @@ fn no_bwrap() -> RunError {
     )
 }
 
-/// The module that locks a converter in with Landlock and seccomp is made once for all our projects and isn't here yet. It
-/// takes what a `Spawn` says: what may be read, the one folder to write in, the environment and the program. LibreOffice
-/// also needs `AF_UNIX` sockets, and no converter may send signals to anything outside its own group. Until it is here,
-/// nothing starts in this mode.
-fn no_landlock() -> RunError {
-    RunError::unavailable(
-        "XLS, ODS, PDF and Numbers files can't be converted here yet: the sandbox their converters need in a container isn't part of this version.",
-        "Use XLSX, CSV, TSV, JSON or Parquet.",
-    )
-}
-
 /// A child to start.
 pub(crate) struct Spawn<'a> {
     /// The interpreter, as configured (it may be a link).
@@ -180,6 +170,8 @@ pub(crate) struct Spawn<'a> {
     pub args: Vec<OsString>,
     pub env: Vec<(String, String)>,
     pub scratch: &'a Path,
+    /// The scratch folder as the box of `crates/confine` needs it. Only there with `Kind::Landlock`.
+    pub folder: Option<&'a confine::Folder>,
     /// Folders and files the child may read besides the system's libraries and its scratch folder.
     pub read: Vec<PathBuf>,
     /// The paths the child may be started as.
@@ -243,7 +235,7 @@ pub(crate) fn run(
                 .args(&spawn.args);
             c
         }
-        Kind::Landlock => return Err(no_landlock()),
+        Kind::Landlock => return boxed::run(spawn),
         Kind::Off => {
             let mut c = Command::new(&spawn.program);
             c.args(&spawn.args);
@@ -770,6 +762,7 @@ mod tests {
             args: vec![],
             env: vec![],
             scratch: &fixture.path,
+            folder: None,
             // The same order as Probe: executable aliases first, prefixes and module paths afterwards.
             read: vec![
                 program.clone(),
@@ -830,6 +823,7 @@ mod tests {
             args: vec![],
             env: vec![],
             scratch: &fixture.path,
+            folder: None,
             read: vec![venv.clone()],
             exec: vec![program],
             limits: &limits,

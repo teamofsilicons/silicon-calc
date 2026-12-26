@@ -3,7 +3,7 @@ name: Pod
 
 on:
   push:
-    branches: [next/pods]
+    branches: [next/pods, "next/pods-*"]
 
 permissions:
   contents: read
@@ -47,13 +47,15 @@ jobs:
       - name: Compile
         run: |
           set -o pipefail
-          cargo test -p calc-api -p calc-runner -p calc-ting --locked --no-run 2>&1 | tee compile.log
+          cargo test -p calc-api -p calc-runner -p calc-ting -p confine --locked --no-run 2>&1 | tee compile.log
       - name: Tests
         env:
           CALC_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5482/postgres
         run: |
           set -o pipefail
-          cargo test -p calc-api -p calc-runner -p calc-ting --locked --no-fail-fast 2>&1 | tee tests.log
+          cargo test -p calc-api -p calc-runner -p calc-ting -p confine --locked --no-fail-fast 2>&1 | tee tests.log
+          # The converters once more, in the box they get in a pod.
+          CALC_CODE_SANDBOX=landlock cargo test -p calc-runner --locked --no-fail-fast 2>&1 | tee -a tests.log
       - name: What failed
         if: failure()
         run: |

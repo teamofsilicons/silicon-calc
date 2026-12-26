@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/calc-engine", "crates/calc-runner", "crates/calc-ting", "crates/calc-api", "crates/silicon-calc-client", "crates/calc-cli"]
+members = ["crates/calc-engine", "crates/confine", "crates/calc-runner", "crates/calc-ting", "crates/calc-api", "crates/silicon-calc-client", "crates/calc-cli"]
 
 [workspace.package]
 version = "0.2.0"
@@ -11,6 +11,7 @@ rust-version = "1.90"
 
 [workspace.dependencies]
 calc-engine = { path = "crates/calc-engine" }
+confine = { path = "crates/confine" }
 calc-runner = { path = "crates/calc-runner" }
 calc-ting = { path = "crates/calc-ting" }
 silicon-calc-client = { path = "crates/silicon-calc-client" }
@@ -51,6 +52,7 @@ zstd = "0.13"
 ahash = "0.8"
 duckdb = { version = "1.10506", features = ["bundled"] }
 libc = "0.2"
+tempfile = "3"
 bytes = "1"
 secrecy = "0.10"
 sha2 = "0.10"

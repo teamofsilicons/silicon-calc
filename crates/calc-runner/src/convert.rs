@@ -28,8 +28,12 @@ impl Runner {
         }
         if matches!(format, Format::Ods | Format::Xls) {
             let converted = self.office(bytes, format.extension(), "xlsx")?;
-            let mut imported = formats::import(Format::Xlsx, &converted, options).map_err(format_error)?;
-            if format == Format::Ods && imported.source_tabs.is_empty() && let Some(xml) = formats::programs::read_package(bytes) {
+            let mut imported =
+                formats::import(Format::Xlsx, &converted, options).map_err(format_error)?;
+            if format == Format::Ods
+                && imported.source_tabs.is_empty()
+                && let Some(xml) = formats::programs::read_package(bytes)
+            {
                 formats::programs::restore(&xml, &mut imported);
             }
             return Ok(imported);
@@ -67,7 +71,7 @@ impl Runner {
                 ..Default::default()
             });
         }
-        self.conversion(&scratch.path, "read_numbers")?;
+        self.conversion(&scratch, "read_numbers")?;
         formats::import(
             Format::Json,
             &std::fs::read(scratch.path.join("output.json"))?,
@@ -115,7 +119,12 @@ impl Runner {
             let xlsx = formats::export(wb, Format::Xlsx, options).map_err(format_error)?;
             let converted = self.office(&xlsx, "xlsx", format.extension())?;
             if format == Format::Ods {
-                return formats::programs::append_package(converted, formats::programs::read_package(&xlsx).as_deref(), true).map_err(format_error);
+                return formats::programs::append_package(
+                    converted,
+                    formats::programs::read_package(&xlsx).as_deref(),
+                    true,
+                )
+                .map_err(format_error);
             }
             return Ok(converted);
         }
@@ -180,7 +189,7 @@ impl Runner {
             serde_json::to_vec(&json!({"tabs":payload})).map_err(RunError::internal)?,
         )?;
         self.conversion(
-            &scratch.path,
+            &scratch,
             if format == Format::Xls {
                 "write_xls"
             } else {
@@ -192,9 +201,9 @@ impl Runner {
         )?)
     }
 
-    fn conversion(&self, scratch: &std::path::Path, operation: &str) -> Result<(), RunError> {
+    fn conversion(&self, scratch: &crate::Scratch, operation: &str) -> Result<(), RunError> {
         std::fs::write(
-            scratch.join("convert.py"),
+            scratch.path.join("convert.py"),
             include_str!("../../../runner/convert.py"),
         )?;
         let output = script::execute(
@@ -235,9 +244,14 @@ impl Runner {
                     "Install LibreOffice or set CALC_RUNNER_LIBREOFFICE to its soffice executable.",
                 )
             })?;
-        let program = program.canonicalize()?;
+        let mut program = program.canonicalize()?;
+        let boxed = self.cfg.sandbox == crate::SandboxMode::Landlock;
+        if boxed {
+            // The program itself: its starter `soffice` insists on a socket in /tmp, which the box refuses.
+            program.set_file_name("soffice.bin");
+        }
         // LibreOffice's UNIX IPC socket name includes a hash and must fit in sockaddr_un (104 bytes on macOS).
-        let scratch = crate::Scratch::new(std::path::Path::new("/tmp/sc"))?;
+        let scratch = self.scratch_in(std::path::Path::new("/tmp/sc"))?;
         let input = scratch.path.join(format!("input.{input_ext}"));
         std::fs::write(&input, bytes)?;
         let output = scratch.path.join("output");
@@ -253,6 +267,24 @@ impl Runner {
         } else {
             program.parent().unwrap_or(&program).to_owned()
         };
+        let mut env: Vec<(String, String)> = vec![
+            ("HOME".into(), scratch.path.to_string_lossy().into()),
+            (
+                "TMPDIR".into(),
+                scratch.path.join("tmp").to_string_lossy().into(),
+            ),
+            ("SAL_USE_VCLPLUGIN".into(), "svp".into()),
+            ("LANG".into(), "en_US.UTF-8".into()),
+            ("PATH".into(), "/usr/bin:/bin".into()),
+        ];
+        if boxed {
+            env.push((
+                "OSL_SOCKET_PATH".into(),
+                scratch.path.to_string_lossy().into(),
+            ));
+            // Threads share their memory. Otherwise each reserves 64 MB, which counts as used.
+            env.push(("MALLOC_ARENA_MAX".into(), "2".into()));
+        }
         let spawn = crate::sandbox::Spawn {
             program: program.clone(),
             args: vec![
@@ -268,17 +300,9 @@ impl Runner {
                 output.clone().into(),
                 input.into(),
             ],
-            env: vec![
-                ("HOME".into(), scratch.path.to_string_lossy().into()),
-                (
-                    "TMPDIR".into(),
-                    scratch.path.join("tmp").to_string_lossy().into(),
-                ),
-                ("SAL_USE_VCLPLUGIN".into(), "svp".into()),
-                ("LANG".into(), "en_US.UTF-8".into()),
-                ("PATH".into(), "/usr/bin:/bin".into()),
-            ],
+            env,
             scratch: &scratch.path,
+            folder: scratch.folder.as_ref(),
             read: office_read_paths(root),
             exec: vec![program],
             limits: &self.cfg.limits,
@@ -328,6 +352,7 @@ impl Runner {
             args: vec!["-g".into(), "-a".into(), "/Applications/Numbers.app".into()],
             env: vec![],
             scratch: &scratch.path,
+            folder: None,
             read: vec![],
             exec: vec!["/usr/bin/open".into()],
             limits: &self.cfg.limits,
@@ -363,6 +388,7 @@ impl Runner {
                 ),
             ],
             scratch: &scratch.path,
+            folder: None,
             read: vec!["/Applications/Numbers.app".into(), "/System".into()],
             exec: vec!["/usr/bin/osascript".into()],
             limits: &self.cfg.limits,
@@ -423,6 +449,7 @@ mod tests {
             args: vec![],
             env: vec![],
             scratch,
+            folder: None,
             read: office_read_paths("/usr/lib/libreoffice/program".into()),
             exec: vec![],
             limits: &limits,

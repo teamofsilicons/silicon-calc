@@ -11,6 +11,7 @@ How the repository is built, run and tested, and the rules every change follows.
 | Path | What |
 | --- | --- |
 | `crates/calc-engine` | The spreadsheet engine (no I/O). `formula/functions.rs` is the function library; `formats/` reads and writes files. |
+| `crates/confine` | The box around LibreOffice and Python in containers. The same code as in Silicon Write. |
 | `crates/calc-runner` | Trusted Parquet, sandboxed Python file conversion, LibreOffice and optional native Numbers conversions. |
 | `crates/calc-ting` | The Silicon Ting publisher (contract in its `lib.rs`). |
 | `crates/calc-api` | The service. `lib.rs` wires modules; `accounts`, `auth`, `perms`, `error`, `config`, `state`, `blobs`, `ids`, `db` are shared foundations. |

@@ -8,6 +8,7 @@
 | --- | --- |
 | `crates/calc-engine` | The spreadsheet itself, no I/O: workbook model, cell storage, formulas (parser, evaluator, functions, recalculation), number formats, operations and their inverses, diff and three-way merge, snapshots, CSV/TSV/JSON/XLSX codecs and the legacy XLS reader. |
 | `crates/calc-api` | The service (`calc-api` binary): Postgres, blob storage, Silicon Accounts sign-in, sharing, comments, versions, copies, live editing over SSE, command result and conversion routes, Ting. |
+| `crates/confine` | The box around LibreOffice and Python in containers. The same code as in Silicon Write. |
 | `crates/calc-runner` | Trusted Parquet conversions through DuckDB, sandboxed file converters, LibreOffice and optional native Numbers conversion. |
 | `crates/silicon-calc-client` | The Rust client for the service's HTTP API (used by the CLI and tests). |
 | `crates/calc-cli` | The `calc` command line. |

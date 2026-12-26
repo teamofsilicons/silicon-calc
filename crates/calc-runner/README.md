@@ -13,9 +13,10 @@ Converts the file formats that the engine doesn't handle alone: Parquet, Apple N
    into one that the engine reads, or turns the engine's into the format asked for. PDF can only be written.
 4. **Numbers** goes through the fixed Python program in [runner](../../runner/README.md).
 5. LibreOffice and Python run as separate processes in a sandbox (`sandbox.rs`): `sandbox-exec` on macOS, `bwrap` on
-   Linux. They have no internet access and write only to a private folder that is deleted afterwards.
+   Linux, and in containers, where `bwrap` is refused, the box of [`crates/confine`](../confine/src/lib.rs). They have no internet access and write only to a private folder that is deleted afterwards.
 
-By default a conversion may take 60 seconds, 2 GB of memory and 8 GB of disk.
+By default a conversion may take 60 seconds, 2 GB of memory and 8 GB of disk. In the box of `crates/confine` it is 1 GB of memory for
+each process of LibreOffice, 2 GB for Python and 512 MB of disk, and one conversion runs at a time.
 
 ## Run and test
 
@@ -23,6 +24,7 @@ By default a conversion may take 60 seconds, 2 GB of memory and 8 GB of disk.
 scripts/setup-runner.sh        # once: Python in .dev/runner-venv
 export CALC_RUNNER_PYTHON="$PWD/.dev/runner-venv/bin/python"
 cargo test -p calc-runner
+CALC_CODE_SANDBOX=landlock cargo test -p calc-runner   # Linux: the same in the box for containers
 ```
 
 LibreOffice must be installed, or its tests fail. On Linux, `bubblewrap` is needed too.
@@ -33,7 +35,7 @@ LibreOffice must be installed, or its tests fail. On Linux, `bubblewrap` is need
 | --- | --- |
 | `CALC_RUNNER_PYTHON` | The Python with the packages in `runner/requirements.txt` |
 | `CALC_RUNNER_LIBREOFFICE` | The `soffice` program, when it is not in a usual place |
-| `CALC_CODE_SANDBOX` | `auto`, `macos`, `bwrap`, or `off` for local work only |
+| `CALC_CODE_SANDBOX` | `auto`, `macos`, `bwrap`, `landlock` for containers, or `off` for local work only |
 | `CALC_RUNNER_NUMBERS_ENABLE` | `1` uses the Apple Numbers app on a Mac. Never on a server |
 
 It calls no other service and keeps no data.

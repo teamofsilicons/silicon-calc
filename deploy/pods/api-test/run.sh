@@ -4,8 +4,8 @@
 #   run.sh [IMAGE]      without IMAGE it is built from the repo's Dockerfile
 #
 #   COPIES=2            how many copies of Calc run
-#   MEMORY=256m         what one copy may use
-#   CONVERSIONS=refused `work` once XLS, ODS, PDF and Numbers are converted in a pod
+#   MEMORY=1g           what one copy may use
+#   CONVERSIONS=work    `refused` on a machine whose kernel has no Landlock
 #   ONLY=NAME           only the parts of the test whose name starts like this (never ends with 0)
 #
 # Ends with 0 only if every test ran and passed. Needs docker and bash, on ARM or Intel, and nothing else.
@@ -16,7 +16,7 @@ repo=../../..
 name=tos-calc-api
 image=${1:-$name-image}
 copies=${COPIES:-2}
-memory=${MEMORY:-256m}
+memory=${MEMORY:-1g}
 
 clean() {
   docker ps -aq --filter "name=^$name-" | xargs docker rm -fv >/dev/null 2>&1 || true
@@ -79,7 +79,7 @@ done
 
 # shellcheck disable=SC2086 # $calc is several arguments
 docker create --name $name-test --network $name-net --entrypoint python $name-stand-in-image -u /test/api_test.py \
-  $calc --stand-in http://$name-stand-in:9000 --source /source --conversions "${CONVERSIONS:-refused}" ${ONLY:+--only "$ONLY"} >/dev/null
+  $calc --stand-in http://$name-stand-in:9000 --source /source --conversions "${CONVERSIONS:-work}" ${ONLY:+--only "$ONLY"} >/dev/null
 docker cp . $name-test:/test >/dev/null
 docker cp $repo/crates/calc-api/src $name-test:/source >/dev/null
 result=0

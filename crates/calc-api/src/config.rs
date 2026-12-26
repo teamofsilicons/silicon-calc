@@ -41,7 +41,7 @@ pub struct Config {
     /// `CALC_RUNNER_PYTHON`: Python used by the trusted file converters (default `python3`).
     pub runner_python: String,
     /// Trusted file-converter sandbox. `CALC_CODE_SANDBOX` is retained for environment compatibility:
-    /// `auto` (default), `macos`, `bwrap`, or `off` (local development only).
+    /// `auto` (default), `macos`, `bwrap`, `landlock` (containers), or `off` (local development only).
     pub code_sandbox: String,
     /// Trusted file-conversion timeout. Legacy `CALC_CODE_TIMEOUT_SECONDS` (default 60).
     pub code_timeout: Duration,

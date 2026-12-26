@@ -36,11 +36,6 @@ names that is nowhere. It does not copy the database. Run it once more after the
 
 ## Not possible on the first day
 
-- **XLS, ODS, PDF and Numbers files.** They can't be opened, and sheets can't be downloaded as one of them. The answer is
-  422 `code_failed` with a message that it doesn't work here and that XLSX does. LibreOffice and Python open files from
-  strangers, so they run only inside a sandbox, and `bwrap`, which today's server uses, is refused in a container. The image
-  is set to `CALC_CODE_SANDBOX=landlock`, a sandbox that needs no extra rights and is still to come. Never set `off` on a
-  server. CSV, TSV, XLSX, JSON, Parquet and HTML work.
 - **An update nobody notices.** With one copy (see below) Calc is away while the old copy stops and the new one starts.
 
 ## One copy for now
@@ -56,6 +51,11 @@ Then take out `update: stop_first` and raise `scale: max`. `test.sh` then runs b
 
 ## What surprises people
 
+- **XLS, ODS, PDF and Numbers need Landlock.** LibreOffice and Python open files from strangers, so each run is locked in
+  ([`crates/confine`](../../crates/confine/src/lib.rs)): no network, no other files, no other processes. It needs no extra
+  rights, but Linux 5.19 or newer with Landlock switched on: `cat /sys/kernel/security/lsm` must name `landlock`. Without it
+  Calc says so at its start and in its answer, and everything else works. Never set `CALC_CODE_SANDBOX=off` on a server.
+- **Conversions wait for each other.** A copy runs one LibreOffice or Python at a time, so that its memory is enough.
 - **Without `SILICON_TING_BACKEND_URL` notifications go to the real Ting.** A practice pod must get an address that leads
   nowhere, such as `https://ting.invalid`. Notifications then wait, and everything else works.
 - **Postgres must be reached directly.** Copies tell each other about changes with `LISTEN/NOTIFY`, which doesn't work

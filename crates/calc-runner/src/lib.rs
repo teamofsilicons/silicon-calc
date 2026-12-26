@@ -5,6 +5,7 @@
 //! automation is a separate, explicit desktop-only opt-in; it is not OS confined.
 //! These blocking helpers are called on a service blocking thread.
 
+mod boxed;
 mod convert;
 mod duck;
 mod error;
@@ -39,8 +40,8 @@ pub enum SandboxMode {
     Auto,
     MacOs,
     Bwrap,
-    /// Landlock and a seccomp filter, set by the converter's own process before it starts. For containers, where `bwrap`
-    /// is refused.
+    /// The box of `crates/confine`: Landlock and a seccomp filter, set by the converter's own process before it starts.
+    /// For containers, where `bwrap` is refused.
     Landlock,
     /// No sandbox for converters. For local development only.
     Off,
@@ -298,7 +299,7 @@ impl Runner {
             .clone()
     }
 
-    /// Which sandbox converters run in: `macos`, `bwrap` or `off`, or why there is none.
+    /// Which sandbox converters run in: `macos`, `bwrap`, `landlock` or `off`, or why there is none.
     pub fn sandbox_name(&self) -> Result<&'static str, RunError> {
         self.sandbox().map(|k| k.name())
     }
@@ -319,16 +320,38 @@ impl Runner {
 
     /// A new scratch folder for one run or conversion, removed when the returned guard is dropped.
     pub(crate) fn scratch(&self) -> Result<Scratch, RunError> {
-        Scratch::new(&self.cfg.scratch_root)
+        self.scratch_in(&self.cfg.scratch_root)
+    }
+
+    /// The same in `root`. The box of `crates/confine` only takes a folder it made itself, in the system's temporary folder.
+    pub(crate) fn scratch_in(&self, root: &Path) -> Result<Scratch, RunError> {
+        if self.cfg.sandbox == SandboxMode::Landlock {
+            Scratch::boxed()
+        } else {
+            Scratch::new(root)
+        }
     }
 }
 
 /// A run's own folder, removed with everything in it when dropped.
 pub(crate) struct Scratch {
     pub path: PathBuf,
+    /// The same folder, when the box of `crates/confine` made it. Then the box removes it, after everything in it ended.
+    pub folder: Option<confine::Folder>,
 }
 
 impl Scratch {
+    fn boxed() -> Result<Self, RunError> {
+        let folder = confine::Folder::new()
+            .map_err(|e| RunError::internal(format!("making a scratch folder: {e}")))?;
+        let path = folder.path().to_owned();
+        std::fs::create_dir(path.join("tmp")).map_err(RunError::internal)?;
+        Ok(Self {
+            path,
+            folder: Some(folder),
+        })
+    }
+
     fn new(root: &Path) -> Result<Self, RunError> {
         use rand::Rng as _;
         std::fs::create_dir_all(root).map_err(|e| {
@@ -356,7 +379,7 @@ impl Scratch {
                             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700));
                     }
                     std::fs::create_dir_all(path.join("tmp")).map_err(RunError::internal)?;
-                    return Ok(Self { path });
+                    return Ok(Self { path, folder: None });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(RunError::internal(format!("making a scratch folder: {e}"))),
@@ -370,7 +393,8 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        if let Err(e) = std::fs::remove_dir_all(&self.path)
+        if self.folder.is_none()
+            && let Err(e) = std::fs::remove_dir_all(&self.path)
             && e.kind() != std::io::ErrorKind::NotFound
         {
             tracing::warn!(path = %self.path.display(), error = %e, "removing a run's scratch folder failed");

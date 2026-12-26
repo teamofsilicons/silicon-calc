@@ -1011,12 +1011,14 @@ version = "0.2.0"
 dependencies = [
  "calamine",
  "calc-engine",
+ "confine",
  "duckdb",
  "libc",
  "rand 0.9.5",
  "serde",
  "serde_json",
  "thiserror",
+ "tokio",
  "tracing",
 ]
 
@@ -1183,6 +1185,15 @@ dependencies = [
  "crossterm",
  "unicode-segmentation",
  "unicode-width",
+]
+
+[[package]]
+name = "confine"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

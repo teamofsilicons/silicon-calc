@@ -853,7 +853,7 @@ def files(t, kind, conversions):
     elif "too large files (start Calc with a small CALC_MAX_UPLOAD_BYTES)" not in t.left_out:
         t.left_out.append("too large files (start Calc with a small CALC_MAX_UPLOAD_BYTES)")
 
-    # XLS, ODS, PDF and Numbers need LibreOffice or Python. When they work in a pod, run with `--conversions work`.
+    # XLS, ODS, PDF and Numbers need LibreOffice or Python, and those need their box (crates/confine).
     starts = {"xls": b"\xd0\xcf\x11\xe0", "ods": b"PK", "pdf": b"%PDF", "numbers": b"PK"}
     if conversions == "work":
         for form in ("xls", "ods", "pdf"):
@@ -862,6 +862,14 @@ def files(t, kind, conversions):
             if form != "pdf":
                 back = t.call(ada, f"POST /v1/sheets/import?filename=back.{form}", 201, raw=made).json
                 t.same(f"{form} opens again", values(t, ada, f"/v1/sheets/{back['id']}", "A1:B3"), [["region", "amount"], ["EU", 10], ["US", 20]])
+        # Numbers can't hold formulas, so this one has values only.
+        t.call(ada, f"GET {line}/download?format=numbers", 422, "code_failed")
+        plain = t.call(ada, "POST /v1/sheets/import?filename=plain.csv", 201, raw=b"region,amount\nEU,10\n").json["id"]
+        made = t.call(ada, f"GET /v1/sheets/{plain}/download?format=numbers").body
+        t.that("numbers is one", made.startswith(starts["numbers"]), repr(made[:20]))
+        back = t.call(ada, "POST /v1/sheets/import?filename=back.numbers", 201, raw=made).json
+        t.same("numbers opens again", values(t, ada, f"/v1/sheets/{back['id']}", "A1:B2"), [["region", "amount"], ["EU", 10]])
+        t.call(ada, "POST /v1/sheets/import?filename=broken.numbers", 422, "code_failed", raw=starts["numbers"] + b"\x00" * 600)
         return
     refused = [t.call(ada, f"GET {line}/download?format={form}", 422, "code_failed") for form in starts]
     refused += [t.call(ada, f"POST /v1/sheets/import?filename=old.{form}", 422, "code_failed", raw=starts[form] + b"\x00" * 600) for form in ("xls",)]
@@ -1345,7 +1353,7 @@ def main():
     given.add_argument("--calc", action="append", required=True, metavar="URL")
     given.add_argument("--stand-in", required=True, metavar="URL")
     given.add_argument("--source", type=Path, default=Path(__file__).resolve().parent / "../../../crates/calc-api/src")
-    given.add_argument("--conversions", choices=("refused", "work"), default="refused", help="XLS, ODS, PDF and Numbers: refused in a pod for now")
+    given.add_argument("--conversions", choices=("refused", "work"), default="work", help="XLS, ODS, PDF and Numbers: `refused` where their box can't work")
     given.add_argument("--only", action="append", help="only the parts whose name starts like this (then routes are not counted)")
     args = given.parse_args()
     t = Test(args.calc, args.stand_in, args.source)

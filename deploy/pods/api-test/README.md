@@ -35,5 +35,5 @@ route needs a test here. Where a way makes no sense, `NEEDLESS` in `api_test.py`
 
 One line per failure with the request, the answer and what was expected; then the totals and what is left out.
 
-XLS, ODS, PDF and Numbers can't be converted in a pod yet, so the test expects the message that says so. Once they can:
-`CONVERSIONS=work deploy/pods/api-test/run.sh`, and change the default in `run.sh` and `api_test.py`.
+XLS, ODS, PDF and Numbers need Landlock in the kernel. On a machine without it, `CONVERSIONS=refused` expects the message
+that says so.
