@@ -133,12 +133,12 @@ def wait_for_copies(*copies):
         wait(f"copy {copy}", lambda: ready(copy))
 
 
-def start():
-    wait_for_copies(1, 2)
+def start(*copies):
+    wait_for_copies(*copies)
     for name in ("ada", "bob"):
         account = request("POST", f"{STAND_IN}/test/accounts", {"id": f"c:{name}", "display_name": name.title(), "email": f"{name}@example.com"})[1]
         STATE[name] = {"uuid": account["uuid"], "token": account["token"]}
-    calc(2, "GET", "/me", who="bob")
+    calc(copies[-1], "GET", "/me", who="bob")
     STATE["sheet"] = new_sheet(1, "Shared")
     calc(1, "POST", f"/sheets/{STATE['sheet']}/sharing", {"invite": ["c:bob"], "role": "editor"})
     print(json.dumps(STATE))
@@ -219,25 +219,26 @@ def live():
     print(f"{changes} changes, half saved on each copy, reached the viewers on both copies once and in order; so did a comment and who is here")
 
 
-def once():
+def once(second=2):
     before = len(calc(1, "GET", "/sheets?limit=100")["sheets"])
     jobs, content = 20, b"a,b\n1,2\n"
     ids = [str(uuid.uuid4()) for _ in range(jobs)]
     for n, job in enumerate(ids):
-        copy = 1 + n % 2
+        copy, other = (1, second) if n % 2 else (second, 1)
         calc(copy, "PUT", f"/imports/{job}", {"filename": f"file {n}.csv", "size": len(content), "sheet": None})
-        calc(3 - copy, "POST", f"/imports/{job}/chunks/0", content)
+        calc(other, "POST", f"/imports/{job}/chunks/0", content)
         calc(copy, "POST", f"/imports/{job}/start", {})
     state = lambda job: calc(1, "GET", f"/imports/{job}")["state"]
     wait("the imports", lambda: all(state(j) == "completed" for j in ids), 90)
-    made = len(calc(2, "GET", "/sheets?limit=100")["sheets"]) - before
+    made = len(calc(second, "GET", "/sheets?limit=100")["sheets"]) - before
     assert made == jobs, f"{jobs} imports made {made} sheets"
-    print(f"{jobs} imports, taken in by both copies, made {made} sheets")
+    print(f"{jobs} imports made {made} sheets")
 
     shares = 20
     for n in range(shares):
-        sheet = new_sheet(1 + n % 2, f"For Bob {n}")
-        calc(1 + n % 2, "POST", f"/sheets/{sheet}/sharing", {"invite": ["c:bob"], "role": "viewer"})
+        copy = second if n % 2 else 1
+        sheet = new_sheet(copy, f"For Bob {n}")
+        calc(copy, "POST", f"/sheets/{sheet}/sharing", {"invite": ["c:bob"], "role": "viewer"})
     tings = lambda: request("GET", f"{STAND_IN}/test/tings")[1]
     listed = lambda: (lambda t: t["tings"] if isinstance(t, dict) else t)(tings())
     wait("the notifications", lambda: len(listed()) >= shares + 1, 60)
@@ -247,26 +248,31 @@ def once():
     print(f"{len(sent)} notifications were sent once each")
 
 
-def load(how, seconds):
-    """Writers and a viewer while copy 1 stops or dies. Requests go to copies that are ready, as Kubernetes sends them."""
-    sheet, until = new_sheet(2, "Under load"), time.time() + float(seconds)
-    up, gone = {1: True, 2: True}, threading.Event()
+def load(how, seconds, *copies):
+    """Writers and a viewer while the first copy stops or dies. Requests go to copies that are ready, as Kubernetes sends them."""
+    copies = copies or (1, 2)
+    first, last = copies[0], copies[-1]
+    sheet, until = new_sheet(last, "Under load"), time.time() + float(seconds)
+    up, gone = {c: True for c in copies}, threading.Event()
     answered, failed, saved, lock = [], [], {}, threading.Lock()
 
     def look():
         while time.time() < until:
             for copy in up:
                 up[copy] = ready(copy)
-                if copy == 1 and not up[1]:
+                if copy == first and not up[first]:
                     gone.set()
             time.sleep(0.5)
 
     def write(column, keep):
         row, kept = 0, {}
         while time.time() < until:
+            here = [c for c in up if up[c]]
+            if not here:
+                time.sleep(0.1)
+                continue
+            copy = here[(row + column) % len(here)]
             row += 1
-            copies = [c for c in up if up[c]]
-            copy = copies[(row + column) % len(copies)]
             line = kept.pop(copy, None) or http.client.HTTPConnection(host(copy), timeout=60)
             body = json.dumps({"edits": [{"type": "set", "tab": 1, "cells": [{"a": f"{chr(65 + column)}{row}", "input": str(row)}]}]})
             head = {"authorization": f"Bearer {STATE['ada']['token']}", "content-type": "application/json"}
@@ -288,26 +294,29 @@ def load(how, seconds):
                     failed.append(f"copy {copy}: {e!r}")
                     saved.setdefault((column, row), None)
 
-    viewer = Viewer(sheet, [1, 2])
+    viewer = Viewer(sheet, copies)
     viewer.start()
     workers = [threading.Thread(target=look)] + [threading.Thread(target=write, args=(c, c % 2 == 0)) for c in range(6)]
     [t.start() for t in workers]
     [t.join() for t in workers]
-    assert gone.is_set(), "copy 1 was never away"
-    head = calc(2, "GET", f"/sheets/{sheet}")["version"]
+    assert gone.is_set(), f"copy {first} was never away"
+    wait_for_copies(last)
+    head = calc(last, "GET", f"/sheets/{sheet}")["version"]
     wait("the viewer", lambda: viewer.last >= head, 30)
     viewer.over = True
     rows = max(r for _, r in saved)
-    found = cells(2, sheet, f"A1:F{rows}")
+    found = cells(last, sheet, f"A1:F{rows}")
     lost = [k for k, ok in saved.items() if ok and (len(found) < k[1] or found[k[1] - 1][k[0]] != k[1])]
     assert not lost, f"answered but not there: {lost[:5]}"
     assert len(set(answered)) == len(answered), "one version for two changes"
+    assert len(answered) > 50, f"only {len(answered)} requests were answered"
     if how == "stop":
         assert not failed, failed[:5]
         assert sorted(answered) == list(range(1, head + 1)), "a gap in the versions"
     else:
         # What was under way on the copy that died may have failed, and nothing else.
-        assert all(f.startswith("copy 1") for f in failed) and len(failed) <= 12, failed[:5]
+        assert all(f.startswith(f"copy {first}") for f in failed), failed[:5]
+        assert len(copies) == 1 or len(failed) <= 12, failed[:5]
         assert len(answered) <= head <= len(answered) + len(failed), (head, len(answered), len(failed))
     assert viewer.versions() == list(range(1, head + 1)), f"the viewer saw {len(viewer.versions())} of {head}"
     print(f"{len(answered)} requests answered, {len(failed)} failed, none of the answered changes missing")
@@ -315,7 +324,6 @@ def load(how, seconds):
 
 
 def snapshot(*copies):
-    copies = copies or (2,)
     answers = []
     for copy in copies:
         sheets = calc(copy, "GET", "/sheets?limit=100")["sheets"]

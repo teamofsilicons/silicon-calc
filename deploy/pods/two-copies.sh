@@ -5,10 +5,12 @@
 # Copies reach Postgres as in production: encrypted, and only if its certificate is right (made here for this test).
 #
 #   deploy/pods/two-copies.sh [IMAGE]      builds the image first when none is given
+#   COPIES=1 deploy/pods/two-copies.sh     the same for one copy: it stops, dies and starts again, and nothing is lost
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 P=tos-calc-two
 image="${1:-}"
+copies="${COPIES:-2}"
 clean() {
   docker ps -aq --filter "name=^$P-" | xargs docker rm -fv >/dev/null 2>&1 || true
   docker volume rm "$P-old" "$P-certificates" >/dev/null 2>&1 || true
@@ -74,10 +76,10 @@ docker run --rm --network "$P" "${locked[@]}" "${settings[@]}" "$image" migrate
 if docker run --rm --network "$P" "${locked[@]}" "${settings[@]}" -e CALC_DATABASE_URL="postgres://postgres@$P-pg:5432/calc?$verified/other.pem" "$image" migrate >/dev/null 2>&1; then
   echo "it trusted a Postgres with another certificate"; exit 1
 fi
-copy 1; copy 2
-state="$(check start)"
+copy 1; [ "$copies" = 1 ] || copy 2
+state="$(check start $(seq "$copies"))"
 sleep 3
-echo "Idle: $(docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' "$P-copy-1" "$P-copy-2" | tr '\n' ';')"
+echo "Idle: $(docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' $(seq -f "$P-copy-%g" "$copies") | tr '\n' ';')"
 connections() {
   docker exec "$P-pg" psql -U postgres -d calc -Atc "select count(*) || ' connections, at most ' || max(n) || ' from one copy, ' || count(*) filter (where ssl) || ' encrypted, '
     || count(*) filter (where query ilike 'listen%') || ' of them listening' || case when bool_and(ssl) and max(n) <= 5 then '' else ' WRONG' end
@@ -86,33 +88,49 @@ connections() {
 connected="$(connections)"; echo "Postgres, with sslmode=verify-full: $connected"; [[ "$connected" != *WRONG* ]]
 echo "Image: $(docker image inspect --format '{{.Size}}' "$image" | awk '{printf "%.0f MB", $1/1e6}')"
 
+# Requests while copy 1 gets a signal. The log comes afterwards, in one piece.
+under_load() { # HOW SECONDS SIGNAL COPIES...
+  local how=$1 seconds=$2 signal=$3 log from code
+  shift 3
+  log="$(mktemp)"
+  check load "$how" "$seconds" "$@" >"$log" 2>&1 & local load=$!
+  sleep 6
+  from=$(date +%s); docker kill -s "$signal" "$P-copy-1" >/dev/null; code=$(docker wait "$P-copy-1")
+  echo "Copy 1 ended $(( $(date +%s) - from )) s after SIG$signal with exit code $code"
+  [ "$#" -gt 1 ] || { docker rm -fv "$P-copy-1" "$P-near-1" >/dev/null; copy 1; }
+  if wait "$load"; then cat "$log"; rm -f "$log"; else cat "$log"; rm -f "$log"; return 1; fi
+  [ "$signal" != TERM ] || [ "$code" = 0 ]
+}
+
+if [ "$copies" = 1 ]; then
+echo "== Nothing happens twice"; check once 1
+echo "== The copy stops in the middle of edits, and a new one starts"; under_load die 25 TERM 1
+echo "== The copy dies in the middle of edits, and a new one starts"; under_load die 25 KILL 1
+before="$(check snapshot 1)"
+docker rm -fv "$P-copy-1" "$P-near-1" >/dev/null; copy 3; check wait-for-copies 3
+echo "== A restart with nothing kept"
+after="$(check snapshot 3)"
+[ "$before" = "$after" ] || { echo "before: $before"; echo "after:  $after"; exit 1; }
+check still-works 3 3
+else
 echo "== 1. What one copy saves, the other reads at once"; check save
 echo "== 2. Live messages reach viewers on the other copy"; check live
 echo "== 3. Timed work happens once"; check once
 connected="$(connections)"; echo "Postgres after all this: $connected"; [[ "$connected" != *WRONG* ]]
 echo "== 4. A copy stops in the middle of requests"
-check load stop 14 >"${TMPDIR:-/tmp}/$P.log" 2>&1 & load=$!
-sleep 6
-from=$(date +%s); docker kill -s TERM "$P-copy-1" >/dev/null; code=$(docker wait "$P-copy-1")
-echo "Copy 1 ended $(( $(date +%s) - from )) s after SIGTERM with exit code $code"
-wait "$load" && done=0 || done=1
-cat "${TMPDIR:-/tmp}/$P.log"; rm -f "${TMPDIR:-/tmp}/$P.log"
-[ "$done" = 0 ] && [ "$code" = 0 ]
+under_load stop 14 TERM 1 2
 echo "== 4b. A copy dies in the middle of requests"
 docker rm -fv "$P-copy-1" "$P-near-1" >/dev/null; copy 1; check wait-for-copies 1 2
-check load die 14 >"${TMPDIR:-/tmp}/$P.log" 2>&1 & load=$!
-sleep 6; docker kill -s KILL "$P-copy-1" >/dev/null
-wait "$load" && done=0 || done=1
-cat "${TMPDIR:-/tmp}/$P.log"; rm -f "${TMPDIR:-/tmp}/$P.log"
-[ "$done" = 0 ]
+under_load die 14 KILL 1 2
 echo "== 5. Both start again with nothing kept"
-before="$(check snapshot)"
+before="$(check snapshot 2)"
 docker rm -fv "$P-copy-1" "$P-near-1" "$P-copy-2" "$P-near-2" >/dev/null
 copy 3; copy 4
 check wait-for-copies 3 4
 after="$(check snapshot 3 4)"
 [ "$before" = "$after" ] && echo "The same $(printf '%s' "$after" | wc -c | tr -d ' ') characters of answers as before" || { echo "before: $before"; echo "after:  $after"; exit 1; }
 check still-works 3 4
+fi
 
 echo "== move-data: from the folder of an old server to the bucket"
 docker run -i --rm --user 0 -v "$P-old:/old" python:3.13-alpine python - make-old-files <deploy/pods/two_copies.py

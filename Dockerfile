@@ -1,10 +1,20 @@
 # Calc's server as an image for pods (ARM Linux). See deploy/pods/README.md.
 FROM ghcr.io/astral-sh/uv:0.9.28 AS uv
 
-FROM rust:1.98.0-bookworm AS build
+# The packages Calc needs, built apart from its own code: they take most of the time and rarely change.
+FROM rust:1.98.0-bookworm AS outline
 WORKDIR /src
 COPY . .
-RUN cargo build --release --locked -p calc-api --bin calc-api --bin calc-preflight \
+RUN mkdir /outline && cp --parents Cargo.toml Cargo.lock $(find crates -name Cargo.toml -o -name '*.rs') /outline \
+  && find /outline -name '*.rs' -exec sh -c 'for f; do echo "fn main() {}" >"$f"; done' sh {} +
+
+FROM rust:1.98.0-bookworm AS build
+WORKDIR /src
+COPY --from=outline /outline .
+RUN cargo build --release --locked -p calc-api --bin calc-api --bin calc-preflight
+COPY . .
+RUN find crates -name '*.rs' -exec touch {} + \
+  && cargo build --release --locked -p calc-api --bin calc-api --bin calc-preflight \
   && install -D -t /out target/release/calc-api target/release/calc-preflight
 
 # Python for the Numbers converter, with exactly the packages in runner/requirements.txt.
