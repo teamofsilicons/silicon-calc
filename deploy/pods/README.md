@@ -11,7 +11,7 @@ stops them again, at any moment. This folder holds the proof that nobody loses a
 | [two-copies.sh](two-copies.sh), [two_copies.py](two_copies.py) | The two copies test, with `move-data` |
 | [api-test](api-test) | Every call of the API, against the finished image |
 | [stand-in](stand-in) | Plays Accounts, Organizations, Contacts and Ting in tests |
-| [../../.github/workflows/pod.yml](../../.github/workflows/pod.yml) | Runs it all on GitHub, on ARM |
+| [../../.github/workflows/pod.yml](../../.github/workflows/pod.yml) | Runs the Rust tests on GitHub, on ARM. Started by hand, it also builds the image and runs the rest |
 
 ## Try two copies on your computer
 
@@ -44,7 +44,7 @@ names that is nowhere. It does not copy the database. Run it once more after the
 server is built for several copies at once: Postgres decides the order of changes, and copies tell each other about them.
 The Rust tests run up to three copies in one program and pass. Missing before `pod.yaml` may ask for more:
 
-1. `two-copies.sh IMAGE` passes with two containers. `pod.yml` runs it after the other tests, as "Two copies at once".
+1. `two-copies.sh IMAGE` passes with two containers. `pod.yml` runs it when started by hand, as "Two copies at once".
 2. `COPIES=2 api-test/run.sh IMAGE` passes: the requests go to the copies by turns.
 
 Then take out `update: stop_first` and raise `scale: max`. `test.sh` then runs both with two copies by itself.

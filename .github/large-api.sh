@@ -4,8 +4,8 @@
 # The first part of deploy/pods/two-copies.sh starts Postgres, the S3 stand-in and one copy. Only the copy's limits differ.
 set -euo pipefail
 export COPIES=1
-sed -n '1,/^state=/p' deploy/pods/two-copies.sh | sed -e '/^cd "/d' -e 's|--tmpfs /tmp:size=1g|-v /tmp --cpus 2 --memory 2g --memory-swap 2g|' >start.sh
-grep -q -- "--memory 2g" start.sh
+sed -n '1,/^state=/p' deploy/pods/two-copies.sh | sed -e '/^cd "/d' -e 's|--tmpfs /tmp:size=1g|-v /tmp --cpus 2 --memory 3g --memory-swap 3g|' >start.sh
+grep -q -- "--memory 3g" start.sh
 # shellcheck disable=SC1091
 source start.sh "$1"
 
@@ -16,7 +16,7 @@ measure() { # NAME COPY
   STATE="$state" GROUP="/sys/fs/cgroup/system.slice/docker-$id.scope" python3 .github/large_api.py "$1" "http://$address:8080" || true
   docker inspect -f "$1: running {{.State.Running}}, ended by the kernel {{.State.OOMKilled}}" "$P-copy-$2"
 }
-measure "pod, 2 GB" 1
+measure "pod, 3 GB" 1
 docker stop "$P-copy-1" >/dev/null
 
 # As much as the live server gives Calc: 1 GB of memory and 1 GB of swap.

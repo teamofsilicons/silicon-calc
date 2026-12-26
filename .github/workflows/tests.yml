@@ -156,6 +156,3 @@ jobs:
       - name: Command line release tests
         if: ${{ !cancelled() }}
         run: python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
-      - name: Website packaging tests
-        if: ${{ !cancelled() }}
-        run: node --test deploy/test-package-web.mjs

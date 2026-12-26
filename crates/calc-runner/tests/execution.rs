@@ -76,6 +76,8 @@ fn ods_and_pdf_use_real_office_conversion() {
         .export_file(&wb, Format::Pdf, &ExportOptions::default())
         .unwrap();
     assert!(pdf.starts_with(b"%PDF-"));
+    // Tags for every cell make a PDF 20 to 30 times larger, and LibreOffice needs far more memory for them.
+    assert!(!pdf.windows(15).any(|w| w == b"/StructTreeRoot"));
 }
 
 #[test]

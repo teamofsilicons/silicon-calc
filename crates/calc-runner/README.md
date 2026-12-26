@@ -15,8 +15,8 @@ Converts the file formats that the engine doesn't handle alone: Parquet, Apple N
 5. LibreOffice and Python run as separate processes in a sandbox (`sandbox.rs`): `sandbox-exec` on macOS, `bwrap` on
    Linux, and in containers, where `bwrap` is refused, the box of [`crates/confine`](../confine/src/lib.rs). They have no internet access and write only to a private folder that is deleted afterwards.
 
-By default a conversion may take 60 seconds, 2 GB of memory and 8 GB of disk. In the box of `crates/confine` it is 1 GB of memory for
-each process of LibreOffice, 2 GB for Python and 512 MB of disk, and one conversion runs at a time.
+By default a conversion may take 100 seconds, 2 GB of memory and 8 GB of disk. In the box of `crates/confine` it is 1.25 GB of memory for
+LibreOffice with all its processes, 2 GB for Python and 1.5 GB of disk, and one conversion runs at a time.
 
 ## Run and test
 

@@ -447,6 +447,7 @@ All three routes require a signed-in account and act only on that account:
 - `GET /v1/me/notifications` → `{"enabled": boolean}` queries the current Calc grant in Ting. It does not enable delivery.
 - `POST /v1/me/notifications` with `{}` → `{"enabled": true}` is the explicit Enable action. Calc exchanges the
   caller's Accounts access token for a User verification proof scoped to Ting's `subscriptions.register`, then registers that recipient.
+  Somebody who switched Calc off in Ting gets 409 `switched_off_in_ting`: only they can allow it again, in Ting's **Connections**.
 - `DELETE /v1/me/notifications` → `{"enabled": false}` revokes the caller's Calc grant. It does not change other apps' grants.
 
 Status queries and revocation use Calc App verification proofs with `subscriptions.read` and `subscriptions.revoke` respectively.
