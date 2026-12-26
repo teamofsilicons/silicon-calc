@@ -6,7 +6,9 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "next/pods": false
+      "next/pods": false,
+      "release/cli-*": false,
+      "build/cli-*": false
     }
   }
 }

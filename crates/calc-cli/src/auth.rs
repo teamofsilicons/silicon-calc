@@ -293,13 +293,25 @@ async fn exchange(accounts: &silicon_accounts_client::AccountsClient, slt: &str)
     })
 }
 
+/// Asks for a code to approve. The email makes invitations to that address work. Silicon Accounts refuses to share it when
+/// Calc's app doesn't list it among the details it asks for; then the sign-in goes on without it.
+async fn device_code(
+    accounts: &silicon_accounts_client::AccountsClient,
+    label: &str,
+) -> silicon_accounts_client::Result<silicon_accounts_client::DeviceAuthorization> {
+    match accounts.app_device_authorize(APP_ID, Some("email"), Some(label)).await {
+        Err(e) if e.is_code("invalid_scope") => accounts.app_device_authorize(APP_ID, None, Some(label)).await,
+        answer => answer,
+    }
+}
+
 async fn device_flow(
     ctx: &Ctx,
     accounts: &silicon_accounts_client::AccountsClient,
     label: &str,
     open: bool,
 ) -> CliResult<TokenResponse> {
-    let auth = accounts.app_device_authorize(APP_ID, Some("email"), Some(label)).await?;
+    let auth = device_code(accounts, label).await?;
     let link = auth.verification_uri_complete.clone().unwrap_or_else(|| auth.verification_uri.clone());
     let minutes = auth.expires_in.div_ceil(60);
     if ctx.json {
@@ -603,6 +615,31 @@ mod tests {
         assert!(check_stk("stk-59e5f08f3bbe").is_ok());
         assert_eq!(check_stk("stk-xyz").unwrap_err().code, "invalid_stk");
         assert!(check_stk("59e5f08f3bbe").is_err());
+    }
+
+    #[tokio::test]
+    async fn a_person_can_sign_in_when_accounts_does_not_share_the_email() {
+        use axum::{Json, Router, http::StatusCode};
+        for refuses in [true, false] {
+            let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let seen = asked.clone();
+            let accounts = Router::new().fallback(move |body: String| {
+                let email = body.contains("email");
+                seen.lock().unwrap().push(email);
+                async move {
+                    if email && refuses {
+                        return (StatusCode::BAD_REQUEST, Json(json!({"error": {"code": "invalid_scope", "message": "The scope 'email' isn't a detail this app asks for."}})));
+                    }
+                    (StatusCode::OK, Json(json!({"device_code": "d", "user_code": "WDJB-MJHT", "verification_uri": "https://accounts.example/device", "expires_in": 600, "interval": 5})))
+                }
+            });
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(listener, accounts).await });
+            let code = device_code(&accounts_client(&url).unwrap(), "calc on a test").await.unwrap();
+            assert_eq!(code.user_code, "WDJB-MJHT");
+            assert_eq!(*asked.lock().unwrap(), if refuses { vec![true, false] } else { vec![true] }, "the email is asked for first");
+        }
     }
 
     #[test]

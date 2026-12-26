@@ -50,7 +50,8 @@ def source_fingerprint(root=ROOT):
     for crate in ("calc-cli", "silicon-calc-client"):
         paths.extend(p for p in (root / "crates" / crate).rglob("*") if p.is_file())
     digest = hashlib.sha256()
-    for path in sorted(paths):
+    # The same order on every system: Windows sorts paths without regard to case.
+    for path in sorted(paths, key=lambda p: p.relative_to(root).as_posix()):
         digest.update(path.relative_to(root).as_posix().encode() + b"\0")
         digest.update(bytes.fromhex(sha256(path)))
     return digest.hexdigest()
