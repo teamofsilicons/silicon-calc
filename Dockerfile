@@ -10,12 +10,14 @@ FROM rust AS outline
 WORKDIR /src
 COPY . .
 RUN mkdir /outline && cp --parents Cargo.toml Cargo.lock $(find crates -name Cargo.toml -o -name '*.rs') /outline \
-  && find /outline -name '*.rs' -exec sh -c 'for f; do echo "fn main() {}" >"$f"; done' sh {} +
+  && find /outline -name '*.rs' -exec sh -c 'for f; do echo "fn main() { }" >"$f"; done' sh {} +
 
-FROM rust AS build
+FROM rust AS packages
 WORKDIR /src
 COPY --from=outline /outline .
 RUN cargo build --release --locked -p calc-api --bin calc-api --bin calc-preflight
+
+FROM packages AS build
 COPY . .
 RUN find crates -name '*.rs' -exec touch {} + \
   && cargo build --release --locked -p calc-api --bin calc-api --bin calc-preflight \

@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: pod-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
@@ -22,6 +18,10 @@ jobs:
     name: Rust tests
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 75
+    # At most two jobs at a time: one of these, which finishes before the next begins, and one image.
+    concurrency:
+      group: pod-${{ github.ref }}
+      cancel-in-progress: false
     services:
       postgres:
         image: postgres:18-alpine
@@ -52,11 +52,23 @@ jobs:
     name: Image and its tests
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
+    concurrency:
+      group: pod-image-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Apart, so that these 15 minutes are kept when Calc's own code doesn't compile.
+      - name: Build the packages Calc needs
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: packages
+          push: false
+          cache-from: type=gha,scope=packages
+          cache-to: type=gha,scope=packages,mode=max
       - name: Build the image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -64,7 +76,9 @@ jobs:
           push: false
           load: true
           tags: calc-server
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: |
+            type=gha,scope=packages
+            type=gha,scope=image
+          cache-to: type=gha,scope=image,mode=max
       - name: Test it
         run: deploy/pods/test.sh calc-server
