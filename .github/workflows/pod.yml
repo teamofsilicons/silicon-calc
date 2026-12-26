@@ -82,3 +82,7 @@ jobs:
           cache-to: type=gha,scope=image,mode=max
       - name: Test it
         run: deploy/pods/test.sh calc-server
+      # Not needed to go live with one copy. When this passes, deploy/pod.yaml may ask for more.
+      - name: Two copies at once
+        continue-on-error: true
+        run: deploy/pods/two-copies.sh calc-server
