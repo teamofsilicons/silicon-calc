@@ -1,5 +1,7 @@
 # Calc's part of the live server
 
+Last updated: 2026-12-26
+
 Since 2026-12-25 Calc runs on a server that it shares with other apps: `silicon-work-apps`, in AWS `us-east-1`,
 Ubuntu 24.04 on ARM64 with 2 GB of memory. The host in `us-west-2` that [PRODUCTION.md](../PRODUCTION.md),
 [production.json](../production.json) and [stack.json](../stack.json) describe is the previous one.
