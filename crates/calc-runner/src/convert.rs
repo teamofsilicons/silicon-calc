@@ -285,6 +285,12 @@ impl Runner {
             // Threads share their memory. Otherwise each reserves 64 MB, which counts as used.
             env.push(("MALLOC_ARENA_MAX".into(), "2".into()));
         }
+        // Without tags for the structure. Newer versions of LibreOffice write them by default, for every cell.
+        let convert_to = if output_ext == "pdf" {
+            r#"pdf:calc_pdf_Export:{"UseTaggedPDF":{"type":"boolean","value":"false"}}"#
+        } else {
+            output_ext
+        };
         let spawn = crate::sandbox::Spawn {
             program: program.clone(),
             args: vec![
@@ -295,7 +301,7 @@ impl Runner {
                 "--nodefault".into(),
                 "--norestore".into(),
                 "--convert-to".into(),
-                output_ext.into(),
+                convert_to.into(),
                 "--outdir".into(),
                 output.clone().into(),
                 input.into(),

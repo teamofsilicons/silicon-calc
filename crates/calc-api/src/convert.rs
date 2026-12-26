@@ -24,7 +24,7 @@ fn runner(cfg: &Config) -> Runner {
         cfg.runner_python.clone()
     };
     let mut config = RunnerConfig::new(python, SandboxMode::parse(&cfg.code_sandbox).unwrap_or(SandboxMode::Auto));
-    config.limits.timeout = cfg.code_timeout.min(Duration::from_secs(60));
+    config.limits.timeout = cfg.code_timeout.min(Duration::from_secs(100));
     Runner::new(config)
 }
 

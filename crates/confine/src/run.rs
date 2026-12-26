@@ -19,8 +19,10 @@ pub use crate::landlock::{LOWEST_VERSION, version as landlock_version};
 #[derive(Debug, Clone)]
 pub struct Limits {
     pub time: Duration,
-    /// Memory of each process (address space), in bytes.
+    /// Address space of each process, in bytes. Programs reserve far more of it than they use.
     pub memory: u64,
+    /// Memory all processes really use together, in bytes.
+    pub together: u64,
     /// The largest single file, in bytes.
     pub file: u64,
     /// Everything in the folder together, files that were deleted while still open included.
@@ -36,7 +38,25 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         const MB: u64 = 1024 * 1024;
-        Limits { time: Duration::from_secs(120), memory: 2048 * MB, file: 512 * MB, folder: 512 * MB, keep_free: 64 * MB, processes: 64, output: 512 * MB as usize }
+        Limits {
+            time: Duration::from_secs(120),
+            memory: 2048 * MB,
+            together: 2048 * MB,
+            file: 512 * MB,
+            folder: 512 * MB,
+            keep_free: 64 * MB,
+            processes: 64,
+            output: 512 * MB as usize,
+        }
+    }
+}
+
+impl Limits {
+    /// For LibreOffice. It reserves 400 MB for a single page already, and starts helpers (gpg, a shell that asks
+    /// for printers) that live for a moment. So neither what one process reserves nor their number says much;
+    /// what all of them really use does.
+    pub fn office() -> Self {
+        Limits { memory: 4 << 30, processes: 32, ..Limits::default() }
     }
 }
 
@@ -68,7 +88,7 @@ pub enum Error {
     /// The box can't be set up here, so nothing was run.
     NoBox(std::io::Error),
     TooLong,
-    /// It wrote, printed or started more than it may.
+    /// It used, wrote, printed or started more than it may.
     TooMuch(&'static str),
     Io(std::io::Error),
 }
