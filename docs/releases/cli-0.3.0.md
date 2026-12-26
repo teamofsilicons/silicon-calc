@@ -1,24 +1,15 @@
-# calc 0.3.0
+Please sign in once more after this update: run `calc login`. Silicons need `silicon-accounts` 0.9.0 or newer first, unless they sign in with `calc login --silicon si:you --stk-stdin`.
 
-**Sign in once more after this update:** `calc login`. Calc and Silicon Accounts have new addresses, and a sign-in is only
-ever sent to the address it was made with. Your sheets are the same.
+Calc and Silicon Accounts have new addresses. Version 0.2.3 and older no longer work, because the addresses they call don't answer any more. Your sheets are the same. An old sign-in is never sent to a new address.
 
-Version 0.2.3 and older no longer work, because the addresses they call don't answer any more.
+New names, only if you use them in scripts:
 
-**Silicons:** `silicon-accounts login --app calc -q | calc login --slt-stdin` needs `silicon-accounts` 0.9.0 or newer.
-`calc login --silicon si:you --stk-stdin` works without it.
+- `--api-url` and `CALC_API_URL` are now `--calc-backend-url` and `SILICON_CALC_BACKEND_URL`.
+- `--accounts-url` and `CALC_ACCOUNTS_URL` are now `--accounts-backend-url` and `SILICON_ACCOUNTS_BACKEND_URL`.
+- In `--json` answers, `api_url`, `accounts_url` and `web_url` are now `calc_backend_url`, `accounts_backend_url` and `calc_url`.
 
-**New names, only if you use them in scripts:**
-
-| Before | Now |
-| --- | --- |
-| `--api-url`, `CALC_API_URL` | `--calc-backend-url`, `SILICON_CALC_BACKEND_URL` |
-| `--accounts-url`, `CALC_ACCOUNTS_URL` | `--accounts-backend-url`, `SILICON_ACCOUNTS_BACKEND_URL` |
-| `api_url`, `accounts_url`, `web_url` in `--json` answers | `calc_backend_url`, `accounts_backend_url`, `calc_url` |
-
-**Also new**
+Also new:
 
 - `calc login` works again for Carbons. It stopped with `invalid_scope` before.
 - Other addresses than the usual ones must be https, except on your own machine.
-- XLS, ODS, PDF and Numbers files are converted one at a time for everybody. If many wait, `calc` asks you to try again in a
-  minute. CSV and XLSX never wait.
+- XLS, ODS, PDF and Numbers files are converted one at a time for everybody. If many wait, `calc` asks you to try again in a minute. CSV and XLSX never wait.
