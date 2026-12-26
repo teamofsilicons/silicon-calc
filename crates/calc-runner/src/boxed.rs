@@ -79,7 +79,13 @@ mod linux {
         read.extend(spawn.read.iter().chain(&spawn.exec).cloned());
         // LibreOffice reserves far more memory than it uses and starts short-lived helpers, so only what they all really use
         // together counts. Python starts nothing, so its limit is what it may reserve.
-        let most = spawn.limits.memory_bytes.min(2 << 30);
+        // `memory_limit` in deploy/pod.yaml must leave room for the server beside LibreOffice.
+        let largest = if spawn.desktop_converter {
+            1280 << 20
+        } else {
+            2 << 30
+        };
+        let most = spawn.limits.memory_bytes.min(largest);
         let fitting = if spawn.desktop_converter {
             Limits::office()
         } else {

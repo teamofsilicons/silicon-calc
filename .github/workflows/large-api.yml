@@ -1,0 +1,37 @@
+# Large sheets through the whole server, with the memory of its pod. Only for the branch next/office-server.
+name: Large sheets with the server
+
+on:
+  push:
+    branches: [next/office-server]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: large-api
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          tags: calc-server
+          cache-from: |
+            type=gha,scope=packages
+            type=gha,scope=image
+      - name: Measure
+        run: |
+          set -o pipefail
+          timeout 5400 bash .github/large-api.sh calc-server 2>&1 | tee results.txt
+          grep -q "^RESULT" results.txt
