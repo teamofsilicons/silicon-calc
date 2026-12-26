@@ -334,6 +334,49 @@ def load(how, seconds, *copies):
     print(f"The viewer opened {viewer.opened} streams and saw all {head} changes once and in order")
 
 
+def bring_in(copy, title, content):
+    """Opens a file as the website does, in parts, and answers the new sheet."""
+    job, part = str(uuid.uuid4()), 1 << 20
+    calc(copy, "PUT", f"/imports/{job}", {"filename": f"{title}.csv", "size": len(content), "sheet": None})
+    for n in range(0, len(content), part):
+        calc(copy, "POST", f"/imports/{job}/chunks/{n // part}", content[n : n + part])
+    calc(copy, "POST", f"/imports/{job}/start", {})
+    wait("the import", lambda: calc(copy, "GET", f"/imports/{job}")["state"] == "completed", 120)
+    return calc(copy, "GET", f"/imports/{job}")["result"]["sheet"]
+
+
+def download(copy, sheet, kind):
+    began = time.time()
+    status, content = request("GET", f"http://{host(copy)}/v1/sheets/{sheet}/download?format={kind}", token=STATE["ada"]["token"], raw=True, timeout=200)
+    assert status == 200, f"{kind} from copy {copy}: {status} {content[:300]}"
+    assert kind != "pdf" or content.startswith(b"%PDF"), content[:100]
+    return time.time() - began
+
+
+def convert(*copies):
+    """Several people download files from every copy at the same moment. two-copies.sh counts who converts."""
+    sheet, took, failed = bring_in(copies[0], "Files", b"\n".join(b"%d,Customer %d,%d.5" % (n, n, n * 7) for n in range(20_000))), [], []
+
+    def one(copy, kind):
+        try:
+            took.append(download(copy, sheet, kind))
+        except (AssertionError, OSError) as e:
+            failed.append(repr(e))
+
+    people = [threading.Thread(target=one, args=(copy, kind)) for copy in copies for kind in ("pdf", "ods", "xls")]
+    [p.start() for p in people]
+    [p.join() for p in people]
+    assert not failed, failed
+    print(f"{len(took)} files were converted, the first after {min(took):.0f} s, the last after {max(took):.0f} s")
+
+
+def finish(copy):
+    """A long conversion, during which two-copies.sh stops the copy."""
+    sheet = bring_in(copy, "Long", b"\n".join(b",".join(b"%d" % (n * c) for c in range(1, 21)) for n in range(65_000)))
+    print("The long conversion begins", flush=True)
+    print(f"It took {download(copy, sheet, 'pdf'):.0f} s, and the file arrived")
+
+
 def snapshot(*copies):
     answers = []
     for copy in copies:

@@ -79,7 +79,7 @@ async fn receive(state: &AppState, body: Body) -> ApiResult<Uploaded> {
 async fn parse(state: &AppState, body: Body, name: String) -> ApiResult<Imported> {
     let upload = receive(state, body).await?;
     let bytes = tokio::fs::read(&upload.0).await.map_err(ApiError::internal)?;
-    convert::open(state, bytes, name).await
+    convert::open(state, bytes, name, false).await
 }
 
 async fn import_sheet(
@@ -217,20 +217,26 @@ async fn download(
     Path(path): Path<LinePath>,
     QueryParams(query): QueryParams<Download>,
 ) -> ApiResult<Response> {
-    let access = perms::sheet_access(&state, caller.as_ref(), &path.sheet).await?;
-    let line = code::handle(&state, caller.as_ref(), &path, false).await?;
-    let wb = if let Some(version) = query.version {
-        lines::workbook_at(&state, &line.line_id, version).await?
-    } else {
-        line.read(|wb, _| wb.clone()).await?
-    };
-    let wb = match &access.tab_ids { Some(ids) => wb.project_tabs(ids), None => wb };
+    let mut access = perms::sheet_access(&state, caller.as_ref(), &path.sheet).await?;
+    let mut line = code::handle(&state, caller.as_ref(), &path, false).await?;
     let format = Format::from_extension(&query.format).ok_or_else(|| {
         ApiError::invalid_field(
             "format",
             "Choose xlsx, ods, pdf, html, csv, tsv, xls, numbers, json or parquet.",
         )
     })?;
+    let turn = convert::turn(&state, format).await?;
+    if turn.is_some() {
+        // That may have taken a minute; sharing and trash may have changed.
+        access = perms::sheet_access(&state, caller.as_ref(), &path.sheet).await?;
+        line = code::handle(&state, caller.as_ref(), &path, false).await?;
+    }
+    let wb = if let Some(version) = query.version {
+        lines::workbook_at(&state, &line.line_id, version).await?
+    } else {
+        line.read(|wb, _| wb.clone()).await?
+    };
+    let wb = match &access.tab_ids { Some(ids) => wb.project_tabs(ids), None => wb };
     let tab = query
         .tab
         .as_ref()
@@ -240,7 +246,7 @@ async fn download(
         tab,
         values_only: format == Format::Json && !query.formulas,
     };
-    let bytes = convert::save(&state, wb, format, options).await?;
+    let bytes = convert::save(&state, wb, format, options, turn).await?;
     let title: String = access
         .sheet
         .title

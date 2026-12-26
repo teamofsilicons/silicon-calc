@@ -21,7 +21,7 @@ You need Docker and nothing else:
 
 It builds the image (the first time 10 to 30 minutes), starts Postgres, an S3 stand-in, the services Calc asks and two copies
 of Calc with a read-only disk, and prints what it checked. It removes everything it started at the end. With `COPIES=1` it
-stops, kills and restarts a single copy instead. `test.sh` does that by itself when `pod.yaml` says `update: stop_first`.
+stops, kills and restarts a single copy instead.
 
 ## The server's commands
 
@@ -34,20 +34,15 @@ stops, kills and restarts a single copy instead. `test.sh` does that by itself w
 `move-data` stops at the first difference: a damaged file, a file the bucket has with other contents, or a file the database
 names that is nowhere. It does not copy the database. Run it once more after the old server has stopped.
 
-## Not possible on the first day
+## Several copies
 
-- **An update nobody notices.** With one copy (see below) Calc is away while the old copy stops and the new one starts.
+`pod.yaml` asks for 1 to 6 copies. One is enough when it is quiet. At an update the new copy starts first, and the old one
+stops after it. Postgres decides the order of changes, and copies tell each other about them.
 
-## One copy for now
-
-`pod.yaml` says `update: stop_first` and at most one copy: at an update the old copy stops, then the new one starts. The
-server is built for several copies at once: Postgres decides the order of changes, and copies tell each other about them.
-The Rust tests run up to three copies in one program and pass. Missing before `pod.yaml` may ask for more:
-
-1. `two-copies.sh IMAGE` passes with two containers. `pod.yml` runs it when started by hand, as "Two copies at once".
-2. `COPIES=2 api-test/run.sh IMAGE` passes: the requests go to the copies by turns.
-
-Then take out `update: stop_first` and raise `scale: max`. `test.sh` then runs both with two copies by itself.
+- **`test.sh` runs everything with two copies.** `COPIES=1` before it does the same with a single one.
+- **A stopping copy finishes what it was asked**, for up to 175 seconds, because a conversion can wait 60 seconds for its
+  turn and then take 100. Without one it ends after a few seconds. `stop_seconds` in `pod.yaml` must stay a little longer.
+- **An import goes on in another copy** when the one that works on it stops or dies.
 
 ## What surprises people
 
@@ -55,7 +50,11 @@ Then take out `update: stop_first` and raise `scale: max`. `test.sh` then runs b
   ([`crates/confine`](../../crates/confine/src/lib.rs)): no network, no other files, no other processes. It needs no extra
   rights, but Linux 5.19 or newer with Landlock switched on: `cat /sys/kernel/security/lsm` must name `landlock`. Without it
   Calc says so at its start and in its answer, and everything else works. Never set `CALC_CODE_SANDBOX=off` on a server.
-- **Conversions wait for each other.** A copy runs one LibreOffice or Python at a time, so that its memory is enough.
+- **Conversions wait for each other.** Among all copies one LibreOffice or Python runs at a time (the turn `converter` in
+  Postgres), because several copies can share one small server. Whoever waits longer than a minute gets 503 with
+  `Retry-After`. CSV, XLSX, JSON and Parquet never wait. More copies therefore don't make conversions faster.
+- **Each copy keeps the sheets it uses in memory**, for 10 minutes after the last use. A sheet of 2.6 million cells takes 0.4 to
+  0.7 GB in every copy that was asked for it.
 - **Without `SILICON_TING_BACKEND_URL` notifications go to the real Ting.** A practice pod must get an address that leads
   nowhere, such as `https://ting.invalid`. Notifications then wait, and everything else works.
 - **Postgres must be reached directly.** Copies tell each other about changes with `LISTEN/NOTIFY`, which doesn't work

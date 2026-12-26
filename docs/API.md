@@ -367,6 +367,8 @@ Excel and Google Sheets do not execute this metadata; importing or resaving thro
 The metadata is source preservation for direct reimport, not a full backup of permissions, history or every format feature.
 HTML is a self-contained, escaped table view of calculated values and basic cell formatting, with no executable scripts.
 
+XLS, ODS, PDF and Numbers files are converted one at a time for everybody. A request that waited a minute for its turn answers
+`503 unavailable` with `Retry-After`; send it again. Other formats never wait.
 XLS and ODS imports and XLS/ODS/PDF downloads require LibreOffice on the service. Numbers defaults to
 sandboxed `numbers-parser`, whose writer cannot preserve formulas and returns a conversion error when they
 are present. The optional macOS native Numbers bridge preserves formulas through XLSX and requires an

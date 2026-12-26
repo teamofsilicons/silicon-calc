@@ -47,8 +47,9 @@ use tower_http::{limit::RequestBodyLimitLayer, trace::TraceLayer};
 
 use crate::{accounts::Accounts, blobs::Blobs, config::Config, state::AppState};
 
-/// How long a stopping copy of the service has in all.
-const STOP_WITHIN: Duration = Duration::from_secs(25);
+/// How long a stopping copy of the service has in all: enough for a conversion that waits for its turn first. Without one
+/// it ends after a few seconds. `stop_seconds` in deploy/pod.yaml is a little longer.
+const STOP_WITHIN: Duration = Duration::from_secs(175);
 
 /// Connects to everything and builds the shared state. `db::migrate` ran before.
 pub async fn build_state(cfg: Config) -> anyhow::Result<AppState> {

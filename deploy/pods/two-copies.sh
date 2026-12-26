@@ -131,6 +131,27 @@ check wait-for-copies 3 4
 after="$(check snapshot 3 4)"
 [ "$before" = "$after" ] && echo "The same $(printf '%s' "$after" | wc -c | tr -d ' ') characters of answers as before" || { echo "before: $before"; echo "after:  $after"; exit 1; }
 check still-works 3 4
+echo "== 6. One conversion at a time among all copies"
+log="$(mktemp)"
+check convert 3 4 >"$log" 2>&1 & converting=$!
+converts() { docker top "$P-copy-$1" -o pid,comm 2>/dev/null | grep -q soffice; }
+seen=0; before=no; both=0
+while kill -0 "$converting" 2>/dev/null; do
+  now=no
+  if converts 3; then seen=$((seen + 1)); if converts 4 && converts 3; then now=yes; fi; elif converts 4; then seen=$((seen + 1)); fi
+  # Twice in a row: one may end and the other begin while we look.
+  [ "$now$before" != yesyes ] || both=$((both + 1))
+  before=$now; sleep 0.05
+done
+wait "$converting" || { cat "$log"; exit 1; }
+cat "$log"; echo "Looked $seen times while a copy converted; both did $both times"
+if [ "$seen" = 0 ] || [ "$both" != 0 ]; then exit 1; fi
+echo "== 7. A copy that stops finishes its conversion"
+check finish 3 >"$log" 2>&1 & converting=$!
+for n in $(seq 1200); do ! { grep -q begins "$log" && converts 3; } || break; [ "$n" != 1200 ] || { cat "$log"; exit 1; }; sleep 0.1; done
+sleep 1; from=$(date +%s); docker kill -s TERM "$P-copy-3" >/dev/null; code=$(docker wait "$P-copy-3")
+wait "$converting" || { cat "$log"; exit 1; }
+cat "$log"; rm -f "$log"; echo "Copy 3 ended $(( $(date +%s) - from )) s after SIGTERM with exit code $code"; [ "$code" = 0 ]
 fi
 
 echo "== move-data: from the folder of an old server to the bucket"
