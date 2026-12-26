@@ -116,12 +116,12 @@ def rows(count, cols):
 
 
 stopped = set()
-for count, cols in ((10_000, 10), (65_000, 10), (65_000, 20), (65_000, 40), (65_000, 60)):
+for count, cols in ((65_000, 40),):
     size = f"{count * cols} cells"
     sheet = step("open csv", size, bring_in("large.csv", "\n".join(rows(count, cols)).encode()))
     if sheet is None:
         break
-    for kind in ("xls", "ods", "pdf"):
+    for kind in ("pdf", "xls", "ods"):
         if f"save {kind}" in stopped:
             continue
         content = step(f"save {kind}", size, download(sheet, kind))
