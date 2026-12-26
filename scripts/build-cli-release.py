@@ -65,9 +65,12 @@ def native_smoke(binary, target, version):
         package.run([str(binary), "--help"], env=env, stdout=subprocess.DEVNULL)
         package.run([str(binary), "docs", "sharing"], env=env, stdout=subprocess.DEVNULL)
         package.run([str(binary), "accounts", "--json"], env=env, stdout=subprocess.DEVNULL)
+        status = package.run([str(binary), "login", "status", "--json"], env=env, capture_output=True, text=True)
+        if json.loads(status.stdout).get("authenticated") is not False:
+            raise ValueError("A fresh installation must start signed out")
         if list(Path(home).iterdir()):
             raise ValueError("Read-only CLI smoke unexpectedly wrote into the fresh home")
-    return {"status": "passed", "commands": ["--version", "--help", "docs sharing", "accounts --json"]}
+    return {"status": "passed", "commands": ["--version", "--help", "docs sharing", "accounts --json", "login status --json"]}
 
 
 def main():
