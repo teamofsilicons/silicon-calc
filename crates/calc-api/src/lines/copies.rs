@@ -1,7 +1,7 @@
 //! Forked lines and three-way merges into their parent.
 
 use super::{
-    LineEvent, OpKind,
+    OpKind,
     ctx::{LineCtx, LinePath, both},
     task::{Job, blocking},
     versions, view,
@@ -68,10 +68,10 @@ async fn answer(state: &AppState, id: &str) -> ApiResult<Value> {
     Ok(render(state, row).await)
 }
 async fn publish(state: &AppState, ctx: &LineCtx, copy: Value) -> ApiResult<()> {
-    let event = LineEvent::Copy(json!({"copy":copy}));
-    ctx.handle(state).await?.publish(event.clone());
+    let event = json!({"copy":copy});
+    crate::live::tell(state, &ctx.line.id, "copy", event.clone()).await;
     if let Some(parent) = &ctx.line.parent_id {
-        state.lines.open(state, parent).await?.publish(event);
+        crate::live::tell(state, parent, "copy", event).await;
     }
     Ok(())
 }
@@ -142,7 +142,7 @@ async fn create(
         .await?;
     tx.commit().await?;
     let copy = answer(&state, &id).await?;
-    handle.publish(LineEvent::Copy(json!({"copy":copy})));
+    crate::live::tell(&state, &ctx.line.id, "copy", json!({"copy":copy})).await;
     Ok((StatusCode::CREATED, Json(copy)))
 }
 async fn rename(

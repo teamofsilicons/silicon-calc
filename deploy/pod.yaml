@@ -1,0 +1,41 @@
+# What Calc's server needs from the infrastructure. Format: the same for all our projects. See deploy/pods/README.md.
+name: calc
+group: app
+host: backend.calc.teamofsilicons.com
+serve: ["/server", "serve"]
+migrate: ["/server", "migrate"]
+port: 8080
+needs:
+  # LISTEN/NOTIFY carries live edits between copies, so the address must lead straight to Postgres, not through a proxy
+  # that shares connections (PgBouncer, RDS Proxy).
+  postgres: true
+  files:
+    - name: files
+      holds: Contents of changes, snapshots of sheets and uploaded parts of imports, named by their SHA-256
+      env: CALC_FILES_BUCKET                 # needs s3:GetObject, PutObject, DeleteObject, and ListBucket (else a missing file looks forbidden)
+      browser: false
+  valkey: false
+  other: []
+env:
+  SILICON_ACCOUNTS_BACKEND_URL: Where Accounts answers
+  SILICON_TING_BACKEND_URL: Where Ting answers. Without it no notifications are sent and everything else works
+  SILICON_CONTACTS_BACKEND_URL: Where Contacts answers
+  SILICON_ORGANIZATIONS_BACKEND_URL: Where Organizations answers
+  SILICON_CALC_URL: Where Calc's pages are, for links and to know its own pages
+  CALC_DATABASE_CONNECTIONS: Most database connections of one copy (5), the one for live messages included
+  CALC_THREADS: Threads that answer requests (2)
+  CALC_STOP_DELAY_SECONDS: How long a stopping copy still takes requests after /readyz says no (5)
+  CALC_LOG: What is logged (info,sqlx=warn)
+secrets: [CALC_DATABASE_URL, CALC_APP_SECRET]
+optional: [SILICON_ACCOUNTS_BACKEND_URL, SILICON_TING_BACKEND_URL, SILICON_CONTACTS_BACKEND_URL, SILICON_ORGANIZATIONS_BACKEND_URL,
+  SILICON_CALC_URL, CALC_DATABASE_CONNECTIONS, CALC_THREADS, CALC_STOP_DELAY_SECONDS, CALC_LOG]
+# No practice_stand_ins: without an address for Ting nothing is sent, and CALC_APP_SECRET must be one the practice Accounts knows.
+calls: [accounts, ting, contacts, organizations]
+size: { cpu: 250m, memory: 512Mi, memory_limit: 2Gi, tmp: 2Gi }   # a large sheet or file is held in memory while it is worked on
+scale: { min: 1, max: 6, cpu_percent: 70 }
+max_request_mb: 500
+max_request_seconds: 120
+stop_seconds: 30
+live_connections: true
+jobs: []
+data_today: postgres on the server, and files on its disk (move-data copies the files)

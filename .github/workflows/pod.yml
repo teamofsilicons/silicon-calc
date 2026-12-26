@@ -1,0 +1,62 @@
+# The Rust tests, and the server's image for pods with all its tests, on ARM as in production. Nothing is uploaded.
+name: Pod
+
+on:
+  push:
+    branches: [next/pods]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pod-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  rust:
+    name: Rust tests
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5482:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.98.0"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - name: Compile
+        run: cargo test -p calc-api -p calc-runner -p calc-ting --locked --no-run
+      - name: Tests
+        env:
+          CALC_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5482/postgres
+        run: cargo test -p calc-api -p calc-runner -p calc-ting --locked --no-fail-fast
+
+  image:
+    name: Image and its tests
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -t calc-server .
+      - name: Test it
+        run: deploy/pods/test.sh calc-server

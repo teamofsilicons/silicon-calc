@@ -261,12 +261,17 @@ A write to a protected range answers 403 `protected` naming the protection. A fo
   Events (each `data:` is JSON):
   - `change`: `{"version", "by": Account, "at", "changes": [Change], "cells": [Cell…]}` — `cells` holds the new
     contents of up to 2,000 changed cells (same shape as the cells answer), otherwise it is omitted and viewers
-    reload the ranges in `changes`. Events since `since` are replayed first (up to 1,000; beyond that a `reset`
+    reload the ranges in `changes`. `overwrote` as in the answer to edits, when the change replaced someone's newer
+    values. Events since `since` are replayed first (up to 1,000; beyond that a `reset`
     event tells the viewer to reload everything).
   - `presence`: `{"viewers": [{"account": Account, "tab": 1, "range": "B2", "client_id", "seen_at"}]}`.
   - `comment`: `{"thread": Thread}` when a thread is created, replied to, edited, resolved or reopened.
   - `copy`: `{"copy": Copy}` when a copy of this line is made, merged or deleted.
   - `ping` every 20 seconds.
+  - `closing`: `{"retry_ms": 800}`, then the stream ends: this copy of the service stops. Open the stream again after
+    that pause, with the last version you saw; another copy answers.
+- Any number of copies of the service may run. What is saved on one can be read on all at once, and viewers hear of it on
+  whichever copy holds their stream. Changes made on other copies come without `cells`.
 - `POST {line}/events/pass` → a pass for this stream (see Passes).
 - `POST {line}/presence` `{"tab": 1, "range": "B2", "client_id": "…"}` → 204 (expires after 45 seconds).
 
@@ -486,6 +491,8 @@ A reconnect opens and binds a new receiver before reconciling receipts. Old sess
 retargeted; `session_gone` is terminal. Disconnect removes the lease; a 45-second expiry covers process crashes.
 The service renews leases and checks Calc credentials every 15 seconds, with at most eight observers per account.
 Ting `blocked` receipts are stored as terminal `blocked` outbox rows, not retried or reported as delivered.
+When a person turned Calc off in Ting or never allowed it, Ting refuses the notification (`recipient_not_registered`). It is
+then marked `failed` and never sent again, also not when they allow Calc later.
 
 Migration updates only old notification rows with zero send attempts. Previously attempted or accepted bodies
 and keys are preserved; unsupported old pending requests become failed and require sent-history reconciliation

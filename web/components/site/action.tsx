@@ -1,26 +1,15 @@
 /**
- * A plain link that looks like an Arc button, for the public pages (server-rendered, no client router): the same
- * variants and sizes as <Button>, the same squircle.
+ * A plain link that looks like a button, for the public pages (server-rendered, no client router): Silicon UI's
+ * ButtonLink with the squircle fallback for browsers without corner-shape (data-sq). Words made of several pieces go in
+ * as one string (`Sign in to ${name}`): each piece would get its own gap.
  *
  *   <Action href="/docs">Read the docs</Action>
  *   <Action href="/docs/apps/start/publish" variant="secondary">Publish an app</Action>
  */
-import type { AnchorHTMLAttributes, ReactNode } from "react";
-import buttonStyles from "@/components/silicon-ui/button/button.module.css";
-import linkStyles from "@/components/foundation/button-link.module.css";
+import { ButtonLink, type ButtonLinkProps } from "@teamofsilicons/silicon-ui/button-link";
 
-export interface ActionProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
-  href: string;
-  variant?: "primary" | "secondary" | "ghost";
-  size?: "sm" | "md" | "lg";
-  children: ReactNode;
-}
+export type ActionProps = Omit<ButtonLinkProps, "as">;
 
-export function Action({ href, variant = "primary", size = "md", className, children, ...rest }: ActionProps) {
-  const classes = [buttonStyles.button, buttonStyles[variant], buttonStyles[size], linkStyles.link, className].filter(Boolean).join(" ");
-  return (
-    <a {...rest} href={href} data-sq="surface" data-variant={variant} className={classes}>
-      <span className={linkStyles.content}>{children}</span>
-    </a>
-  );
+export function Action(props: ActionProps) {
+  return <ButtonLink data-sq="surface" {...props} />;
 }

@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import {
   DropdownMenuContent, DropdownMenuItem, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
-} from "@/components/silicon-ui/dropdown-menu/dropdown-menu";
+} from "@teamofsilicons/silicon-ui/dropdown-menu";
 import { colName } from "@/lib/sheet/address";
 import { useEditor } from "./editor-context";
 import styles from "./editor.module.css";

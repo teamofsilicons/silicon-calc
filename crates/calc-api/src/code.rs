@@ -12,10 +12,10 @@ use axum::{
     routing::post,
 };
 use calc_engine::{CellPos, Op, TabId, Workbook, model::CodeSource};
-use calc_runner::{OutColumn, RunError, RunOutput, Runner, RunnerConfig, SandboxMode};
+use calc_runner::{OutColumn, RunOutput};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{sync::Mutex, time::Duration};
+use std::sync::Mutex;
 
 #[derive(Clone, Deserialize)]
 pub(crate) struct LinePath {
@@ -38,31 +38,6 @@ pub(crate) fn both(
 
 pub fn router() -> Router<AppState> {
     both(Router::new(), "/run", post(run))
-}
-
-pub(crate) fn runner(state: &AppState) -> Runner {
-    let python = if state.cfg.runner_python == "python3" {
-        let local = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.dev/runner-venv/bin/python");
-        if local.exists() {
-            local.to_string_lossy().into_owned()
-        } else {
-            state.cfg.runner_python.clone()
-        }
-    } else {
-        state.cfg.runner_python.clone()
-    };
-    let mut config = RunnerConfig::new(
-        python,
-        SandboxMode::parse(&state.cfg.code_sandbox).unwrap_or(SandboxMode::Auto),
-    );
-    config.limits.timeout = state.cfg.code_timeout.min(Duration::from_secs(60));
-    Runner::new(config)
-}
-
-pub(crate) fn runner_error(error: RunError) -> ApiError {
-    ApiError::unprocessable("code_failed", error.message, error.hint)
-        .with_details(json!({"stderr":error.stderr,"stdout":error.stdout,"line":error.line}))
 }
 
 pub(crate) async fn handle(

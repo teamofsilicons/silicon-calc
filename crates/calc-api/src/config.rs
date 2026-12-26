@@ -20,8 +20,14 @@ pub struct Config {
     pub app_secret: String,
     /// `SILICON_CALC_URL`: Calc's pages, for links in answers and notifications.
     pub web_url: String,
-    /// `CALC_BLOB_DIR`: where operation payloads and snapshots are kept (default `.dev/blobs`).
+    /// `CALC_DATABASE_CONNECTIONS` (default 5): the most connections this copy of the service opens.
+    pub database_connections: u32,
+    /// `CALC_FILES_BUCKET`: the S3 bucket for operation payloads, snapshots and uploaded parts.
+    pub files_bucket: Option<String>,
+    /// `CALC_BLOB_DIR`: the folder for the same without a bucket (default `.dev/blobs`). Only for one copy of the service.
     pub blob_dir: PathBuf,
+    /// `CALC_STOP_DELAY_SECONDS` (default 5): how long a stopping copy still takes requests after `/readyz` says no.
+    pub stop_delay: Duration,
     /// `SILICON_TING_BACKEND_URL`. Without it notifications are kept and marked as not sent. This one and the next two
     /// have a default only with the default Accounts: they take tokens and proofs from Accounts, and those of another
     /// Accounts must not be sent to services that don't belong to it.
@@ -49,6 +55,25 @@ pub struct Config {
     pub allow_http: bool,
 }
 
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
+}
+
+/// `CALC_DATABASE_URL`, for the commands that need no other setting.
+pub fn database_url() -> anyhow::Result<String> {
+    env("CALC_DATABASE_URL").context("CALC_DATABASE_URL is not set: give the Postgres URL")
+}
+
+pub fn blob_dir() -> PathBuf {
+    PathBuf::from(env("CALC_BLOB_DIR").unwrap_or_else(|| ".dev/blobs".into()))
+}
+
+/// `CALC_THREADS` (default 2): threads that answer requests.
+pub fn threads() -> anyhow::Result<usize> {
+    let given = env("CALC_THREADS").unwrap_or_else(|| "2".into());
+    given.parse().ok().filter(|n| (1..=256).contains(n)).with_context(|| format!("CALC_THREADS={given} is not a number from 1 to 256"))
+}
+
 /// The most cells one edit request may change (docs/API.md, `/v1/meta` limits).
 pub const MAX_CELLS_PER_EDIT: usize = 200_000;
 
@@ -74,7 +99,7 @@ impl Config {
         let allow_http = accounts_backend_url.starts_with("http://");
         let secs = |name: &str, default: u64| -> anyhow::Result<u64> {
             match var(name) {
-                Some(v) => v.parse().with_context(|| format!("{name}={v} is not a number of seconds")),
+                Some(v) => v.parse().with_context(|| format!("{name}={v} is not a whole number")),
                 None => Ok(default),
             }
         };
@@ -85,6 +110,9 @@ impl Config {
             app_id: var("CALC_APP_ID").unwrap_or_else(|| "calc".into()),
             app_secret,
             web_url: CALC_PAGES.or_default(var).map_err(|e| anyhow!(e))?,
+            database_connections: u32::try_from(secs("CALC_DATABASE_CONNECTIONS", 5)?).unwrap_or(u32::MAX).max(3),
+            files_bucket: var("CALC_FILES_BUCKET"),
+            stop_delay: Duration::from_secs(secs("CALC_STOP_DELAY_SECONDS", 5)?.min(15)),
             blob_dir: PathBuf::from(var("CALC_BLOB_DIR").unwrap_or_else(|| ".dev/blobs".into())),
             contacts_url: connected(CONTACTS_BACKEND)?,
             organizations_url: connected(ORGANIZATIONS_BACKEND)?,

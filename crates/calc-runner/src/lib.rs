@@ -39,17 +39,21 @@ pub enum SandboxMode {
     Auto,
     MacOs,
     Bwrap,
+    /// Landlock and a seccomp filter, set by the converter's own process before it starts. For containers, where `bwrap`
+    /// is refused.
+    Landlock,
     /// No sandbox for converters. For local development only.
     Off,
 }
 
 impl SandboxMode {
-    /// `auto`, `macos`, `bwrap` or `off` (what `CALC_CODE_SANDBOX` holds).
+    /// `auto`, `macos`, `bwrap`, `landlock` or `off` (what `CALC_CODE_SANDBOX` holds).
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s.trim().to_ascii_lowercase().as_str() {
             "" | "auto" => Self::Auto,
             "macos" | "sandbox-exec" | "seatbelt" => Self::MacOs,
             "bwrap" | "bubblewrap" | "linux" => Self::Bwrap,
+            "landlock" => Self::Landlock,
             "off" | "none" | "0" | "false" => Self::Off,
             _ => return None,
         })

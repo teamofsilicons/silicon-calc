@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Input } from "@/components/silicon-ui/input/input";
-import { Button } from "@/components/silicon-ui/button/button";
+import { Input } from "@teamofsilicons/silicon-ui/input";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import { recordVisit } from "@/lib/calc/api";
 import { ApiError } from "@/lib/errors";
 import styles from "./editor.module.css";

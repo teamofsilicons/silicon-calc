@@ -420,8 +420,9 @@ export class SheetSession {
         window.location.reload();
       }
     });
-    // 1 s, 2 s, 4 s … at most 15 s; the next stream starts from the last version seen.
-    const wait = Math.min(15_000, 1000 * 2 ** Math.min(this.retry, 4));
+    // 1 s, 2 s, 4 s … at most 15 s, a little different for everyone, so that a stopping server's viewers don't all come back
+    // at once. The next stream starts from the last version seen.
+    const wait = Math.min(15_000, 1000 * 2 ** Math.min(this.retry, 4)) * (0.6 + Math.random() * 0.8);
     this.retry++;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = setTimeout(() => this.connect(), wait);

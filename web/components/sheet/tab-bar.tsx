@@ -9,10 +9,10 @@ import { forwardRef, useEffect, useMemo, useRef, useState, type ComponentPropsWi
 import { ArrowLeft, ArrowRight, Braces, ChevronDown, Palette, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   DropdownMenuContent, DropdownMenuItem, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
-} from "@/components/silicon-ui/dropdown-menu/dropdown-menu";
-import { Tooltip } from "@/components/silicon-ui/tooltip/tooltip";
-import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
-import { HoldToConfirm } from "@/components/silicon-ui/hold-to-confirm/hold-to-confirm";
+} from "@teamofsilicons/silicon-ui/dropdown-menu";
+import { Tooltip } from "@teamofsilicons/silicon-ui/tooltip";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
+import { HoldToConfirm } from "@teamofsilicons/silicon-ui/hold-to-confirm";
 import type { Tab } from "@/lib/calc/types";
 import { notify } from "@/lib/notify";
 import { useControllerRevision, useSessionRevision } from "@/lib/sheet/react";

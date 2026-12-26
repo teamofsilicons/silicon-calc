@@ -13,11 +13,11 @@ import {
 } from "lucide-react";
 import {
   DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/silicon-ui/dropdown-menu/dropdown-menu";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/silicon-ui/popover/popover";
-import { ColorPicker } from "@/components/silicon-ui/color-picker/color-picker";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Tooltip } from "@/components/silicon-ui/tooltip/tooltip";
+} from "@teamofsilicons/silicon-ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@teamofsilicons/silicon-ui/popover";
+import { ColorPicker } from "@teamofsilicons/silicon-ui/color-picker";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Tooltip } from "@teamofsilicons/silicon-ui/tooltip";
 import type { BorderStyle, HAlign, VAlign } from "@/lib/calc/types";
 import { colName } from "@/lib/sheet/address";
 import { adjustDecimals, NUMBER_FORMATS, presetOf } from "@/lib/sheet/number-formats";

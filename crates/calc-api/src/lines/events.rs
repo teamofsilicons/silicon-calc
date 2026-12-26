@@ -3,10 +3,14 @@
 //! A viewer subscribes to the line's events before the line's version is read, so nothing published in between is
 //! missed; changes since `since` are replayed first (from memory when the line still holds them, else from the
 //! operations log, up to 1,000; further behind, a `reset` tells the viewer to reload everything). A `ping` comes
-//! every 20 seconds. When the line closes in memory (it was rebuilt or the service is stopping) the stream ends and
-//! the viewer reconnects with the last version it saw.
+//! every 20 seconds. When the line closes in memory the stream ends and the viewer reconnects with the last version it
+//! saw. When this copy of the service stops, a `closing` event says so first.
+//!
+//! What other copies of the service do to the line arrives through `live`. Who is looking is in `line_presence`.
 
 use std::{convert::Infallible, time::Duration};
+
+use uuid::Uuid;
 
 use axum::{
     Router,
@@ -23,9 +27,9 @@ use time::OffsetDateTime;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::{
-    LineEvent,
+    LineEvent, LineHandle,
     ctx::{LineCtx, LinePath, both},
-    registry::{PRESENCE_TTL, Presence, Shared},
+    registry::PRESENCE_TTL,
     store, view,
 };
 use crate::{
@@ -47,9 +51,26 @@ pub(crate) fn router() -> Router<AppState> {
     both(r, "/presence", post(presence))
 }
 
-/// `{"viewers": [{"account", "tab", "range", "client_id", "seen_at"}]}`: who is looking at the line now.
-pub(crate) async fn presence_event(app: &AppState, shared: &Shared) -> Value {
-    let viewers = shared.viewers();
+/// Someone looking at a line.
+#[derive(sqlx::FromRow)]
+struct Viewer {
+    account: Uuid,
+    tab: Option<i32>,
+    range: Option<String>,
+    client_id: String,
+    seen_at: OffsetDateTime,
+}
+
+/// `{"viewers": [{"account", "tab", "range", "client_id", "seen_at"}]}`: who is looking at the line now, on any copy.
+async fn presence_event(app: &AppState, line_id: &str) -> ApiResult<Value> {
+    let viewers: Vec<Viewer> = sqlx::query_as(
+        "select account, tab, range, client_id, seen_at from line_presence
+         where line_id = $1 and seen_at > now() - make_interval(secs => $2) order by seen_at, client_id",
+    )
+    .bind(line_id)
+    .bind(PRESENCE_TTL.as_secs_f64())
+    .fetch_all(&app.db)
+    .await?;
     let accounts = app.accounts.get_map(viewers.iter().map(|v| v.account)).await;
     let list: Vec<Value> = viewers
         .iter()
@@ -60,7 +81,19 @@ pub(crate) async fn presence_event(app: &AppState, shared: &Shared) -> Value {
             })
         })
         .collect();
-    json!({"viewers": list})
+    Ok(json!({"viewers": list}))
+}
+
+/// Tells the viewers this copy holds who is looking now. Looking accounts up may take a moment, so it runs on its own, one
+/// at a time per line: the last one told is the newest.
+pub(crate) fn publish_presence(app: AppState, handle: LineHandle) {
+    tokio::spawn(async move {
+        let _one = handle.shared.telling_presence.lock().await;
+        match presence_event(&app, &handle.line_id).await {
+            Ok(event) => handle.publish(LineEvent::Presence(event)),
+            Err(e) => tracing::warn!(line = %handle.line_id, error = %e.message, "reading who is looking at a line failed"),
+        }
+    });
 }
 
 #[derive(Deserialize)]
@@ -85,17 +118,30 @@ fn change(data: &Value) -> Event {
     }
 }
 
+/// The last event before this copy of the service stops: open the stream again, in a moment that differs for everyone.
+pub(crate) fn closing() -> Event {
+    let pause = rand::random_range(300..1500);
+    sse("closing", &json!({"retry_ms": pause})).retry(Duration::from_millis(pause))
+}
+
 /// Saved changes after `since`, as change events (without cells: viewers reload the ranges they name).
-async fn replay_from_log(state: &AppState, line_id: &str, since: i64) -> ApiResult<Vec<Value>> {
+pub(crate) async fn replay_from_log(state: &AppState, line_id: &str, since: i64) -> ApiResult<Vec<Value>> {
     let rows = store::changes_since(state, line_id, since, REPLAY_MAX).await?;
-    let accounts = state.accounts.get_map(rows.iter().map(|r| r.author)).await;
+    let replaced = |r: &store::ChangeRow| r.overwrote.clone().map(|o| o.0).unwrap_or_default();
+    let mut uuids: Vec<Uuid> = rows.iter().map(|r| r.author).collect();
+    uuids.extend(rows.iter().flat_map(&replaced).map(|o| o.by));
+    let accounts = state.accounts.get_map(uuids).await;
     Ok(rows
         .into_iter()
         .map(|r| {
+            let replaced = replaced(&r);
             let mut v = json!({
                 "version": r.seq, "by": view::account_json(accounts.get(&r.author), r.author), "at": rfc3339(r.at),
                 "kind": r.kind, "summary": r.summary, "changes": r.changes.unwrap_or_else(|| json!([])),
             });
+            if !replaced.is_empty() {
+                v["overwrote"] = Value::Array(replaced.iter().map(|o| o.json(&accounts)).collect());
+            }
             if let Some(c) = r.client_id {
                 v["client_id"] = json!(c);
             }
@@ -129,7 +175,7 @@ async fn pass(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     LineCtx::of(&state, caller.as_ref(), &p).await?;
-    Ok(Json(state.passes.issue(uri.path(), Opens::Stream, caller, &headers)?))
+    Ok(Json(crate::passes::issue(&state, uri.path(), Opens::Stream, caller.as_ref(), &headers).await?))
 }
 
 async fn events(
@@ -139,6 +185,9 @@ async fn events(
     headers: HeaderMap,
     QueryParams(q): QueryParams<EventsQuery>,
 ) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
+    if state.stopping.begun() {
+        return Err(ApiError::restarting());
+    }
     let ctx = LineCtx::of(&state, caller.as_ref(), &p).await?;
     let handle = ctx.handle(&state).await?;
     let since = match q.since {
@@ -151,6 +200,8 @@ async fn events(
     // Subscribe first, then read the version: whatever is published in between comes twice and is dropped once.
     let mut rx = shared.events.subscribe();
     let mut closed = shared.closed.subscribe();
+    // From here on this copy is told what the others save. What they saved a moment before is caught up with now.
+    ctx.handle(&state).await?;
     let head = shared.version();
     let mut first: Vec<Event> = Vec::new();
     let mut last = head;
@@ -169,7 +220,7 @@ async fn events(
             }
         }
     }
-    first.push(sse("presence", &visible_presence(presence_event(&state, &shared).await, &ctx.access.tab_ids)));
+    first.push(sse("presence", &visible_presence(presence_event(&state, &ctx.line.id).await?, &ctx.access.tab_ids)));
     let stream = async_stream::stream! {
         // The handle keeps the line open while someone watches.
         let _handle = handle;
@@ -184,6 +235,9 @@ async fn events(
             return;
         }
         let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + PING, PING);
+        let stop = state.stopping.clone();
+        let stopping = stop.wait_closing();
+        tokio::pin!(stopping);
         loop {
             tokio::select! {
                 ev = rx.recv() => {
@@ -233,6 +287,10 @@ async fn events(
                         break;
                     }
                 }
+                _ = &mut stopping => {
+                    yield Ok(closing());
+                    break;
+                }
             }
         }
     };
@@ -268,27 +326,23 @@ async fn presence(
         None => None,
     };
     if tab.is_some_and(|t| !ctx.access.allows_tab(t)) { return Err(ApiError::not_found("This tab")); }
-    let key = format!("{}:{client_id}", caller.uuid);
-    let changed = {
-        let mut map = handle.shared.presence.lock().expect("presence lock");
-        map.retain(|_, v| v.seen.elapsed() < PRESENCE_TTL);
-        let changed = map.get(&key).is_none_or(|old| old.tab != tab || old.range != range);
-        map.insert(
-            key,
-            Presence {
-                account: caller.uuid,
-                tab,
-                range,
-                client_id,
-                seen_at: OffsetDateTime::now_utc(),
-                seen: std::time::Instant::now(),
-            },
-        );
-        changed
-    };
+    let changed: bool = sqlx::query_scalar(
+        "with old as (select tab, range from line_presence where line_id = $1 and key = $2 and seen_at > now() - make_interval(secs => $7)),
+              now_here as (insert into line_presence (line_id, key, account, tab, range, client_id) values ($1, $2, $3, $4, $5, $6)
+                           on conflict (line_id, key) do update set tab = excluded.tab, range = excluded.range, seen_at = now())
+         select not exists (select 1 from old where tab is not distinct from $4 and range is not distinct from $5)",
+    )
+    .bind(&ctx.line.id)
+    .bind(format!("{}:{client_id}", caller.uuid))
+    .bind(caller.uuid)
+    .bind(tab.map(|t| t as i32))
+    .bind(&range)
+    .bind(&client_id)
+    .bind(PRESENCE_TTL.as_secs_f64())
+    .fetch_one(&state.db)
+    .await?;
     if changed {
-        let ev = presence_event(&state, &handle.shared).await;
-        handle.publish(LineEvent::Presence(ev));
+        crate::live::presence_changed(&state, &ctx.line.id).await;
     }
     Ok(StatusCode::NO_CONTENT)
 }
