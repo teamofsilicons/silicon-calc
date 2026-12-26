@@ -134,6 +134,9 @@ impl Format {
             return Some(zip_kind(bytes).unwrap_or(Self::Xlsx));
         }
         let head = text::decode_text(&bytes[..bytes.len().min(8192)]).0;
+        if head.contains('\0') {
+            return None; // not text
+        }
         let t = head.trim_start_matches('\u{feff}').trim_start();
         if t.starts_with('[') || t.starts_with('{') {
             return Some(Self::Json);
@@ -660,5 +663,7 @@ mod tests {
         assert_eq!(Format::detect("x", b"a\tb\n1\t2\n"), Some(Format::Tsv));
         assert_eq!(Format::detect("x", b"%PDF-1.4"), Some(Format::Pdf));
         assert_eq!(Format::detect("x", b"a,b\n"), Some(Format::Csv));
+        assert_eq!(Format::detect("x", b"a\0,\0b\0\n\0"), Some(Format::Csv), "UTF-16");
+        assert_eq!(Format::detect("x", b"\x00\x01\x02"), None);
     }
 }

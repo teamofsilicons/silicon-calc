@@ -122,8 +122,11 @@ async fn import_sheet(
         .read(|wb, _| wb.tabs.iter().map(|t| t.id).collect::<Vec<_>>())
         .await?;
     save_notes(&state, &line, caller.uuid, notes, ids).await?;
-    // The initial empty version has no search text. Publish the imported index before replying.
-    line.shared.snapshot().await?;
+    // The initial empty version has no search text. Publish the imported index before replying. The file is saved
+    // already, so a failure here must not make anyone send it again.
+    if let Err(error) = line.shared.snapshot().await {
+        tracing::warn!(error = %error.message, "the search text of an opened file will be refreshed later");
+    }
     let mut answer = sheets::sheet_json_full(&state, &access).await?;
     if !warnings.is_empty() {
         answer["warnings"] = json!(warnings);
@@ -178,8 +181,11 @@ async fn import_tabs(
         .await?;
     let ids = created.lock().unwrap().clone();
     save_notes(&state, &line, caller.uuid, notes, ids).await?;
-    // The initial empty version has no search text. Publish the imported index before replying.
-    line.shared.snapshot().await?;
+    // The initial empty version has no search text. Publish the imported index before replying. The file is saved
+    // already, so a failure here must not make anyone send it again.
+    if let Err(error) = line.shared.snapshot().await {
+        tracing::warn!(error = %error.message, "the search text of an opened file will be refreshed later");
+    }
     let mut tabs = line
         .read(move |wb, _| {
             Value::Array(
