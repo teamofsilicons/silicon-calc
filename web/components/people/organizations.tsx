@@ -2,10 +2,10 @@
 
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Input } from "@/components/silicon-ui/input/input";
-import { Select } from "@/components/silicon-ui/select/select";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Input } from "@teamofsilicons/silicon-ui/input";
+import { Select } from "@teamofsilicons/silicon-ui/select";
 import { useSessionView } from "@/lib/client/session";
 import type { ItemRef } from "@/lib/calc/api";
 import * as collab from "@/lib/calc/collaboration";
@@ -44,7 +44,7 @@ export function GroupSharing({ item }: { item: ItemRef }) {
     </form>}
     {grants.isError && <p role="alert">{ApiError.from(grants.error).message}</p>}
     {grants.data?.items.map(g => <div key={g.principal} className={styles.actions}><span>{g.name} · {g.role}</span>
-      <Button variant="ghost" size="sm" disabled={busy} onClick={() => void change(() => collab.removeGroup(item,g.principal))}>Remove {g.name}</Button></div>)}
+      <Button variant="ghost" size="sm" disabled={busy} onClick={() => void change(() => collab.removeGroup(item,g.principal))}>{`Remove ${g.name}`}</Button></div>)}
     {error && <p role="alert">{error}</p>}
   </section>;
 }

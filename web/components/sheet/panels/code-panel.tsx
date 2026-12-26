@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Input } from "@/components/silicon-ui/input/input";
-import { Select } from "@/components/silicon-ui/select/select";
-import { Textarea } from "@/components/silicon-ui/textarea/textarea";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Input } from "@teamofsilicons/silicon-ui/input";
+import { Select } from "@teamofsilicons/silicon-ui/select";
+import { Textarea } from "@teamofsilicons/silicon-ui/textarea";
 import * as calc from "@/lib/calc/api";
 import type { RunAnswer, RunRequest } from "@/lib/calc/types";
 import { ApiError } from "@/lib/errors";

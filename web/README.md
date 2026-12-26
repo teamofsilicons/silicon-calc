@@ -32,7 +32,8 @@ The browser never gets a token.
 | Pages | `app/(workspace)/` (sheets, shared, trash, folders), `app/s/[sheet]/`, `app/page.tsx` |
 | The sheet editor | `components/sheet/`, `lib/sheet/` |
 | Calls to the backend | `lib/calc/api.ts`, `lib/client/api.ts` in the browser, `lib/server/rsc.ts` on the server |
-| Look and components | `styles/`, `components/silicon-ui/`, `components/foundation/`; the rules are in [DESIGN.md](DESIGN.md) |
+| Look and components | The npm package `@teamofsilicons/silicon-ui`, with Calc's colours and fonts in `styles/` and its own parts in `components/foundation/`; the rules are in [DESIGN.md](DESIGN.md) |
+| Calc's own versions of three Silicon UI components | `components/calc/`: comment thread, mention input, avatar group |
 
 ## Run and test
 

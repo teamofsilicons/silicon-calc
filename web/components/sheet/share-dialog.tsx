@@ -2,13 +2,13 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Checkbox } from "@/components/silicon-ui/checkbox/checkbox";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Checkbox } from "@teamofsilicons/silicon-ui/checkbox";
 import { PeoplePicker, AccountPreview } from "@/components/people/people";
 import { GroupSharing } from "@/components/people/organizations";
-import { Select } from "@/components/silicon-ui/select/select";
-import { HoldToConfirm } from "@/components/silicon-ui/hold-to-confirm/hold-to-confirm";
+import { Select } from "@teamofsilicons/silicon-ui/select";
+import { HoldToConfirm } from "@teamofsilicons/silicon-ui/hold-to-confirm";
 import * as calc from "@/lib/calc/api";
 import type { PublicAccess, Role, Tab } from "@/lib/calc/types";
 import { ApiError } from "@/lib/errors";

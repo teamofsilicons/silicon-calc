@@ -8,7 +8,7 @@
  */
 import { useState } from "react";
 import { Bell, BookUser, Building2, CircleUserRound, Search } from "lucide-react";
-import { UserMenu } from "@/components/silicon-ui/user-menu/user-menu";
+import { UserMenu } from "@teamofsilicons/silicon-ui/user-menu";
 import { OrganizationSettings, useOrganizations } from "@/components/people/organizations";
 import { ContactsDialog } from "@/components/people/contacts-dialog";
 import { NotificationsDialog } from "@/components/workspace/notifications-dialog";

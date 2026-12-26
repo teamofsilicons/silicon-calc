@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Input } from "@/components/silicon-ui/input/input";
-import { Select } from "@/components/silicon-ui/select/select";
-import { Textarea } from "@/components/silicon-ui/textarea/textarea";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Input } from "@teamofsilicons/silicon-ui/input";
+import { Select } from "@teamofsilicons/silicon-ui/select";
+import { Textarea } from "@teamofsilicons/silicon-ui/textarea";
 import { getFunctions, getLibrary, saveFunction, saveLibrary, removeLibrary, type JavascriptFunction, type JavascriptState } from "@/lib/sheet/javascript";
 import { runBrowserCommand } from "@/lib/sheet/browser-code";
 import { useEditor } from "../editor-context";

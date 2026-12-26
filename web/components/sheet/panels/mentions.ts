@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { usePeople } from "@/components/people/people";
 import { portrait, type Person } from "@/lib/calc/collaboration";
-import type { MentionPerson } from "@/components/silicon-ui/mention-input/mention-input";
+import type { MentionPerson } from "@/components/calc/mention-input/mention-input";
 import type { Account } from "@/lib/calc/types";
 import { kindNoun } from "@/lib/format";
 
