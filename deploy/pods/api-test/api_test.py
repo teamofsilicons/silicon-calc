@@ -1341,7 +1341,7 @@ def main():
     given = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     given.add_argument("--calc", action="append", required=True, metavar="URL")
     given.add_argument("--stand-in", required=True, metavar="URL")
-    given.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[3] / "crates/calc-api/src")
+    given.add_argument("--source", type=Path, default=Path(__file__).resolve().parent / "../../../crates/calc-api/src")
     given.add_argument("--conversions", choices=("refused", "work"), default="refused", help="XLS, ODS, PDF and Numbers: refused in a pod for now")
     given.add_argument("--only", action="append", help="only the parts whose name starts like this (then routes are not counted)")
     args = given.parse_args()
