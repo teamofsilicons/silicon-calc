@@ -36,6 +36,8 @@ FROM debian:13-slim
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates libreoffice-calc-nogui fonts-dejavu-core fonts-liberation \
   && rm -rf /var/lib/apt/lists/* /var/cache/debconf/*
+# LibreOffice doesn't start for a user without a line in /etc/passwd.
+RUN echo 'calc:x:65532:65532::/tmp:/usr/sbin/nologin' >>/etc/passwd && echo 'calc:x:65532:' >>/etc/group
 COPY --from=python /opt/python /opt/python
 COPY --from=python /opt/runner-venv /opt/runner-venv
 COPY --from=build /out/calc-api /server
