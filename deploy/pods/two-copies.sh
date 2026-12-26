@@ -19,7 +19,7 @@ clean() {
 ended() {
   code=$?
   if [ "$code" != 0 ]; then
-    for c in copy-1 copy-2 copy-3 copy-4 copy-5 stand-in s3; do echo "--- the end of the log of $c"; docker logs --tail 25 "$P-$c" 2>&1 || true; done
+    for c in copy-1 copy-2 copy-3 copy-4 copy-5 copy-6 copy-7 stand-in s3; do echo "--- the end of the log of $c"; docker logs --tail 25 "$P-$c" 2>&1 || true; done
     echo "FAILED"
   fi
   clean
@@ -141,11 +141,38 @@ check moved-files
 docker run -i --rm --user 0 -v "$P-old:/old" python:3.13-alpine python - damage-old-file <deploy/pods/two_copies.py
 if "${move[@]}"; then echo "a damaged file was not noticed"; exit 1; else echo "A damaged file stops it"; fi
 
-echo "== A practice pod: no address for Ting and no way out to the internet"
+echo "== An old database, full of data, moves from Postgres 16 to 18"
+docker run -d --name "$P-pg16" --network "$P" -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=calc postgres:16-alpine >/dev/null
+for n in $(seq 60); do docker exec "$P-pg16" pg_isready -q -h 127.0.0.1 -U postgres && break; [ "$n" != 60 ] || exit 1; sleep 1; done
+usual=("${settings[@]}")
+settings=("${usual[@]}" -e CALC_DATABASE_URL="postgres://postgres@$P-pg16:5432/calc")
+docker run --rm --network "$P" "${locked[@]}" "${settings[@]}" "$image" migrate
+copy 6; check fill 6
+before="$(check snapshot 6)"
+docker stop -t 30 "$P-copy-6" >/dev/null
+# What this version's migrations added goes again: an old database, with everything in it that people made.
+docker exec -i "$P-pg16" psql -q -v ON_ERROR_STOP=1 -U postgres calc <<'SQL'
+drop table turns, line_events, line_presence, passes, blob_uses;
+alter table ops drop column overwrote;
+alter table import_jobs drop column needs_sign_in, drop column sign_in_at, drop column sign_in_until;
+delete from _sqlx_migrations where version = 20261226000000;
+SQL
+docker exec "$P-pg" createdb -U postgres moved
+docker exec "$P-pg" sh -c "pg_dump -h $P-pg16 -U postgres --no-owner calc | psql -q -v ON_ERROR_STOP=1 -U postgres moved" >/dev/null
+settings=("${usual[@]}" -e CALC_DATABASE_URL="postgres://postgres@$P-pg:5432/moved?$verified/rds.pem")
+if docker run --rm --network "$P" "${locked[@]}" "${settings[@]}" "$image" >/dev/null 2>&1; then echo "it started on the old tables"; exit 1; fi
+docker run --rm --network "$P" "${locked[@]}" "${settings[@]}" "$image" migrate
+copy 7; check wait-for-copies 7
+after="$(check snapshot 7)"
+[ "$before" = "$after" ] && echo "The same $(printf '%s' "$after" | wc -c | tr -d ' ') characters of answers on Postgres 18 as on 16" || { echo "before: $before"; echo "after:  $after"; exit 1; }
+check still-works 7 7
+settings=("${usual[@]}")
+
+echo "== A practice pod: Ting's address leads nowhere, and there is no way out to the internet"
 docker network create --internal "$P-inside" >/dev/null
 for c in pg s3 stand-in; do docker network connect "$P-inside" "$P-$c"; done
 docker exec "$P-pg" createdb -U postgres practice
-practice=("${settings[@]}" -e CALC_DATABASE_URL="postgres://postgres@$P-pg:5432/practice?$verified/rds.pem" -e SILICON_TING_BACKEND_URL=)
+practice=("${settings[@]}" -e CALC_DATABASE_URL="postgres://postgres@$P-pg:5432/practice?$verified/rds.pem" -e SILICON_TING_BACKEND_URL=https://ting.invalid)
 docker run --rm --network "$P-inside" "${locked[@]}" "${practice[@]}" "$image" migrate
 docker run -d --name "$P-near-5" --network "$P-inside" tos-calc-stand-in forward "9000=$P-stand-in:9000" >/dev/null
 docker run -d --name "$P-copy-5" --network "container:$P-near-5" "${locked[@]}" "${practice[@]}" "$image" >/dev/null

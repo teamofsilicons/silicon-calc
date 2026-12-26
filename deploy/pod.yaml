@@ -18,7 +18,7 @@ needs:
   other: []
 env:
   SILICON_ACCOUNTS_BACKEND_URL: Where Accounts answers
-  SILICON_TING_BACKEND_URL: Where Ting answers. Without it no notifications are sent and everything else works
+  SILICON_TING_BACKEND_URL: "Where Ting answers. Without it: the default address"
   SILICON_CONTACTS_BACKEND_URL: Where Contacts answers
   SILICON_ORGANIZATIONS_BACKEND_URL: Where Organizations answers
   SILICON_CALC_URL: Where Calc's pages are, for links and to know its own pages
@@ -29,10 +29,13 @@ env:
 secrets: [CALC_DATABASE_URL, CALC_APP_SECRET]
 optional: [SILICON_ACCOUNTS_BACKEND_URL, SILICON_TING_BACKEND_URL, SILICON_CONTACTS_BACKEND_URL, SILICON_ORGANIZATIONS_BACKEND_URL,
   SILICON_CALC_URL, CALC_DATABASE_CONNECTIONS, CALC_THREADS, CALC_STOP_DELAY_SECONDS, CALC_LOG]
-# No practice_stand_ins: without an address for Ting nothing is sent, and CALC_APP_SECRET must be one the practice Accounts knows.
+# In practice Ting gets an address that leads nowhere, so that nobody real is notified. Everything else works without it.
+practice_stand_ins: [SILICON_TING_BACKEND_URL]
 calls: [accounts, ting, contacts, organizations]
 size: { cpu: 250m, memory: 512Mi, memory_limit: 2Gi, tmp: 2Gi }   # a large sheet or file is held in memory while it is worked on
-scale: { min: 1, max: 6, cpu_percent: 70 }
+# One copy at a time until the two copies test has passed: the old one stops, then the new one starts. See deploy/pods/README.md.
+update: stop_first
+scale: { min: 1, max: 1, cpu_percent: 70 }
 max_request_mb: 500
 max_request_seconds: 120
 stop_seconds: 30

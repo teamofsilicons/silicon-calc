@@ -34,7 +34,17 @@ stops, kills and restarts a single copy instead. `test.sh` does that by itself w
 `move-data` stops at the first difference: a damaged file, a file the bucket has with other contents, or a file the database
 names that is nowhere. It does not copy the database. Run it once more after the old server has stopped.
 
+## One copy for now
+
+`pod.yaml` says `update: stop_first` and at most one copy: at an update the old copy stops, then the new one starts, and Calc
+is away for a moment. The server is built for several copies at once (Postgres decides the order of changes, and copies tell
+each other about them), but `two-copies.sh` has not passed with the image yet. Once it has, take out `update: stop_first`,
+raise `scale: max`, and `test.sh` runs it by itself.
+
 ## What surprises people
+
+- **Without `SILICON_TING_BACKEND_URL` notifications go to the real Ting.** A practice pod must get an address that leads
+  nowhere, such as `https://ting.invalid`. Notifications then wait, and everything else works.
 
 - **Postgres must be reached directly.** Copies tell each other about changes with `LISTEN/NOTIFY`, which doesn't work
   through a proxy that shares connections (PgBouncer, RDS Proxy).

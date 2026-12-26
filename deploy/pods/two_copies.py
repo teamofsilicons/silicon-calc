@@ -335,7 +335,7 @@ def snapshot(*copies):
 
 
 def still_works(a, b):
-    sheet = STATE["sheet"]
+    sheet = new_sheet(a, "Still works")
     set_cell(a, sheet, "C3", "after")
     assert cells(b, sheet, "C3") == [["after"]]
     # Files: some are made in the server, some need a sandbox that this image doesn't have yet.
@@ -349,6 +349,27 @@ def still_works(a, b):
             print(f"{kind}: {status} {json.loads(answer)['error']['message']}")
     assert ready(a) and ready(b)
     print("Changes, CSV, XLSX, JSON and Parquet work" + (f"; {', '.join(refused)} say that they can't run here" if refused else ", and so do PDF, ODS, XLS and Numbers"))
+
+
+def fill(copy):
+    """Something of everything Calc keeps: many changes, a copy, a comment, sharing and an import."""
+    wait_for_copies(copy)
+    calc(copy, "GET", "/me", who="bob")
+    sheet = new_sheet(copy, "From the old server")
+    for n in range(1, 121):
+        set_cell(copy, sheet, f"A{n}", n)
+    set_cell(copy, sheet, "B1", "=SUM(A1:A120)")
+    calc(copy, "POST", f"/sheets/{sheet}/sharing", {"invite": ["c:bob"], "role": "editor"})
+    set_cell(copy, sheet, "B2", "from Bob", who="bob")
+    calc(copy, "POST", f"/sheets/{sheet}/comments", {"tab": 1, "range": "A1", "body": "Hello"})
+    calc(copy, "POST", f"/sheets/{sheet}/copies", {"name": "Draft"})
+    job, content = str(uuid.uuid4()), b"a,b\n1,2\n"
+    calc(copy, "PUT", f"/imports/{job}", {"filename": "old.csv", "size": len(content), "sheet": None})
+    calc(copy, "POST", f"/imports/{job}/chunks/0", content)
+    calc(copy, "POST", f"/imports/{job}/start", {})
+    wait("the import", lambda: calc(copy, "GET", f"/imports/{job}")["state"] == "completed", 30)
+    assert cells(copy, sheet, "B1:B2") == [[7260], ["from Bob"]]
+    print("An old database with sheets, 122 changes, a copy, a comment, sharing and an import")
 
 
 def without_ting(copy):
