@@ -22,6 +22,7 @@ calc-engine.workspace = true
 calc-runner.workspace = true
 calc-ting.workspace = true
 silicon-accounts-client.workspace = true
+silicon-calc-client.workspace = true
 axum.workspace = true
 sqlx.workspace = true
 tokio.workspace = true

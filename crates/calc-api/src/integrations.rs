@@ -19,8 +19,9 @@ pub fn unavailable() -> ApiError {
     )
 }
 
-pub fn request(base: &str, method: Method, path: &[&str]) -> ApiResult<RequestBuilder> {
-    let mut url = url::Url::parse(base).map_err(|_| unavailable())?;
+/// `base` is `None` when that service is not connected (config.rs).
+pub fn request(base: Option<&str>, method: Method, path: &[&str]) -> ApiResult<RequestBuilder> {
+    let mut url = url::Url::parse(base.ok_or_else(unavailable)?).map_err(|_| unavailable())?;
     let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     if !(url.scheme() == "https" || (loopback && url.scheme() == "http"))
         || url.path() != "/"

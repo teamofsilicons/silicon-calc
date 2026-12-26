@@ -13,6 +13,8 @@ import { MotionConfig } from "motion/react";
 import { ToastStack, ToastStackProvider, useToastStack } from "@/components/silicon-ui/toast-stack/toast-stack";
 import { SquircleRuntime } from "@/components/foundation/squircle/squircle";
 import type { SessionView } from "@/lib/account";
+import { PageLinksProvider } from "@/lib/client/page-links";
+import type { PageLinks } from "@/lib/page-links";
 import { createQueryClient } from "@/lib/client/query";
 import { startSessionKeeper } from "@/lib/client/session";
 import { connectToasts } from "@/lib/notify";
@@ -25,7 +27,7 @@ function ToastBridge() {
   return null;
 }
 
-export function Providers({ session, children }: { session: SessionView; children: ReactNode }) {
+export function Providers({ session, links, children }: { session: SessionView; links: PageLinks; children: ReactNode }) {
   const [client] = useState(createQueryClient);
 
   useEffect(() => {
@@ -44,7 +46,7 @@ export function Providers({ session, children }: { session: SessionView; childre
       <QueryClientProvider client={client}>
         <ToastStackProvider>
           <SquircleRuntime />
-          {children}
+          <PageLinksProvider links={links}>{children}</PageLinksProvider>
           <ToastBridge />
           <ToastStack label="Notifications" className={styles.toasts} />
         </ToastStackProvider>

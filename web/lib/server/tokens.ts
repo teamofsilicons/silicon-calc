@@ -28,7 +28,7 @@ async function tokenCall(form: Record<string, string>, headers: Record<string, s
   const env = serverEnv();
   let response: Response;
   try {
-    response = await fetch(`${env.accountsApiUrl}/v1/oauth/token`, {
+    response = await fetch(`${env.accountsBackendUrl}/v1/oauth/token`, {
       method: "POST",
       headers: { ...headers, Authorization: basicAuth(env), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: new URLSearchParams(form).toString(),
@@ -36,7 +36,7 @@ async function tokenCall(form: Record<string, string>, headers: Record<string, s
       signal: AbortSignal.timeout(20_000),
     });
   } catch (error) {
-    return { ok: false, status: 502, error: "accounts_unreachable", description: `Silicon Accounts could not be reached at ${env.accountsApiUrl}: ${error instanceof Error ? error.message : String(error)}.` };
+    return { ok: false, status: 502, error: "accounts_unreachable", description: `Silicon Accounts could not be reached at ${env.accountsBackendUrl}: ${error instanceof Error ? error.message : String(error)}.` };
   }
   const body = (await response.json().catch(() => ({}))) as TokenBody;
   if (!response.ok || !body.access_token || !body.refresh_token) {
@@ -136,7 +136,7 @@ export async function revokeSession(session: Pick<StoredSession, "rt"> & Partial
   // A failed durable sign-out must be retried; clearing only the cookie lets an in-flight response restore it.
   if (session.acct && session.re) await endSession(session as StoredSession);
   try {
-    const response = await fetch(`${env.accountsApiUrl}/v1/oauth/revoke`, {
+    const response = await fetch(`${env.accountsBackendUrl}/v1/oauth/revoke`, {
       method: "POST",
       headers: { ...headers, Authorization: basicAuth(env), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: new URLSearchParams({ token: session.rt }).toString(),

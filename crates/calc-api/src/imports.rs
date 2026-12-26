@@ -5,13 +5,14 @@ use crate::{
     auth::Caller,
     code::{self, LinePath},
     error::{ApiError, ApiResult, JsonBody},
-    files, lines, sheets,
+    files, lines, passes::Opens, sheets,
     state::AppState,
 };
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
-    extract::{Path, State},
+    extract::{OriginalUri, Path, State},
+    http::HeaderMap,
     routing::{get, post},
 };
 use calc_engine::Workbook;
@@ -60,6 +61,7 @@ pub fn router() -> Router<AppState> {
         .route("/imports", get(list))
         .route("/imports/{id}", get(status).put(create).delete(remove))
         .route("/imports/{id}/chunks/{part}", post(chunk))
+        .route("/imports/{id}/chunks/pass", post(pass))
         .route("/imports/{id}/start", post(start))
         .route("/imports/{id}/retry", post(retry))
 }
@@ -163,6 +165,10 @@ async fn create(
         ));
     }
     Ok(Json(answer(&state, job).await?))
+}
+async fn pass(State(state): State<AppState>, caller: Caller, Path(id): Path<Uuid>, OriginalUri(uri): OriginalUri, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    owned(&state, &caller, id).await?;
+    Ok(Json(state.passes.issue(uri.path(), Opens::Parts, Some(caller), &headers)?))
 }
 async fn chunk(
     State(state): State<AppState>,

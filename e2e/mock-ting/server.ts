@@ -60,7 +60,7 @@ const stack: any = existsSync(stackFile) ? JSON.parse(readFileSync(stackFile, 'u
 
 const PORT = Number(args.port ?? process.env.MOCK_TING_PORT ?? 8735);
 const HOST = args.host ?? '127.0.0.1';
-const ACCOUNTS_API = (args['accounts-api'] ?? process.env.ACCOUNTS_API_URL ?? stack.accounts?.api_url ?? 'http://127.0.0.1:9989').replace(/\/+$/, '');
+const ACCOUNTS_API = (args['accounts-api'] ?? process.env.SILICON_ACCOUNTS_BACKEND_URL ?? stack.accounts?.api_url ?? 'http://127.0.0.1:9989').replace(/\/+$/, '');
 const APP_ID = args['app-id'] ?? stack.apps?.ting?.app_id ?? 'ting';
 const APP_SECRET = args['app-secret'] ?? process.env.MOCK_TING_APP_SECRET ?? stack.apps?.ting?.app_secret ?? '';
 const ISSUERS = (args.issuer ?? process.env.MOCK_TING_ISSUERS ?? stack.ting?.issuing_app ?? 'calc').split(',').map((s: string) => s.trim()).filter(Boolean);

@@ -1,20 +1,20 @@
-# deploy: putting Calc on a server
+# deploy: putting Calc's backend on a server
 
 Last updated: 2026-12-26
 
-The files that build a release of the backend and the website and install it on Ubuntu 24.04 (ARM64) as system services.
-Nothing here runs by itself: merging to `main` changes nothing that is live. Someone builds a release and runs the
-installer on the server.
+The files that build a release of the backend and install it on Ubuntu 24.04 (ARM64) as a system service. The website is
+not part of it: it runs on Vercel ([web/PRODUCTION.md](../web/PRODUCTION.md)). Nothing here runs by itself: merging to
+`main` changes nothing on the server. Someone builds a release and runs the installer there.
 
 **Before you release, read [live/README.md](live/README.md).** Calc now shares a server with other apps, and some steps in
 this folder were written for a server of its own.
 
 | Files | What they do |
 | --- | --- |
-| `package-source.py`, `build-on-host.sh`, `build-release.sh`, `package-web.sh`, `finalize-release.py` | Pack the source, build it on Linux, and list every file of the release with its checksum |
+| `package-source.py`, `build-on-host.sh`, `build-release.sh`, `finalize-release.py` | Pack the source, build it on Linux, and list every file of the release with its checksum |
 | `install.py` | Checks a release, backs up, switches to it, and goes back if it does not come up healthy |
 | `backup.py`, `verify-backup.py`, `calc-backup.*` | The daily backup, and a check that a backup can be restored |
-| `calc-api.service`, `calc-web.service`, `silicon-calc.apparmor`, `Caddyfile` | The services, the sandbox rules and the HTTPS proxy |
+| `calc-api.service`, `silicon-calc.apparmor`, `Caddyfile` | The service, the sandbox rules and the HTTPS proxy for `backend.calc.teamofsilicons.com` |
 | `bootstrap.sh`, `ensure-swap.sh`, `ssm.py` | Prepare a new server, and run commands on it through AWS |
 | `runtime.env.example`, `ting-types.json` | The names of the backend's settings, and Calc's kinds of notifications |
 | `production.json`, `cli-release-*.json`, `*-verification-*.json` | Records of past releases. Don't edit them |
@@ -27,7 +27,7 @@ Things that surprise people:
 
 - `install.py` stops Calc for a short time, because it takes a backup before it switches.
 - Going back to an older release does not undo database changes.
-- The backup holds the sheets and the settings, but not the website's saved sign-ins. After a restore, people sign in again.
+- It refuses to run while the old website service is on, and when a setting still has its old name.
 - `Caddyfile` is the whole file for a server of Calc's own. On the shared server, change only Calc's part.
 
 The files do not publish DNS, create an Accounts app, or make a release live until the installer is explicitly run on the
@@ -35,7 +35,7 @@ target host. Use one API process: live line actors, event streams and presence a
 
 ## Downloadable CLI releases
 
-The CLI has its own version in `crates/calc-cli/Cargo.toml`. A web/API deployment
+The CLI has its own version in `crates/calc-cli/Cargo.toml`. A page or API deployment
 does not publish an Apps update. After CLI/client tests pass, run
 `python3 scripts/build-cli-release.py --build --binaries-dir OUTPUT` on macOS with
 the listed Rust targets, cargo-zigbuild, cargo-xwin and Xcode installed. The default
@@ -51,7 +51,7 @@ Verify the exact macOS and Windows binaries with `--help`, `accounts --json` and
 Linux uploads run the same checks through Apps. Upload as an authorized Calc author,
 create a development release, verify a fresh install, then promote it to production.
 Check signed resolution for every target and an upgrade from the preceding version.
-Record the release IDs and artifact hashes separately from the web/API receipt.
+Record the release IDs and artifact hashes separately from the API receipt.
 
 ## Build and stage
 
@@ -63,19 +63,18 @@ not measured minimums. Reuse the build target between releases.
 ```sh
 CARGO_BUILD_JOBS=2 CARGO_TARGET_DIR=/var/cache/silicon-calc-build \
   deploy/build-release.sh /opt/silicon-calc/releases/RELEASE
-deploy/package-web.sh /opt/silicon-calc/releases/RELEASE/web
 python3 deploy/finalize-release.py /opt/silicon-calc/releases/RELEASE
 ```
 
 The first command creates `bin/calc-api`, `bin/calc-preflight`, `bin/calc`, the deployment files, Python pins and
-build metadata. The web packager adds its standalone server and assets. The finalizer normalizes
+build metadata. The pages are not part of it: they run on Vercel ([web/PRODUCTION.md](../web/PRODUCTION.md)). The finalizer normalizes
 read permissions and records every regular file and internal symlink in the release manifest.
 Archive and verify the complete staged release when moving it between machines. Keep each release directory
-immutable after installation, apart from the managed web cache symlink.
+immutable after installation.
 
 ## Host prerequisites
 
-- Dedicated `calc` and `calc-web` system accounts; a local PostgreSQL 16 database `silicon_calc`
+- A dedicated `calc` system account; a local PostgreSQL 16 database `silicon_calc`
   owned by role `calc`. Peer authentication over `/var/run/postgresql` avoids a database password.
 - `/var/lib/silicon-calc/blobs`, owned by `calc`, mode 0700. Database records refer to these files;
   preserving only the database is not a usable backup.
@@ -83,7 +82,6 @@ immutable after installation, apart from the managed web cache symlink.
   `fontconfig`, `ca-certificates`, `libstdc++6`, `libgcc-s1`, PostgreSQL client tools and the AWS CLI.
 - Managed Python 3.14 under `/opt/silicon-calc/python`, with the pinned environment under
   `/opt/silicon-calc/runner-venv`. The interpreter and packages must be readable by `calc`.
-- Node at `/opt/node/bin/node` for the web app; no Node interpreter is used by the API.
 - Unprivileged namespaces must work for the `calc` account. Do not disable the converter sandbox
   or add `RestrictNamespaces` to the API unit. Ubuntu AppArmor or a containing runtime can restrict
   namespaces; verify the actual host instead of weakening global restrictions. `calc-preflight`
@@ -111,7 +109,7 @@ uv pip install --python /opt/silicon-calc/runner-venv/bin/python \
 chmod -R a+rX /opt/silicon-calc/python /opt/silicon-calc/runner-venv
 ```
 
-Start with at least 8 GiB host memory when PostgreSQL, the web app and converters share a host.
+Start with at least 8 GiB host memory when PostgreSQL, the API and converters share a host.
 The API unit caps its aggregate memory at 4 GiB; each converter also has a 2 GiB watchdog.
 Monitor peak memory before reducing capacity, especially for large sheets or simultaneous conversions.
 Bootstrap also runs `ensure-swap.sh` to create 2 GiB of private swap on the encrypted
@@ -121,11 +119,15 @@ Allow scratch disk space: each converter may use up to 8 GiB before its watchdog
 
 ## Configuration and installation
 
-The AWS secret is JSON with `api` and `web` objects containing string environment values.
-Use [runtime.env.example](runtime.env.example) for API keys. Web keys are `APP_ID=calc`, `APP_SECRET`,
-a persistent random `SESSION_SECRET` of at least 32 characters, `PUBLIC_URL`, `ACCOUNTS_URL`, and
-`APP_API_URL=http://127.0.0.1:8730`. Accounts and the public web origin use HTTPS. Keep the app
-secret out of source archives, process arguments, browser variables and logs.
+The AWS secret is JSON with an `api` object containing string environment values; anything else in it is ignored.
+Use [runtime.env.example](runtime.env.example) for its keys: `CALC_DATABASE_URL` and `CALC_APP_SECRET` are required.
+Every address has a default, so set only the ones that differ, with https. The installer refuses the names these
+settings had before (`CALC_ACCOUNTS_URL`, `CALC_WEB_URL`, `CALC_TING_URL` and the like) and says what each is called now:
+ignoring one would send another company's sign-ins to the default Accounts. Keep the app secret out of source archives,
+process arguments and logs.
+
+The installer also refuses while `calc-web.service` is active or enabled, because this release holds no pages and
+switching to it would take them down. Move the pages to Vercel first, then stop and disable that service.
 
 ```sh
 python3 /opt/silicon-calc/releases/RELEASE/deploy/install.py \
@@ -137,9 +139,9 @@ Run this as root only after reviewing the prepared release. The installer verifi
 the secret into root-only environment files, saves prior configuration and units, drains an existing
 service and takes a database/blob backup before migrations. It loads the Calc AppArmor profile before
 starting preflight or the API. It switches `current` atomically, starts
-the API (including real converter preflight), then the web app. API database readiness must return
-204 at `http://127.0.0.1:8730/readyz`; web `/robots.txt` must return 200. `/healthz` is liveness only.
-SIGTERM saves open lines. Ports 8730 and 8731 remain on loopback behind the TLS proxy.
+the API, including the real converter preflight. API database readiness must return
+204 at `http://127.0.0.1:8730/readyz`. `/healthz` is liveness only.
+SIGTERM saves open lines. Port 8730 remains on loopback behind the TLS proxy.
 
 On a failed readiness check, the installer restores the previous symlink, units, environment and Calc
 AppArmor profile, then restarts previously running services. If no Calc profile was previously loaded,
@@ -155,7 +157,7 @@ consent are separate checks; a healthy process does not prove them.
 ## Backups and recovery
 
 `calc-backup.timer` runs daily at 03:20 UTC plus up to ten minutes of jitter. The root-only backup
-task takes the same deployment lock, stops the web app and drains the API, dumps `silicon_calc`, and
+task takes the same deployment lock, drains and stops the API, dumps `silicon_calc`, and
 archives that dump with the blob directory and private environment files. It then restarts previously
 active services before uploading. Failed dumps still restart the services; failed uploads retain the
 local backup. Only two successfully uploaded local backups are retained. Deployment configuration
@@ -171,7 +173,7 @@ systemctl start calc-backup.service
 journalctl -u calc-backup.service --since today
 ```
 
-Recovery requires a matched archive. Stop both services, verify its checksum, inspect its manifest,
+Recovery requires a matched archive. Stop the API, verify its checksum, inspect its manifest,
 and restore the PostgreSQL dump and blob tree together on a prepared database. Restore ownership of
 blobs to `calc` and permissions to 0700; restore environment files only as root. Start the matching
 release and repeat readiness and authenticated checks. Do not mix blobs from one backup with a
@@ -224,7 +226,7 @@ cannot be exported losslessly; Calc returns an explicit limitation and XLSX pres
 
 Before rolling out this service, register the seven replacement types in `deploy/ting-types.json` with Ting.
 Run `python3 scripts/register-ting-types.py` in the service environment (`CALC_APP_ID`, `CALC_APP_SECRET`,
-`CALC_ACCOUNTS_API_URL`, `CALC_TING_URL`). The script obtains a short-lived `types.manage` App verification proof,
+and `SILICON_ACCOUNTS_BACKEND_URL` or `SILICON_TING_BACKEND_URL` where they differ from the defaults). The script obtains a short-lived `types.manage` App verification proof,
 keeps credentials in memory, and never changes existing type definitions or recipient subscriptions. Registration
 requires that scope to be permitted for Calc at Accounts. Older three-part types remain historical entries.
 Existing app-wide and sender preferences still apply. Per-type rules name an exact type, so rules on the legacy
@@ -236,5 +238,5 @@ pending/failed rows against Ting sent history before deliberately resending them
 
 The web and CLI keep polling saved imports if Ting is unavailable; ordinary sheet collaboration keeps its existing
 SSE stream. No new public browser origin or JavaScript-readable credential is needed: Calc relays its own anonymous
-Ting receiver through the existing authenticated API proxy. Each stream consumes one Ting connection; cap is eight
+Ting receiver over its own event stream, opened with a pass (docs/API.md, "Passes"). Each stream consumes one Ting connection; cap is eight
 per account and leases expire after 45 seconds. Register types and apply the migration before starting this release.

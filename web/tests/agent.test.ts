@@ -22,11 +22,11 @@ test("the sitemap lists the public pages with their date", () => {
 });
 
 test("llms.txt says what the app is, how a Silicon installs it and signs in, and where the docs are", () => {
-  const text = llmsTxt(ORIGIN);
+  const text = llmsTxt(ORIGIN, { docs: "https://developers.example/docs", store: "https://apps.example/apps/calc" });
   assert.match(text, /^# Calc\n\n> Spreadsheets for Carbons and Silicons\.\n/);
   assert.ok(text.includes("`silicon-apps install calc`"));
   assert.ok(text.includes("`silicon-accounts login --app calc -q | calc login --slt-stdin`"));
-  assert.ok(text.includes("- [Docs](https://developers.teamofsilicons.com/docs)"));
+  assert.ok(text.includes("- [Docs](https://developers.example/docs)"));
   for (const word of ["AI agent", "human", "user account", "organization", " org ", "Honeycomb", "IAM"]) assert.ok(!text.includes(word), `never "${word}"`);
 });
 

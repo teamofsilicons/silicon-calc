@@ -5,10 +5,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/silicon-ui/button/button";
 import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
 import * as calc from "@/lib/calc/api";
+import { usePageLinks } from "@/lib/client/page-links";
 import { ApiError } from "@/lib/errors";
 import styles from "@/components/sheet/panels/panels.module.css";
 
 export function NotificationsDialog({ accountId, open, onOpenChange }: { accountId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { ting } = usePageLinks();
   const queryClient = useQueryClient();
   const queryKey = ["notifications", accountId];
   const status = useQuery({ queryKey, queryFn: ({ signal }) => calc.getNotifications(signal), enabled: open, retry: false });
@@ -27,7 +29,7 @@ export function NotificationsDialog({ accountId, open, onOpenChange }: { account
       {status.isError ? <><p role="alert">{ApiError.from(status.error).message}</p><Button variant="secondary" onClick={() => void status.refetch()}>Try again</Button></> : null}
       {error ? <p role="alert">{error}</p> : null}
       {status.isSuccess ? status.data.enabled ? <><p role="status">Calc notifications are enabled for this account.</p><Button variant="secondary" loading={busy} onClick={() => void change(false)}>Disable Calc notifications</Button></> : <Button loading={busy} onClick={() => void change(true)}>Enable Calc notifications</Button> : null}
-      <div><a href="https://ting.teamofsilicons.com/" target="_blank" rel="noreferrer">Open Ting inbox</a> · <a href="https://ting.teamofsilicons.com/connections" target="_blank" rel="noreferrer">Manage optional hooks</a></div>
+      <div><a href={`${ting}/`} target="_blank" rel="noreferrer">Open Ting inbox</a> · <a href={`${ting}/connections`} target="_blank" rel="noreferrer">Manage optional hooks</a></div>
     </div>
   </DialogContent></Dialog>;
 }

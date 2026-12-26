@@ -4,9 +4,11 @@ use std::{convert::Infallible, time::Duration};
 
 use axum::{
     Router,
-    extract::State,
+    Json,
+    extract::{OriginalUri, State},
+    http::HeaderMap,
     response::sse::{Event, KeepAlive, Sse},
-    routing::get,
+    routing::{get, post},
 };
 use futures::Stream;
 use serde_json::json;
@@ -15,11 +17,12 @@ use uuid::Uuid;
 use crate::{
     auth::Caller,
     error::{ApiError, ApiResult},
+    passes::Opens,
     state::AppState,
 };
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/imports/events", get(events))
+    Router::new().route("/imports/events", get(events)).route("/imports/events/pass", post(pass))
 }
 
 struct Lease {
@@ -39,6 +42,10 @@ impl Drop for Lease {
             });
         }
     }
+}
+
+async fn pass(State(state): State<AppState>, caller: Caller, OriginalUri(uri): OriginalUri, headers: HeaderMap) -> ApiResult<Json<serde_json::Value>> {
+    Ok(Json(state.passes.issue(uri.path(), Opens::Stream, Some(caller), &headers)?))
 }
 
 async fn events(

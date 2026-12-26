@@ -8,7 +8,7 @@ import { EnvError, readEnv } from "./env";
 export function checkAtBoot(): void {
   try {
     const env = readEnv();
-    console.log(`${env.appId}: ${env.publicUrl} signs Carbons in on ${env.accountsUrl} and calls its service at ${env.appApiUrl}`);
+    console.log(`${env.appId}: ${env.publicUrl} signs Carbons in with ${env.accountsBackendUrl} and calls its service at ${env.backendUrl}`);
   } catch (error) {
     if (!(error instanceof EnvError)) throw error;
     console.error(`\n${error.message}\n`);

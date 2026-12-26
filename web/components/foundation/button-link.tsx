@@ -4,7 +4,7 @@
  * (data-variant) apply.
  *
  *   <ButtonLink href={paths.signIn} size="lg">Sign in</ButtonLink>
- *   <ButtonLink href="https://apps.teamofsilicons.com" variant="secondary" external>Make an app</ButtonLink>
+ *   <ButtonLink href="https://example.com" variant="secondary" external>Make an app</ButtonLink>
  */
 import Link from "next/link";
 import type { AnchorHTMLAttributes, ReactNode } from "react";

@@ -74,7 +74,7 @@ fn request(
     path: &[&str],
 ) -> ApiResult<reqwest::RequestBuilder> {
     Ok(
-        integrations::request(&state.cfg.contacts_url, method, path)?
+        integrations::request(state.cfg.contacts_url.as_deref(), method, path)?
             .header(header::AUTHORIZATION, format!("Proof {proof}")),
     )
 }

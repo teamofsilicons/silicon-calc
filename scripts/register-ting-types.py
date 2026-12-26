@@ -4,6 +4,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -16,8 +17,14 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def origin(name, default):
-    value = os.environ.get(name, default).rstrip("/")
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def origin(name):
+    """The address in the variable `name`, else its default in Calc's one address file."""
+    addresses = (ROOT / "crates/silicon-calc-client/src/endpoints.rs").read_text()
+    default = re.search(r'default: "([^"]+)", env: "%s"' % name, addresses).group(1)
+    value = (os.environ.get(name) or default).rstrip("/")
     parsed = urllib.parse.urlsplit(value)
     local = parsed.hostname in ("localhost", "127.0.0.1", "::1")
     if (parsed.scheme != "https" and not (parsed.scheme == "http" and local)) or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
@@ -30,8 +37,8 @@ def main():
     secret = os.environ.get("CALC_APP_SECRET")
     if not secret:
         raise RuntimeError("CALC_APP_SECRET must be supplied through the service environment.")
-    accounts = origin("CALC_ACCOUNTS_API_URL", os.environ.get("CALC_ACCOUNTS_URL", "https://accounts.teamofsilicons.com"))
-    ting = origin("CALC_TING_URL", "https://backend.ting.teamofsilicons.com")
+    accounts = origin("SILICON_ACCOUNTS_BACKEND_URL")
+    ting = origin("SILICON_TING_BACKEND_URL")
     audience = os.environ.get("CALC_TING_APP_ID", "ting")
     opener = urllib.request.build_opener(NoRedirect())
 
@@ -61,7 +68,7 @@ def main():
     bearer = "Bearer " + issued["proof_token"]
     path = "/v1/apps/" + urllib.parse.quote(app, safe="") + "/types"
     existing = {entry["type"]: entry for entry in call(ting, path, bearer)["items"]}
-    catalog = json.loads((Path(__file__).resolve().parents[1] / "deploy/ting-types.json").read_text())
+    catalog = json.loads((ROOT / "deploy/ting-types.json").read_text())
     for entry in catalog:
         if not entry["type"].startswith(app + "."):
             raise RuntimeError("Catalog app prefix does not match CALC_APP_ID.")

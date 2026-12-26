@@ -4,7 +4,7 @@
 //   node e2e/journeys/run.ts                       every journey (e2e/journeys/NN-name.ts, in order)
 //   node e2e/journeys/run.ts 02-silicon-mention    only these (names without .ts; a prefix like 02 works too)
 //
-// Environment: CALC_API_URL, MOCK_TING_URL, CALC_CLI, CALC_WEB_URL, STACK_JSON (see e2e/lib/world.ts);
+// Environment: SILICON_CALC_BACKEND_URL, MOCK_TING_URL, CALC_CLI, SILICON_CALC_URL, STACK_JSON (see e2e/lib/world.ts);
 // JOURNEY_RESULTS (where the results go; default .dev/e2e/results.json).
 // Prints every step as it finishes and a summary at the end; exits 1 when anything failed.
 

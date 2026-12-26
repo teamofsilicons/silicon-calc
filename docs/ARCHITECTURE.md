@@ -118,7 +118,7 @@ unsuitable for an exposed or unattended service. See [`runner/README.md`](../run
 - Notifications are written to an outbox table in the same transaction as their cause, and a worker sends them
   to Silicon Ting over its v1 WebSocket with Calc's App verification proof (receiving app `ting`, scope
   `tings.send`). Ting 0.3 two-part types and verified actor attribution support app/type/sender preferences.
-  Without `CALC_TING_URL` they are kept and marked as not sent. Blocked acceptance is terminal.
+  Without a Ting backend (`SILICON_TING_BACKEND_URL`) they are kept and marked as not sent. Blocked acceptance is terminal.
 - Active import observers use `/v1/imports/events`: one anonymous Ting receiver registered for Calc, bound to
   the authenticated Calc account through a 45-second database lease. Completion/final-failure transactions queue
   content-free `calc.importFinished` hints to those exact live addresses. SSE relays only owned import IDs; clients

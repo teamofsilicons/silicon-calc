@@ -30,8 +30,8 @@ installs nothing.
 ## Settings, addresses and data
 
 `stack.json` holds the addresses of the local services and the app secrets for them. `scripts/accounts-stack.sh` writes
-it. Those secrets work only on that local Accounts. `CALC_API_URL`, `CALC_WEB_URL`, `MOCK_TING_URL` and `CALC_CLI` point
-the journeys at something else.
+it. Those secrets work only on that local Accounts. `SILICON_CALC_BACKEND_URL`, `SILICON_CALC_URL`, `MOCK_TING_URL` and
+`CALC_CLI` point the journeys at something else.
 
 ## Things that surprise people
 

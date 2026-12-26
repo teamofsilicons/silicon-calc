@@ -1,6 +1,6 @@
 # Silicon Calc interface API
 
-Build a standalone spreadsheet frontend against `https://calc-api.teamofsilicons.com/v1`. The hosted Calc frontend uses these same resources. The versioned API covers the file library, spreadsheets, folders, formatting, charts, JavaScript results, import and export, history, live collaboration, comments, protections, sharing, organizational access, contacts and notification preferences.
+Build a standalone spreadsheet frontend against `https://backend.calc.teamofsilicons.com/v1`. The hosted Calc frontend uses these same resources. The versioned API covers the file library, spreadsheets, folders, formatting, charts, JavaScript results, import and export, history, live collaboration, comments, protections, sharing, organizational access, contacts and notification preferences.
 
 ## Connect an interface
 
@@ -16,7 +16,7 @@ The following JavaScript receives a Calc access token from your interface sessio
 
 ```js
 async function example(accessToken) {
-  const base = "https://calc-api.teamofsilicons.com/v1";
+  const base = "https://backend.calc.teamofsilicons.com/v1";
   async function request(path, method = "GET", body) {
     const headers = { Authorization: "Bearer " + accessToken };
     if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -111,7 +111,7 @@ Access through a folder is inherited; the higher role wins. A public sheet gives
 ## Meta
 
 - `GET /healthz` → `200 ok` (no auth, not under /v1).
-- `GET /v1/meta` → `{"app_id": "calc", "version": "0.2.0", "accounts_url": "…", "limits": {"max_rows": 10485760,
+- `GET /v1/meta` → `{"app_id": "calc", "version": "0.2.0", "accounts_backend_url": "…", "limits": {"max_rows": 10485760,
   "max_cols": 16384, "max_upload_bytes": 524288000, "max_cells_per_edit": 200000, "browser_command_timeout_seconds": 60, "conversion_timeout_seconds": 60}}`.
   The browser enforces the command timeout; the service enforces the separate trusted conversion timeout.
 - `GET /v1/me` → `{"account": Account}`.
@@ -267,7 +267,23 @@ A write to a protected range answers 403 `protected` naming the protection. A fo
   - `comment`: `{"thread": Thread}` when a thread is created, replied to, edited, resolved or reopened.
   - `copy`: `{"copy": Copy}` when a copy of this line is made, merged or deleted.
   - `ping` every 20 seconds.
+- `POST {line}/events/pass` → a pass for this stream (see Passes).
 - `POST {line}/presence` `{"tab": 1, "range": "B2", "client_id": "…"}` → 204 (expires after 45 seconds).
+
+### Passes
+
+Calc's own pages keep the access token on their server. Two things go from the browser straight to the backend, because
+they are too long or too large for the pages' server: live streams and the parts of an imported file. For these the
+pages' server asks for a pass, which opens one of them for a short time.
+
+- `POST {line}/events/pass` and `POST /v1/imports/events/pass` → `{"pass": "…", "expires_in": 60}`. Open the stream
+  with `?pass=…`. It works once. A visitor of a public sheet can ask for one without signing in.
+- `POST /v1/imports/{id}/chunks/pass` → `{"pass": "…", "expires_in": 600}`. Send it as `X-Calc-Pass` with each part of
+  that import.
+
+A pass speaks for the account that asked, and works only from Calc's own pages (their exact `Origin`): from anywhere
+else the answer is 403 `not_allowed`. A pass that ended, was used, or belongs to something else gets 401 `pass_ended`;
+ask for a new one. Other interfaces send their token as described under "Connect an interface" and need no pass.
 
 ## Browser commands
 

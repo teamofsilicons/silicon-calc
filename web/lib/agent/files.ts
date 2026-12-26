@@ -1,5 +1,5 @@
 /**
- * The public files every app serves, built from lib/app.config.ts and PUBLIC_URL at request time:
+ * The public files every app serves, built from lib/app.config.ts and the server's addresses at request time:
  *
  *   robots.txt   the landing page is open to every crawler, answer engines named and welcome; the workspace, the
  *                sign-in routes and the API proxy are kept out
@@ -8,6 +8,7 @@
  *                docs are. Replace it with the Carbon's own words when they write them (ADOPTING.md).
  */
 import { appConfig } from "../app.config";
+import type { PageLinks } from "../page-links";
 
 /** Crawlers that read for answer engines and Silicons. They are welcome to everything public here. */
 export const ANSWER_CRAWLERS = [
@@ -47,8 +48,8 @@ export function sitemapXml(origin: string, modified: string): string {
   ].join("\n");
 }
 
-export function llmsTxt(origin: string): string {
-  const { name, appId, description, tagline, links, cli, landing } = appConfig;
+export function llmsTxt(origin: string, links: Pick<PageLinks, "docs" | "store">): string {
+  const { name, appId, description, tagline, cli, landing } = appConfig;
   const features = [...landing.forCarbons, ...landing.forSilicons].map(feature => `- ${feature.title}: ${feature.text}`);
   return [
     `# ${name}`,

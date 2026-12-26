@@ -1,5 +1,5 @@
 //! Notifications: rows in `outbox`, written in the same transaction as their cause, sent to Silicon Ting by one
-//! worker with Calc's App verification proof. Without `CALC_TING_URL` they are kept and marked `not_configured`.
+//! worker with Calc's App verification proof. Without `SILICON_TING_BACKEND_URL` they are kept and marked `not_configured`.
 //!
 //! The worker takes due rows one at a time, oldest first, with `for update skip locked`, so several service
 //! instances never send the same row. A row Ting accepted is marked `sent` with the ting's id. A failure that may
@@ -79,7 +79,7 @@ pub const POLL: Duration = Duration::from_secs(3);
 /// The longest wait before trying a row again.
 pub const MAX_BACKOFF: Duration = Duration::from_secs(300);
 /// What `not_configured` rows say.
-pub const NOT_CONFIGURED: &str = "CALC_TING_URL is not set, so Silicon Calc keeps this ting without sending it.";
+pub const NOT_CONFIGURED: &str = "SILICON_TING_BACKEND_URL is not set, so Silicon Calc keeps this ting without sending it.";
 
 /// The wait before the next try of a row that failed `attempts` times: 1 s, 2 s, 4 s, … up to 5 minutes, each
 /// within ±20% so many rows that failed together don't come back together.
@@ -235,7 +235,7 @@ pub async fn run(state: AppState, sender: Arc<dyn TingSender>) {
     }
 }
 
-/// Starts the sender: with `CALC_TING_URL`, `calc_ting::Publisher`; without it, a task that marks rows
+/// Starts the sender: with `SILICON_TING_BACKEND_URL`, `calc_ting::Publisher`; without it, a task that marks rows
 /// `not_configured` as they come.
 pub fn spawn_worker(state: AppState) {
     let Some(ting_url) = state.cfg.ting_url.clone() else {
@@ -243,7 +243,7 @@ pub fn spawn_worker(state: AppState) {
             loop {
                 match mark_not_configured(&state).await {
                     Ok(0) => {}
-                    Ok(n) => tracing::info!(count = n, "CALC_TING_URL is not set: kept tings without sending them"),
+                    Ok(n) => tracing::info!(count = n, "SILICON_TING_BACKEND_URL is not set: kept tings without sending them"),
                     Err(e) => tracing::warn!(error = %e.message, "marking tings as not sent failed"),
                 }
                 tokio::select! {
@@ -257,7 +257,7 @@ pub fn spawn_worker(state: AppState) {
     tokio::spawn(async move {
         let cfg = calc_ting::Config {
             ting_url,
-            accounts_api_url: state.cfg.accounts_api_url.clone(),
+            accounts_api_url: state.cfg.accounts_backend_url.clone(),
             app_id: state.cfg.app_id.clone(),
             app_secret: state.cfg.app_secret.clone(),
             ting_app_id: state.cfg.ting_app_id.clone(),
@@ -267,7 +267,7 @@ pub fn spawn_worker(state: AppState) {
             match calc_ting::Publisher::new(cfg.clone()) {
                 Ok(p) => break p,
                 Err(e) => {
-                    tracing::error!(error = %e, "can't start sending tings; check CALC_TING_URL (trying again in a minute)");
+                    tracing::error!(error = %e, "can't start sending tings; check SILICON_TING_BACKEND_URL (trying again in a minute)");
                     tokio::time::sleep(Duration::from_secs(60)).await;
                 }
             }

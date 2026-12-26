@@ -9,6 +9,7 @@ import { Select } from "@/components/silicon-ui/select/select";
 import { useSessionView } from "@/lib/client/session";
 import type { ItemRef } from "@/lib/calc/api";
 import * as collab from "@/lib/calc/collaboration";
+import { usePageLinks } from "@/lib/client/page-links";
 import { ApiError } from "@/lib/errors";
 import { notify } from "@/lib/notify";
 import { PeoplePicker } from "./people";
@@ -49,6 +50,7 @@ export function GroupSharing({ item }: { item: ItemRef }) {
 }
 
 export function OrganizationSettings({ org, open, onOpenChange }: { org: collab.Org; open:boolean; onOpenChange:(v:boolean)=>void }) {
+  const links = usePageLinks();
   const cache = useQueryClient();
   const {account} = useSessionView();
   const detail = useQuery({queryKey:["organization",account?.uuid,org.org_id], queryFn:({signal}) => collab.organization(org.org_id,signal), enabled:open});
@@ -93,7 +95,7 @@ export function OrganizationSettings({ org, open, onOpenChange }: { org: collab.
         <PeoplePicker label="Add an organization member" value={memberId} onChange={setMemberId} allowed={available}/>
         <Button type="submit" disabled={!member} loading={busy}>Add to team</Button></form>}</>}
       {error && <p role="alert">{error}</p>}
-      <a href="https://organizations.teamofsilicons.com/" target="_blank" rel="noreferrer">Open Silicon Organizations</a>
+      <a href={`${links.organizations}/`} target="_blank" rel="noreferrer">Open Silicon Organizations</a>
     </div>
   </DialogContent></Dialog>;
 }

@@ -5,31 +5,41 @@
  *
  *   APP_ID             this app's Silicon Accounts app_id                   [default: appConfig.appId]
  *   APP_SECRET         the app secret (sa_app_…). Server only: the code exchange, refresh and revoke send it (HTTP Basic)
- *   ACCOUNTS_URL       the public origin of Silicon Accounts: the hosted sign-in, and the issuer of every token
- *                      (https://accounts.teamofsilicons.com; a local stack: http://localhost:9590)
- *   ACCOUNTS_API_URL   the Accounts API, server to server                   [default: ACCOUNTS_URL]
- *   APP_API_URL        this app's own service; /api/* and apiFetch() call it with Authorization: Bearer
  *   SESSION_SECRET     at least 32 bytes of randomness; seals the session cookies (openssl rand -base64 48)
- *   PUBLIC_URL         this site's origin; the redirect URI registered at Accounts is exactly {PUBLIC_URL}/auth/callback
  *   EXTRA_IMG_ORIGINS  optional, comma separated: more origins the CSP lets images load from (a local mock Iris)
  *   EXTRA_ORIGINS      optional, comma separated: more origins allowed to send state-changing requests (CSRF guard)
+ *
+ * The addresses each have a default and a SILICON_* variable, all in lib/endpoints.ts: this site (SILICON_CALC_URL),
+ * Calc's backend (SILICON_CALC_BACKEND_URL), Silicon Accounts' backend (SILICON_ACCOUNTS_BACKEND_URL), and the pages of
+ * the other apps this site links to.
  *
  * Framework-free (no Next imports), so the unit tests and the boot check use it directly.
  */
 import { appConfig } from "../app.config";
+import { ACCOUNTS_BACKEND, APPS_PAGES, CALC_BACKEND, CALC_PAGES, CONTACTS_PAGES, DEVELOPERS_PAGES, IRIS_PHOTOS, ORGANIZATIONS_PAGES, TING_PAGES, type Endpoint } from "../endpoints";
+
+/** Origins of the other apps' pages this site links to. */
+export interface OtherPages {
+  ting: string;
+  contacts: string;
+  organizations: string;
+  apps: string;
+  developers: string;
+}
 
 export interface ServerEnv {
   appId: string;
   appSecret: string;
-  /** Origin of the hosted sign-in and the token issuer (no trailing slash). */
-  accountsUrl: string;
-  /** Where this server calls the Accounts API (no trailing slash). */
-  accountsApiUrl: string;
-  /** Base URL of the app's own service (no trailing slash; may carry a path prefix). */
-  appApiUrl: string;
+  /** Silicon Accounts' backend (no trailing slash). */
+  accountsBackendUrl: string;
+  /** Base URL of the app's own backend (no trailing slash; may carry a path prefix). */
+  backendUrl: string;
   sessionSecret: string;
   /** This site's origin (no trailing slash). */
   publicUrl: string;
+  pages: OtherPages;
+  /** Where profile photos are served from. */
+  photosUrl: string;
   extraImgOrigins: string[];
   extraOrigins: string[];
   production: boolean;
@@ -62,33 +72,35 @@ function value(source: Source, name: string): string | undefined {
 }
 
 /**
- * A URL setting: http(s), no query or fragment, https outside loopback in production. `origin` settings must be an
- * origin alone (no path). Returns the normalised value (no trailing slash) or pushes a problem.
+ * What is wrong with an address, or null: https (plain http only on this machine), no credentials, query or fragment, and
+ * for an `origin` no path either.
  */
-function url(name: string, raw: string, kind: "origin" | "base", production: boolean, problems: string[], example: string): string | null {
+export function addressProblem(name: string, raw: string, kind: "origin" | "base", example = ACCOUNTS_BACKEND.default): string | null {
   let parsed: URL;
   try {
     parsed = new URL(raw);
   } catch {
-    problems.push(`${name} is "${raw}", which is not a URL. Set it to something like ${example}.`);
-    return null;
+    return `${name} is "${raw}", which is not a URL. Set it to something like ${example}.`;
   }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    problems.push(`${name} is "${raw}"; it must start with https:// (or http:// for a local stack), like ${example}.`);
-    return null;
+  // The value is left out: it may hold a password.
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) return `${name} must not carry credentials, a query or a #fragment. Set it to something like ${example}.`;
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && LOOPBACK.has(parsed.hostname))) {
+    return `${name} is "${raw}"; it must start with https:// (plain http is only for localhost and 127.0.0.1), like ${example}.`;
   }
-  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
-    problems.push(`${name} is "${raw}"; it must not carry credentials, a query or a #fragment. Set it to something like ${example}.`);
-    return null;
+  if (kind === "origin" && parsed.pathname !== "/") return `${name} is "${raw}"; it must be an origin alone (scheme://host[:port]) without the path "${parsed.pathname}", like ${example}.`;
+  return null;
+}
+
+/** An address from its variable, else its default; normalised (no trailing slash). */
+function address(source: Source, endpoint: Endpoint, kind: "origin" | "base", problems: string[]): string {
+  const raw = value(source, endpoint.env);
+  if (!raw) return endpoint.default;
+  const problem = addressProblem(endpoint.env, raw, kind, endpoint.default);
+  if (problem) {
+    problems.push(problem);
+    return endpoint.default;
   }
-  if (kind === "origin" && parsed.pathname !== "/") {
-    problems.push(`${name} is "${raw}"; it must be an origin alone (scheme://host[:port]) without the path "${parsed.pathname}", like ${example}.`);
-    return null;
-  }
-  if (production && parsed.protocol === "http:" && !LOOPBACK.has(parsed.hostname)) {
-    problems.push(`${name} is "${raw}"; in production it must use https:// (plain http is only for localhost and 127.0.0.1).`);
-    return null;
-  }
+  const parsed = new URL(raw);
   return kind === "origin" ? parsed.origin : `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
 }
 
@@ -124,18 +136,20 @@ export function readEnv(source: Source = process.env): ServerEnv {
     problems.push(`APP_SECRET does not look like a Silicon Accounts app secret: those start with "sa_app_". Copy the secret of "${appId}" exactly.`);
   }
 
-  const accountsRaw = value(source, "ACCOUNTS_URL");
-  const accountsUrl = accountsRaw
-    ? url("ACCOUNTS_URL", accountsRaw, "origin", production, problems, "https://accounts.teamofsilicons.com")
-    : (problems.push("ACCOUNTS_URL is not set. Set it to the public origin of Silicon Accounts: https://accounts.teamofsilicons.com (a local stack: http://localhost:9590)."), null);
-
-  const accountsApiRaw = value(source, "ACCOUNTS_API_URL");
-  const accountsApiUrl = accountsApiRaw ? url("ACCOUNTS_API_URL", accountsApiRaw, "base", production, problems, "http://127.0.0.1:9589") : accountsUrl;
-
-  const appApiRaw = value(source, "APP_API_URL");
-  const appApiUrl = appApiRaw
-    ? url("APP_API_URL", appApiRaw, "base", false, problems, "https://api.example.com")
-    : (problems.push(`APP_API_URL is not set. Set it to the origin of ${appConfig.name}'s own service (the API that /api/* forwards to), for example http://127.0.0.1:8730.`), null);
+  const accountsBackendUrl = address(source, ACCOUNTS_BACKEND, "base", problems);
+  // Not read, but not ignored either: carrying on would send a company's app secret to the default Accounts.
+  const old = value(source, ACCOUNTS_BACKEND.env) ? undefined : ["ACCOUNTS_URL", "ACCOUNTS_API_URL"].find(name => value(source, name));
+  if (old) problems.push(`${old} is now ${ACCOUNTS_BACKEND.env}, which takes the address of the Accounts backend. Rename it.`);
+  const backendUrl = address(source, CALC_BACKEND, "base", problems);
+  const publicUrl = address(source, CALC_PAGES, "origin", problems);
+  const pages: OtherPages = {
+    ting: address(source, TING_PAGES, "origin", problems),
+    contacts: address(source, CONTACTS_PAGES, "origin", problems),
+    organizations: address(source, ORGANIZATIONS_PAGES, "origin", problems),
+    apps: address(source, APPS_PAGES, "origin", problems),
+    developers: address(source, DEVELOPERS_PAGES, "origin", problems),
+  };
+  const photosUrl = address(source, IRIS_PHOTOS, "origin", problems);
 
   const sessionSecret = value(source, "SESSION_SECRET");
   if (!sessionSecret) {
@@ -145,21 +159,17 @@ export function readEnv(source: Source = process.env): ServerEnv {
     if (bytes < 32) problems.push(`SESSION_SECRET is ${bytes} bytes; it must be at least 32. Generate one with: openssl rand -base64 48`);
   }
 
-  const publicRaw = value(source, "PUBLIC_URL");
-  const publicUrl = publicRaw
-    ? url("PUBLIC_URL", publicRaw, "origin", production, problems, "https://example.teamofsilicons.com")
-    : (problems.push("PUBLIC_URL is not set. Set it to this site's own origin, for example http://127.0.0.1:8731; Silicon Accounts sends sign-ins back to {PUBLIC_URL}/auth/callback."), null);
-
   const extraImgOrigins = origins("EXTRA_IMG_ORIGINS", value(source, "EXTRA_IMG_ORIGINS"), problems);
   const extraOrigins = origins("EXTRA_ORIGINS", value(source, "EXTRA_ORIGINS"), problems);
 
-  if (problems.length || !appSecret || !accountsUrl || !accountsApiUrl || !appApiUrl || !sessionSecret || !publicUrl) {
+  if (problems.length || !appSecret || !sessionSecret) {
     throw new EnvError(problems.length ? problems : ["The environment could not be read."]);
   }
-  return { appId, appSecret, accountsUrl, accountsApiUrl, appApiUrl, sessionSecret, publicUrl, extraImgOrigins, extraOrigins, production };
+  return { appId, appSecret, accountsBackendUrl, backendUrl, sessionSecret, publicUrl, pages, photosUrl, extraImgOrigins, extraOrigins, production };
 }
 
-const KEYS = ["NODE_ENV", "APP_ID", "APP_SECRET", "ACCOUNTS_URL", "ACCOUNTS_API_URL", "APP_API_URL", "SESSION_SECRET", "PUBLIC_URL", "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS"];
+const ADDRESSES = [ACCOUNTS_BACKEND, CALC_BACKEND, CALC_PAGES, TING_PAGES, CONTACTS_PAGES, ORGANIZATIONS_PAGES, APPS_PAGES, DEVELOPERS_PAGES, IRIS_PHOTOS];
+const KEYS = ["NODE_ENV", "APP_ID", "APP_SECRET", "SESSION_SECRET", "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS", ...ADDRESSES.map(endpoint => endpoint.env)];
 let cached: { fingerprint: string; env: ServerEnv } | null = null;
 
 /** The checked settings (cached until the environment changes). Throws EnvError like readEnv. */
@@ -171,7 +181,7 @@ export function serverEnv(): ServerEnv {
   return env;
 }
 
-/** The redirect URI registered for this app at Silicon Accounts: exactly {PUBLIC_URL}/auth/callback. */
+/** The redirect URI registered for this app at Silicon Accounts: exactly {SILICON_CALC_URL}/auth/callback. */
 export const callbackUrl = (env: ServerEnv = serverEnv()) => `${env.publicUrl}/auth/callback`;
 
 /** Cookies are Secure and `__Host-` prefixed when this site is served over https. */

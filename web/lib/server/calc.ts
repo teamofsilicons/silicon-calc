@@ -18,7 +18,7 @@ async function anonymousFetch<T>(path: string, grants: Record<string, string>): 
   const env = serverEnv();
   let response: Response;
   try {
-    response = await fetch(`${env.appApiUrl}${path}`, { headers: { Accept: "application/json", ...grants }, cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    response = await fetch(`${env.backendUrl}${path}`, { headers: { Accept: "application/json", ...grants }, cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000) });
   } catch (error) {
     throw networkError(error, "GET", path, "the service");
   }

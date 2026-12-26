@@ -20,7 +20,7 @@ async fn meta_me_and_account_lookups() {
     let meta = expect(&meta, 200);
     assert_eq!(meta["app_id"], json!("calc"));
     assert_eq!(meta["version"], json!(env!("CARGO_PKG_VERSION")));
-    assert_eq!(meta["accounts_url"], json!(h.accounts.url));
+    assert_eq!(meta["accounts_backend_url"], json!(h.accounts.url));
     assert_eq!(meta["limits"]["max_rows"], json!(10_485_760));
     assert_eq!(meta["limits"]["max_cols"], json!(16_384));
     assert_eq!(meta["limits"]["max_upload_bytes"], json!(524_288_000));

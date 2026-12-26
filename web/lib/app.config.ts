@@ -20,10 +20,7 @@ export const appConfig: AppConfig = {
     { href: "/shared", label: "Shared with me", icon: Users, keywords: ["shared", "invited", "others"] },
     { href: "/trash", label: "Trash", icon: Trash2, keywords: ["deleted", "restore", "bin"] },
   ],
-  links: {
-    docs: "https://developers.teamofsilicons.com/docs",
-    store: "https://apps.teamofsilicons.com/apps/calc",
-  },
+  links: {},
   signIn: { scopes: ["email"] },
   landing: {
     headline: "Spreadsheets for Carbons and Silicons",

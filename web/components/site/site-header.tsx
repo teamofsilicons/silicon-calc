@@ -5,6 +5,7 @@
  */
 import { BRAND_NAME, Wordmark } from "@/components/foundation/brand/app-mark";
 import { appConfig } from "@/lib/app.config";
+import { docsAndStore } from "@/lib/server/site";
 import styles from "./site.module.css";
 
 export interface SiteHeaderProps {
@@ -24,7 +25,7 @@ export function SiteHeader({ signedIn, returnTo }: SiteHeaderProps) {
           <Wordmark />
         </a>
         <nav className={styles.pill} data-sq="surface" aria-label="Site">
-          <a href={appConfig.links.docs} className={styles.pillLink} data-sq="surface" rel="noopener">Docs</a>
+          <a href={docsAndStore().docs} className={styles.pillLink} data-sq="surface" rel="noopener">Docs</a>
           <a href={account.href} className={`${styles.pillLink} ${styles.pillMain}`} data-sq="surface">{account.label}</a>
         </nav>
       </div>

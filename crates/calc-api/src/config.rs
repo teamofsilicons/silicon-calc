@@ -1,8 +1,10 @@
-//! Settings, all from the environment, checked once at start.
+//! Settings, all from the environment, checked once at start. The addresses, their variables and their defaults are in
+//! `silicon_calc_client::endpoints`.
 
 use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
-use anyhow::{Context as _, bail};
+use anyhow::{Context as _, anyhow};
+use silicon_calc_client::endpoints::{self, ACCOUNTS_BACKEND, CALC_PAGES, CONTACTS_BACKEND, Endpoint, ORGANIZATIONS_BACKEND, TING_BACKEND};
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -10,22 +12,24 @@ pub struct Config {
     pub bind: SocketAddr,
     /// `CALC_DATABASE_URL`.
     pub database_url: String,
-    /// `CALC_ACCOUNTS_URL`: Silicon Accounts' public origin, the issuer of every token.
-    pub accounts_url: String,
-    /// `CALC_ACCOUNTS_API_URL`: where this service reaches the Accounts API (defaults to `accounts_url`).
-    pub accounts_api_url: String,
+    /// `SILICON_ACCOUNTS_BACKEND_URL`: Silicon Accounts' backend. The issuer of its tokens is read from there.
+    pub accounts_backend_url: String,
     /// `CALC_APP_ID` (default `calc`).
     pub app_id: String,
     /// `CALC_APP_SECRET`: the app secret (`sa_app_…`).
     pub app_secret: String,
-    /// `CALC_WEB_URL`: the web app's origin, for links in notifications (default `http://127.0.0.1:8731`).
+    /// `SILICON_CALC_URL`: Calc's pages, for links in answers and notifications.
     pub web_url: String,
     /// `CALC_BLOB_DIR`: where operation payloads and snapshots are kept (default `.dev/blobs`).
     pub blob_dir: PathBuf,
-    /// `CALC_TING_URL`: Silicon Ting's origin. Without it notifications are kept and marked as not sent.
+    /// `SILICON_TING_BACKEND_URL`. Without it notifications are kept and marked as not sent. This one and the next two
+    /// have a default only with the default Accounts: they take tokens and proofs from Accounts, and those of another
+    /// Accounts must not be sent to services that don't belong to it.
     pub ting_url: Option<String>,
-    pub contacts_url: String,
-    pub organizations_url: String,
+    /// `SILICON_CONTACTS_BACKEND_URL`.
+    pub contacts_url: Option<String>,
+    /// `SILICON_ORGANIZATIONS_BACKEND_URL`.
+    pub organizations_url: Option<String>,
     /// `CALC_TING_APP_ID` (default `ting`): the receiving app of Calc's proof for Ting.
     pub ting_app_id: String,
     /// `CALC_RUNNER_PYTHON`: Python used by the trusted file converters (default `python3`).
@@ -41,33 +45,33 @@ pub struct Config {
     pub snapshot_every: u64,
     /// `CALC_LINE_IDLE_SECONDS` (default 600): an open line with no viewers is unloaded after this.
     pub line_idle: Duration,
-    /// `CALC_ALLOW_HTTP_ACCOUNTS`: allow `http://` Accounts URLs (local stacks).
+    /// Plain http to Accounts and Ting: only when Accounts runs on this machine.
     pub allow_http: bool,
 }
 
 /// The most cells one edit request may change (docs/API.md, `/v1/meta` limits).
 pub const MAX_CELLS_PER_EDIT: usize = 200_000;
 
-fn var(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
-}
 
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
+        Self::from_vars(|name| std::env::var(name).ok())
+    }
+
+    fn from_vars(get: impl Fn(&str) -> Option<String>) -> anyhow::Result<Self> {
+        let var = |name: &str| get(name).filter(|v| !v.trim().is_empty());
         let bind = var("CALC_BIND").unwrap_or_else(|| "127.0.0.1:8730".into());
         let bind: SocketAddr = bind.parse().with_context(|| format!("CALC_BIND={bind} is not an address like 127.0.0.1:8730"))?;
         let database_url = var("CALC_DATABASE_URL").context("CALC_DATABASE_URL is not set: give the Postgres URL")?;
-        let accounts_url = var("CALC_ACCOUNTS_URL")
-            .context("CALC_ACCOUNTS_URL is not set: give Silicon Accounts' public origin (https://accounts.teamofsilicons.com)")?;
-        let accounts_url = accounts_url.trim_end_matches('/').to_owned();
-        let accounts_api_url = var("CALC_ACCOUNTS_API_URL").unwrap_or_else(|| accounts_url.clone()).trim_end_matches('/').to_owned();
+        let accounts_backend_url = ACCOUNTS_BACKEND.or_default(var).map_err(|e| anyhow!(e))?;
+        let same_family = endpoints::same(&accounts_backend_url, ACCOUNTS_BACKEND.default);
+        let connected = |endpoint: Endpoint| -> anyhow::Result<Option<String>> {
+            let given = endpoint.setting(var).map_err(|e| anyhow!(e))?;
+            Ok(given.or_else(|| same_family.then(|| endpoint.default.to_owned())))
+        };
         let app_secret = var("CALC_APP_SECRET").context("CALC_APP_SECRET is not set: give the calc app's secret (sa_app_…)")?;
-        let allow_http = var("CALC_ALLOW_HTTP_ACCOUNTS").is_some_and(|v| v == "1" || v == "true")
-            || accounts_url.starts_with("http://localhost")
-            || accounts_url.starts_with("http://127.0.0.1");
-        if !allow_http && !accounts_url.starts_with("https://") {
-            bail!("CALC_ACCOUNTS_URL must be https outside localhost (or set CALC_ALLOW_HTTP_ACCOUNTS=1)");
-        }
+        // `endpoints::address` lets http through for this machine only.
+        let allow_http = accounts_backend_url.starts_with("http://");
         let secs = |name: &str, default: u64| -> anyhow::Result<u64> {
             match var(name) {
                 Some(v) => v.parse().with_context(|| format!("{name}={v} is not a number of seconds")),
@@ -77,15 +81,14 @@ impl Config {
         Ok(Self {
             bind,
             database_url,
-            accounts_url,
-            accounts_api_url,
+            accounts_backend_url,
             app_id: var("CALC_APP_ID").unwrap_or_else(|| "calc".into()),
             app_secret,
-            web_url: var("CALC_WEB_URL").unwrap_or_else(|| "http://127.0.0.1:8731".into()).trim_end_matches('/').to_owned(),
+            web_url: CALC_PAGES.or_default(var).map_err(|e| anyhow!(e))?,
             blob_dir: PathBuf::from(var("CALC_BLOB_DIR").unwrap_or_else(|| ".dev/blobs".into())),
-            contacts_url: var("CALC_CONTACTS_URL").unwrap_or_else(|| "https://contacts.teamofsilicons.com".into()),
-            organizations_url: var("CALC_ORGANIZATIONS_URL").unwrap_or_else(|| "https://organizations.teamofsilicons.com".into()),
-            ting_url: var("CALC_TING_URL").map(|u| u.trim_end_matches('/').to_owned()),
+            contacts_url: connected(CONTACTS_BACKEND)?,
+            organizations_url: connected(ORGANIZATIONS_BACKEND)?,
+            ting_url: connected(TING_BACKEND)?,
             ting_app_id: var("CALC_TING_APP_ID").unwrap_or_else(|| "ting".into()),
             runner_python: var("CALC_RUNNER_PYTHON").unwrap_or_else(|| "python3".into()),
             code_sandbox: var("CALC_CODE_SANDBOX").unwrap_or_else(|| "auto".into()),
@@ -99,6 +102,11 @@ impl Config {
 }
 
 impl Config {
+    /// The web app's address as a browser names it in `Origin`.
+    pub fn web_origin(&self) -> String {
+        url::Url::parse(&self.web_url).map(|u| u.origin().ascii_serialization()).unwrap_or_default()
+    }
+
     /// The web app's link to a sheet.
     pub fn sheet_url(&self, sheet_id: &str) -> String {
         format!("{}/s/{sheet_id}", self.web_url)
@@ -133,5 +141,50 @@ impl Config {
         }
         let q = q.finish();
         if q.is_empty() { self.sheet_url(sheet_id) } else { format!("{}?{q}", self.sheet_url(sheet_id)) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(vars: &[(&str, &str)]) -> anyhow::Result<Config> {
+        let base = [("CALC_DATABASE_URL", "postgres://x"), ("CALC_APP_SECRET", "sa_app_x")];
+        let all: std::collections::HashMap<String, String> =
+            base.iter().chain(vars).map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+        Config::from_vars(|name| all.get(name).cloned())
+    }
+
+    #[test]
+    fn every_address_has_a_default() {
+        let c = config(&[]).unwrap();
+        assert_eq!(c.accounts_backend_url, "https://backend.accounts.teamofsilicons.com");
+        assert_eq!(c.web_url, "https://calc.teamofsilicons.com");
+        assert_eq!(c.ting_url.as_deref(), Some("https://backend.ting.teamofsilicons.com"));
+        assert_eq!(c.contacts_url.as_deref(), Some("https://backend.contacts.teamofsilicons.com"));
+        assert_eq!(c.organizations_url.as_deref(), Some("https://backend.organizations.teamofsilicons.com"));
+        assert!(!c.allow_http);
+    }
+
+    #[test]
+    fn another_accounts_is_never_mixed_with_our_other_services() {
+        let c = config(&[("SILICON_ACCOUNTS_BACKEND_URL", "https://backend.accounts.example/")]).unwrap();
+        assert_eq!(c.accounts_backend_url, "https://backend.accounts.example");
+        assert_eq!((c.ting_url, c.contacts_url, c.organizations_url), (None, None, None));
+        let c = config(&[
+            ("SILICON_ACCOUNTS_BACKEND_URL", "http://127.0.0.1:9989"),
+            ("SILICON_TING_BACKEND_URL", "http://127.0.0.1:9995"),
+        ])
+        .unwrap();
+        assert_eq!(c.ting_url.as_deref(), Some("http://127.0.0.1:9995"));
+        assert!(c.allow_http);
+    }
+
+    #[test]
+    fn plain_http_is_for_this_machine_only() {
+        for name in ["SILICON_ACCOUNTS_BACKEND_URL", "SILICON_TING_BACKEND_URL", "SILICON_CALC_URL"] {
+            let e = config(&[(name, "http://backend.example.com")]).unwrap_err().to_string();
+            assert!(e.starts_with(name) && e.contains("https://"), "{e}");
+        }
     }
 }

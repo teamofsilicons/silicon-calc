@@ -9,6 +9,7 @@ pub mod blobs;
 pub mod config;
 pub mod db;
 pub mod error;
+mod passes;
 pub mod ids;
 pub mod perms;
 mod tab_scope;
@@ -44,9 +45,9 @@ use crate::{accounts::Accounts, blobs::Blobs, config::Config, state::AppState};
 /// Connects to everything and builds the shared state.
 pub async fn build_state(cfg: Config) -> anyhow::Result<AppState> {
     let db = db::connect(&cfg.database_url).await?;
-    let accounts = Accounts::new(&cfg.accounts_api_url, &cfg.accounts_url, &cfg.app_id, &cfg.app_secret, cfg.allow_http)?;
+    let accounts = Accounts::new(&cfg.accounts_backend_url, &cfg.app_id, &cfg.app_secret, cfg.allow_http)?;
     let blobs = Blobs::new(cfg.blob_dir.clone())?;
-    Ok(AppState { cfg: Arc::new(cfg), db, accounts, blobs, import_sessions: Default::default(), lines: lines::Registry::new(), notify: notify::Notifier::new() })
+    Ok(AppState { cfg: Arc::new(cfg), db, accounts, blobs, import_sessions: Default::default(), passes: Default::default(), lines: lines::Registry::new(), notify: notify::Notifier::new() })
 }
 
 /// Starts the background tasks (notification sender, line maintenance).
@@ -63,7 +64,7 @@ pub async fn serve(cfg: Config) -> anyhow::Result<()> {
     start_background(&state);
     let app = router(state.clone());
     let listener = tokio::net::TcpListener::bind(bind).await?;
-    tracing::info!("calc-api listening on http://{bind} (Silicon Accounts: {})", state.cfg.accounts_url);
+    tracing::info!("calc-api listening on http://{bind} (Silicon Accounts: {})", state.cfg.accounts_backend_url);
     axum::serve(listener, app).with_graceful_shutdown(shutdown(state)).await?;
     Ok(())
 }
@@ -126,6 +127,7 @@ pub fn router(state: AppState) -> Router {
             response.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("private, no-store"));
             response
         }))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), passes::redeem))
         .layer(tower_http::cors::CorsLayer::new().allow_origin(tower_http::cors::Any)
             .allow_methods([axum::http::Method::GET, axum::http::Method::HEAD, axum::http::Method::POST,
                 axum::http::Method::PUT, axum::http::Method::PATCH, axum::http::Method::DELETE])

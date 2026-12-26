@@ -1,19 +1,17 @@
 #!/usr/bin/env python3
-"""Inventory the complete native API and web release after every component has been staged."""
+"""Inventory the complete native API release after every component has been staged."""
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 
 MANIFEST = "release-manifest.json"
 CHECKSUMS = "SHA256SUMS"
 METADATA = {MANIFEST, CHECKSUMS}
 REQUIRED_FILES = (
     "bin/calc", "bin/calc-api", "bin/calc-preflight", "build.txt", "runner/requirements.txt",
-    "web/server.js", "web/.next/BUILD_ID", "deploy/install.py", "deploy/backup.py",
-    "deploy/calc-api.service", "deploy/calc-web.service", "deploy/calc-backup.service",
+    "deploy/install.py", "deploy/backup.py", "deploy/calc-api.service", "deploy/calc-backup.service",
     "deploy/calc-backup.timer", "deploy/silicon-calc.apparmor",
 )
 
@@ -65,24 +63,10 @@ def inventory(release, *, normalize=False):
 
 def finalize(release):
     release = release.resolve(strict=True)
-    # Build caches are not release assets. The installer attaches its one managed runtime cache after verification.
-    # Do not follow an unexpected ancestor or cache symlink while removing stale cache from prebuilt staging.
-    for name in ("web", "web/.next"):
-        if (release / name).is_symlink():
-            raise ValueError(f"Web build directories must not be symlinks: {name}")
-    cache = release / "web/.next/cache"
-    if cache.is_symlink() or cache.is_file():
-        cache.unlink()
-    elif cache.is_dir():
-        shutil.rmtree(cache)
     for name in REQUIRED_FILES:
         path = release / name
         if not path.is_file() or path.is_symlink():
             raise ValueError(f"Missing regular release file: {name}")
-    for name in ("web/.next/static", "web/public"):
-        path = release / name
-        if not path.is_dir() or path.is_symlink() or not any(path.iterdir()):
-            raise ValueError(f"Missing release assets: {name}")
     for name in ("bin/calc", "bin/calc-api", "bin/calc-preflight"):
         path = release / name
         with path.open("rb") as stream:

@@ -10,7 +10,8 @@ use std::{convert::Infallible, time::Duration};
 
 use axum::{
     Router,
-    extract::{Path, State},
+    Json,
+    extract::{OriginalUri, Path, State},
     http::{HeaderMap, StatusCode},
     response::sse::{Event, KeepAlive, Sse},
     routing::{get, post},
@@ -31,6 +32,7 @@ use crate::{
     auth::{Caller, MaybeCaller},
     db::rfc3339,
     error::{ApiError, ApiResult, JsonBody, QueryParams},
+    passes::Opens,
     state::AppState,
 };
 
@@ -41,6 +43,7 @@ const PING: Duration = Duration::from_secs(20);
 pub(crate) fn router() -> Router<AppState> {
     let r = Router::new();
     let r = both(r, "/events", get(events));
+    let r = both(r, "/events/pass", post(pass));
     both(r, "/presence", post(presence))
 }
 
@@ -66,6 +69,8 @@ struct EventsQuery {
     /// Read by the sign-in (EventSource can't send headers); named here so the query reads cleanly.
     #[serde(rename = "access_token")]
     _access_token: Option<String>,
+    #[serde(rename = "pass")]
+    _pass: Option<String>,
 }
 
 fn sse(name: &str, data: &Value) -> Event {
@@ -113,6 +118,18 @@ fn visible_presence(mut v: Value, scope: &Option<Vec<u32>>) -> Value {
         viewers.retain(|p| p["tab"].as_u64().is_some_and(|t| ids.contains(&(t as u32))));
     }
     v
+}
+
+/// Lets a page of Calc open this line's events itself (`?pass=`).
+async fn pass(
+    State(state): State<AppState>,
+    MaybeCaller(caller): MaybeCaller,
+    Path(p): Path<LinePath>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    LineCtx::of(&state, caller.as_ref(), &p).await?;
+    Ok(Json(state.passes.issue(uri.path(), Opens::Stream, caller, &headers)?))
 }
 
 async fn events(

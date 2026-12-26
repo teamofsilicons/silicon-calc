@@ -37,5 +37,5 @@ Each script lists its settings at the top of the file. Data, logs and test accou
 
 - `dev.sh --fresh-db` deletes the local sheets.
 - When a build fails, the last program that did build is used, and the script says so.
-- `register-ting-types.py` talks to the live Ting unless `CALC_TING_URL` says otherwise, and needs Calc's app secret in the
+- `register-ting-types.py` talks to the live Ting unless `SILICON_TING_BACKEND_URL` says otherwise, and needs Calc's app secret in the
   environment. It never changes a type that is already registered.

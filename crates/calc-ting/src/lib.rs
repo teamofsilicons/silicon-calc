@@ -55,7 +55,7 @@ const QUEUE: usize = 256;
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// Silicon Ting's origin (`https://ting.teamofsilicons.com`); the WebSocket is `{ting_url}/v1/ws?protocol=v1`.
+    /// Silicon Ting's backend; the WebSocket is `{ting_url}/v1/ws?protocol=v1`.
     pub ting_url: String,
     /// Where Calc reaches the Silicon Accounts API, to issue its proof.
     pub accounts_api_url: String,
@@ -191,7 +191,7 @@ fn is_loopback(url: &Url) -> bool {
 /// `https://ting.example` → `wss://ting.example/v1/ws?protocol=v1` (a path on the origin is kept in front).
 fn websocket_url(ting_url: &str, allow_http: bool) -> Result<Url, Error> {
     let mut url = Url::parse(ting_url.trim()).map_err(|e| {
-        Error::Invalid(format!("Silicon Ting's URL '{ting_url}' is not a URL ({e}); give its origin, like https://ting.teamofsilicons.com."))
+        Error::Invalid(format!("Silicon Ting's URL '{ting_url}' is not a URL ({e}); give its full https address."))
     })?;
     let secure = match url.scheme() {
         "https" | "wss" => true,

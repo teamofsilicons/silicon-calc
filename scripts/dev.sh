@@ -66,8 +66,8 @@ else
   "$ROOT/scripts/accounts-stack.sh" seed
 fi
 
-PUBLIC_URL="$(json_get "$STACK_JSON" accounts.public_url)"
-API_URL="$(json_get "$STACK_JSON" accounts.api_url)"
+ACCOUNTS_PAGES="$(json_get "$STACK_JSON" accounts.public_url)"
+ACCOUNTS_BACKEND="$(json_get "$STACK_JSON" accounts.api_url)"
 CALC_SECRET="$(json_get "$STACK_JSON" apps.calc.app_secret)"
 MESSAGING_URL="$(json_get "$STACK_JSON" accounts.mock_messaging_url)"
 IRIS_URL="$(json_get "$STACK_JSON" accounts.mock_iris_url)"
@@ -133,13 +133,12 @@ say "starting calc-api on http://127.0.0.1:$CALC_PORT (log: $(rel "$LOG_DIR")/ca
 launch calc-api "$API_BIN" env \
   CALC_BIND="127.0.0.1:$CALC_PORT" \
   CALC_DATABASE_URL="postgres://postgres@127.0.0.1:$CALC_PGPORT/$DB_NAME" \
-  CALC_ACCOUNTS_URL="$PUBLIC_URL" \
-  CALC_ACCOUNTS_API_URL="$API_URL" \
+  SILICON_ACCOUNTS_BACKEND_URL="$ACCOUNTS_BACKEND" \
   CALC_APP_ID=calc \
   CALC_APP_SECRET="$CALC_SECRET" \
-  CALC_TING_URL="http://127.0.0.1:$TING_PORT" \
+  SILICON_TING_BACKEND_URL="http://127.0.0.1:$TING_PORT" \
   CALC_TING_APP_ID=ting \
-  CALC_WEB_URL="http://127.0.0.1:$WEB_PORT" \
+  SILICON_CALC_URL="http://127.0.0.1:$WEB_PORT" \
   CALC_BLOB_DIR="$CALC_DEV/blobs" \
   CALC_LOG="${CALC_LOG:-info,sqlx=warn}" \
   ${runner_python[@]+"${runner_python[@]}"} \
@@ -169,7 +168,7 @@ if [ "$WEB" = 1 ] && [ -f "$ROOT/web/package.json" ]; then
     secret_file="$CALC_DEV/web-session-secret"
     [ -s "$secret_file" ] || { openssl rand -base64 48 | tr -d '\n' >"$secret_file"; chmod 600 "$secret_file"; }
     node "$ROOT/e2e/lib/write-env-local.ts" --out "$ENV_LOCAL" --stack "$STACK_JSON" --session-secret-file "$secret_file" \
-      --public-url "http://127.0.0.1:$WEB_PORT" --api-url "http://127.0.0.1:$CALC_PORT" --ting-url "http://127.0.0.1:$TING_PORT"
+      --url "http://127.0.0.1:$WEB_PORT" --backend-url "http://127.0.0.1:$CALC_PORT" --ting-url "http://127.0.0.1:$TING_PORT"
   else
     warn "web/.env.local was not written by scripts/dev.sh, so it is left as it is (it must point at calc-api on $CALC_PORT and the stack in e2e/stack.json)"
   fi
@@ -220,7 +219,7 @@ CLI_STATE="not built yet"
 if [ -n "$CLI_BIN" ] && [ -x "$CLI_BIN" ]; then
   mkdir -p "$CALC_HOME_DIR"
   chmod 700 "$CALC_HOME_DIR"
-  if printf '%s' "$(get silicon.stk)" | env CALC_HOME="$CALC_HOME_DIR" CALC_API_URL="http://127.0.0.1:$CALC_PORT" CALC_ACCOUNTS_URL="$PUBLIC_URL" \
+  if printf '%s' "$(get silicon.stk)" | env CALC_HOME="$CALC_HOME_DIR" SILICON_CALC_BACKEND_URL="http://127.0.0.1:$CALC_PORT" SILICON_ACCOUNTS_BACKEND_URL="$ACCOUNTS_BACKEND" \
       "$CLI_BIN" --quiet login --silicon "$(get silicon.id)" --stk-stdin --force >"$LOG_DIR/calc-login.log" 2>&1; then
     CLI_STATE="$(rel "$CLI_BIN") (built $(built_at "$CLI_BIN")), signed in as $(get silicon.id)"
   else
@@ -234,7 +233,7 @@ Silicon Calc dev stack is up
   web app              $WEB_STATE
   calc-api             http://127.0.0.1:$CALC_PORT   ($(rel "$API_BIN"), log .dev/logs/calc-api.log)
   mock Silicon Ting    http://127.0.0.1:$TING_PORT   (what Calc sent: /tings, /_requests)
-  Silicon Accounts     $PUBLIC_URL   (api $API_URL; logs $(json_get "$STACK_JSON" accounts.logs))
+  Silicon Accounts     $ACCOUNTS_PAGES   (backend $ACCOUNTS_BACKEND; logs $(json_get "$STACK_JSON" accounts.logs))
   email codes          $MESSAGING_URL/_messages
   profile photos       $IRIS_URL
   database             postgres://postgres@127.0.0.1:$CALC_PGPORT/$DB_NAME
@@ -246,7 +245,7 @@ Test accounts ($(rel "$CALC_DEV")/accounts.json)
   Silicon   $(get silicon.id)  $(get silicon.display_name)  (credential saved in .dev/accounts.json; custodian $(get silicon.custodian))
 
 The calc command line: $CLI_STATE
-  export CALC_HOME=$CALC_HOME_DIR CALC_API_URL=http://127.0.0.1:$CALC_PORT CALC_ACCOUNTS_URL=$PUBLIC_URL
+  export CALC_HOME=$CALC_HOME_DIR SILICON_CALC_BACKEND_URL=http://127.0.0.1:$CALC_PORT SILICON_ACCOUNTS_BACKEND_URL=$ACCOUNTS_BACKEND
   $( [ -n "$CLI_BIN" ] && rel "$CLI_BIN" || echo calc) whoami
   A calc access token for scripts: node e2e/bin/accounts.ts token --silicon $(get silicon.id)
 

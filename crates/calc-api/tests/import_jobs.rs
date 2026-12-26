@@ -225,3 +225,35 @@ async fn destination_permissions_are_rechecked_before_processing() {
     calc_api::imports::work_once(&h.state).await.unwrap();
     wait(&h, &a, &id, "failed").await;
 }
+
+#[tokio::test]
+async fn an_upload_pass_sends_the_parts_of_its_own_import_only() {
+    let h = Harness::start().await;
+    let a = h.carbon("c:importer", "Importer");
+    let b = h.carbon("c:other", "Other");
+    let _lock = hold_worker(&h).await;
+    let id = new_job(&h, &a, "direct.csv", 4, None).await;
+    let another = new_job(&h, &a, "another.csv", 4, None).await;
+    let route = format!("/v1/imports/{id}/chunks/pass");
+    assert_eq!(h.post(&b, &route, json!({})).await.0, StatusCode::NOT_FOUND);
+    let (_, body) = h.post(&a, &route, json!({})).await;
+    let pass = body["pass"].as_str().unwrap();
+    let send = |route: String| {
+        h.http
+            .post(format!("{}{route}", h.url))
+            .header("origin", "http://127.0.0.1:8731")
+            .header("x-calc-pass", pass)
+            .header("content-type", "application/octet-stream")
+            .body("a\n1\n")
+            .send()
+    };
+    for refused in [format!("/v1/imports/{another}/chunks/0"), format!("/v1/imports/{id}/start"), "/v1/sheets".into()] {
+        assert_eq!(send(refused).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    }
+    // Parts are retried after an interrupted connection, so the pass is good for more than one.
+    for _ in 0..2 {
+        let sent = send(format!("/v1/imports/{id}/chunks/0")).await.unwrap();
+        assert_eq!(sent.status(), StatusCode::OK);
+        assert_eq!(sent.json::<Value>().await.unwrap()["uploaded"], 4);
+    }
+}

@@ -14,6 +14,8 @@ published to crates.io.
 - `events.rs` follows a sheet live, and reconnects from the last version it saw.
 - `a1.rs` reads addresses such as `Sales!A1:B9`. `error.rs` holds the errors, with the service's own code and advice.
 - Files are streamed in both directions, so large ones don't fill the memory.
+- `endpoints.rs` is the one file with the addresses that Calc's Rust code uses, and the setting that replaces each. The
+  service and the command line read theirs from it.
 
 `src/lib.rs` starts with a short example.
 
@@ -25,8 +27,8 @@ cargo test -p silicon-calc-client        # against a stand-in server inside the 
 
 ## Settings, addresses and data
 
-The default address is `DEFAULT_API_URL` in `client.rs`. It reads no environment variables and keeps no data; the program
-that uses it stores the sign-in.
+The default address is `CALC_BACKEND` in `endpoints.rs`. `Client` reads no environment variables and keeps no data; the
+program that uses it stores the sign-in.
 
 ## Things that surprise people
 

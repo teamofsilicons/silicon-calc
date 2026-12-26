@@ -1,6 +1,6 @@
 export interface UploadProgress { loaded: number; total: number }
 
-/** Same-origin upload with byte progress; fetch does not expose upload progress events. */
+/** An upload with byte progress; fetch does not expose upload progress events. */
 export function uploadRequest(url: string, body: Blob, options: {
   method: string;
   headers: Record<string, string>;

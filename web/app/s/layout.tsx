@@ -6,11 +6,12 @@
 import type { ReactNode } from "react";
 import { Providers } from "@/components/foundation/providers";
 import { getSession } from "@/lib/server/rsc";
+import { pageLinks } from "@/lib/server/site";
 
 export default async function SheetLayout({ children }: { children: ReactNode }) {
-  const session = await getSession();
+  const [session, links] = await Promise.all([getSession(), pageLinks()]);
   return (
-    <Providers session={session ? { signedIn: true, account: session.account, expiresAt: session.expiresAt } : { signedIn: false, account: null, expiresAt: null }}>
+    <Providers session={session ? { signedIn: true, account: session.account, expiresAt: session.expiresAt } : { signedIn: false, account: null, expiresAt: null }} links={links}>
       {children}
     </Providers>
   );

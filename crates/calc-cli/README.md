@@ -32,13 +32,14 @@ with the commands. Releases are described in [deploy/README.md](../../deploy/REA
 
 | Setting | What it is |
 | --- | --- |
-| `--api-url`, `CALC_API_URL` | The Calc backend |
-| `--accounts-url`, `CALC_ACCOUNTS_URL` | Silicon Accounts |
+| `--calc-backend-url`, `SILICON_CALC_BACKEND_URL` | Calc's backend |
+| `--accounts-backend-url`, `SILICON_ACCOUNTS_BACKEND_URL` | Silicon Accounts' backend. The sign-in page is read from there |
 | `CALC_HOME`, `SILICON_HOME` | Where the sign-in is kept |
 | `ACCOUNTS_SILICON`, `ACCOUNTS_STK` | A Silicon's id and its secret, for signing in without a prompt |
-| `ACCOUNTS_ALLOW_INSECURE_HTTP` | Allows plain http to Accounts, for local work |
 
-A flag wins over the environment, then the addresses saved with the sign-in, then the defaults in `ctx.rs`.
+A flag wins over the environment, then the addresses saved with the sign-in, then the defaults in
+[endpoints.rs](../silicon-calc-client/src/endpoints.rs), the one file that holds them. Addresses must be https, except on
+this machine.
 
 ## Where data is kept
 

@@ -13,7 +13,7 @@ import subprocess
 import tarfile
 import uuid
 
-SERVICES = ("calc-web.service", "calc-api.service")
+SERVICES = ("calc-api.service",)
 BACKUPS = Path("/var/backups/silicon-calc")
 CONFIG = Path("/etc/silicon-calc")
 BLOBS = Path("/var/lib/silicon-calc/blobs")
@@ -67,7 +67,7 @@ def create_backup(bucket, region, *, restart_services=True, keep_local=2):
     completed = BACKUPS / name
     active = active_services()
     try:
-        # Stop both even if one is starting, so no new writes can race the dump/blob snapshot.
+        # Stop it even if it is starting, so no new writes can race the dump/blob snapshot.
         for service in SERVICES:
             run("systemctl", "stop", service)
         with (partial / "postgres.dump").open("wb") as stream:
@@ -84,7 +84,7 @@ def create_backup(bucket, region, *, restart_services=True, keep_local=2):
             if not BLOBS.is_dir():
                 raise RuntimeError("Calc blob directory is missing; refusing an incomplete backup")
             archive.add(BLOBS, arcname="blobs")
-            for filename in ("api.env", "web.env", "backup.env"):
+            for filename in ("api.env", "backup.env"):
                 path = CONFIG / filename
                 if path.is_file():
                     archive.add(path, arcname="config/" + filename)

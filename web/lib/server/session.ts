@@ -73,14 +73,18 @@ const cookieName = (suffix: string) => {
 };
 export const sessionCookieName = () => cookieName("session");
 export const signinCookieName = () => cookieName("signin");
-const SESSION_PURPOSE = "session";
-const SIGNIN_PURPOSE = "signin";
+/**
+ * Both cookies are sealed for the Accounts backend that issued what they hold. When that address changes they no longer
+ * open, so the browser is asked to sign in again and one Accounts' tokens are never sent to another.
+ */
+const sessionPurpose = () => `session@${serverEnv().accountsBackendUrl}`;
+const signinPurpose = () => `signin@${serverEnv().accountsBackendUrl}`;
 
 const cookieOptions = (maxAge: number) => ({ httpOnly: true, secure: secureCookies(), sameSite: "lax" as const, path: "/", maxAge });
 
 /** The sign-in a session cookie's value holds, or null (also for Server Components, which read cookies themselves). */
 export function sessionFromCookie(cookie: string | undefined | null, now = Date.now()): StoredSession | null {
-  const value = unseal<StoredSession>(cookie, SESSION_PURPOSE);
+  const value = unseal<StoredSession>(cookie, sessionPurpose());
   if (!value || value.v !== 1 || typeof value.at !== "string" || typeof value.rt !== "string" || typeof value.ae !== "number") return null;
   if (typeof value.re !== "number" || value.re <= now) return null;
   if (!value.acct || typeof value.acct.uuid !== "string") return null;
@@ -92,7 +96,7 @@ export function readSession(request: NextRequest): StoredSession | null {
 }
 
 /** The sealed cookie value for a session (proxy.ts also hands it to the page render as a request cookie). */
-export const sealSession = (session: StoredSession) => seal(session, SESSION_PURPOSE);
+export const sealSession = (session: StoredSession) => seal(session, sessionPurpose());
 
 export function writeSession(response: NextResponse, session: StoredSession, sealed: string = sealSession(session)): void {
   const seconds = Math.max(60, Math.min(MAX_COOKIE_SECONDS, Math.floor((session.re - Date.now()) / 1000)));
@@ -116,7 +120,7 @@ export interface PendingSignIn {
 }
 
 export function readPending(request: NextRequest): PendingSignIn[] {
-  const list = unseal<PendingSignIn[]>(request.cookies.get(signinCookieName())?.value, SIGNIN_PURPOSE);
+  const list = unseal<PendingSignIn[]>(request.cookies.get(signinCookieName())?.value, signinPurpose());
   if (!Array.isArray(list)) return [];
   return list.filter(entry => entry && typeof entry.s === "string" && typeof entry.v === "string" && Date.now() - entry.t < SIGNIN_TTL_MS);
 }
@@ -124,7 +128,7 @@ export function readPending(request: NextRequest): PendingSignIn[] {
 export function writePending(response: NextResponse, list: PendingSignIn[]): void {
   const kept = list.slice(-MAX_PENDING);
   if (!kept.length) response.cookies.set(signinCookieName(), "", cookieOptions(0));
-  else response.cookies.set(signinCookieName(), seal(kept, SIGNIN_PURPOSE), cookieOptions(SIGNIN_TTL_MS / 1000));
+  else response.cookies.set(signinCookieName(), seal(kept, signinPurpose()), cookieOptions(SIGNIN_TTL_MS / 1000));
 }
 
 /* ------------------------------------------------------------------------------------------------------------------ */

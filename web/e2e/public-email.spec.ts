@@ -27,7 +27,7 @@ test("public email collection remembers guests and gives only the owner viewer h
   await expect(guest.getByRole("heading", { name: "Enter your email to view" })).toBeVisible();
   await expect(guest.getByTestId("grid")).toHaveCount(0);
   expect(await guest.content()).not.toContain("Email collection test");
-  const apiBase = process.env.CALC_API_URL || "http://127.0.0.1:8730";
+  const apiBase = process.env.E2E_BACKEND_URL!;
   for (const suffix of ["", "/tabs/1/cells?range=A1", "/download?format=csv", "/events"]) {
     const response = await anon.request.get(`${apiBase}/v1/sheets/${id}${suffix}`);
     expect(response.status()).toBe(403);

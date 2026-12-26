@@ -82,7 +82,7 @@ async fn meta(State(state): State<AppState>) -> Json<Value> {
     Json(json!({
         "app_id": state.cfg.app_id,
         "version": env!("CARGO_PKG_VERSION"),
-        "accounts_url": state.cfg.accounts_url,
+        "accounts_backend_url": state.cfg.accounts_backend_url,
         "limits": {
             "max_rows": calc_engine::addr::MAX_ROWS,
             "max_cols": calc_engine::addr::MAX_COLS,

@@ -7,48 +7,70 @@ use std::io::{IsTerminal, Write as _};
 use std::sync::Arc;
 
 use serde::Serialize;
-use silicon_calc_client::Client;
+use silicon_calc_client::{Client, endpoints};
 
 use crate::error::{CliError, CliResult, SIGN_IN_HINT};
 use crate::session::{Session, SessionProvider, Store};
 
-pub const DEFAULT_API_URL: &str = "https://calc-api.teamofsilicons.com";
-pub const DEFAULT_ACCOUNTS_URL: &str = "https://accounts.teamofsilicons.com";
-pub const WEB_URL: &str = "https://calc.teamofsilicons.com";
-
 pub struct Options {
     pub json: bool,
     pub quiet: bool,
-    pub api_url: Option<String>,
-    pub accounts_url: Option<String>,
+    pub calc_backend_url: Option<String>,
+    pub accounts_backend_url: Option<String>,
 }
 
 pub struct Ctx {
     pub json: bool,
     pub quiet: bool,
-    pub api_url: String,
-    pub accounts_url: String,
+    pub calc_backend_url: String,
+    pub accounts_backend_url: String,
     pub store: Store,
     pub provider: Arc<SessionProvider>,
     pub client: Client,
     pub signed_in: bool,
     /// Where each URL came from (`flag or environment`, `sign-in`, `default`).
-    pub api_url_source: &'static str,
-    pub accounts_url_source: &'static str,
+    pub calc_backend_source: &'static str,
+    pub accounts_backend_source: &'static str,
     /// A sign-in stored here for other URLs than this command uses (so it isn't used).
     pub elsewhere: Option<Session>,
     /// Why the stored sign-in couldn't be read, when it couldn't.
     pub session_problem: Option<CliError>,
 }
 
-pub fn clean(url: Option<String>) -> Option<String> {
-    url.map(|u| u.trim().trim_end_matches('/').to_owned()).filter(|u| !u.is_empty())
+/// The address to use and where it came from: the flag or environment variable, the one saved with the sign-in,
+/// then the default.
+pub fn pick(name: &str, given: Option<String>, saved: Option<&str>, default: &str) -> CliResult<(String, &'static str)> {
+    if let Some(raw) = given.filter(|u| !u.trim().is_empty()) {
+        let url = endpoints::address(name, &raw)
+            .map_err(|e| CliError::usage(e, format!("Use an address such as {default}.")))?;
+        return Ok((url, "flag or environment"));
+    }
+    // A saved address that isn't allowed any more is not used: its sign-in then counts as made elsewhere.
+    match saved.and_then(|s| endpoints::address(name, s).ok()) {
+        Some(url) => Ok((url, "sign-in")),
+        None => Ok((default.to_owned(), "default")),
+    }
 }
 
-/// True when a stored sign-in was made with these URLs.
-pub fn session_matches(s: &Session, api_url: &str, accounts_url: &str) -> bool {
-    let same = |a: &str, b: &str| a.trim_end_matches('/').eq_ignore_ascii_case(b.trim_end_matches('/'));
-    (s.api_url.is_empty() || same(&s.api_url, api_url)) && same(&s.accounts_url, accounts_url)
+pub fn pick_calc(given: Option<String>, session: Option<&Session>) -> CliResult<(String, &'static str)> {
+    pick("--calc-backend-url", given, session.map(|s| s.calc_backend_url.as_str()), endpoints::CALC_BACKEND.default)
+}
+
+pub fn pick_accounts(given: Option<String>, session: Option<&Session>) -> CliResult<(String, &'static str)> {
+    let endpoint = endpoints::ACCOUNTS_BACKEND;
+    let picked = pick("--accounts-backend-url", given, session.map(|s| s.accounts_backend_url.as_str()), endpoint.default)?;
+    if picked.1 == "default" {
+        // Stops when only an old name of this setting is set.
+        endpoint
+            .setting(|name| std::env::var(name).ok())
+            .map_err(|e| CliError::usage(e, format!("Set {} or give --accounts-backend-url.", endpoint.env)))?;
+    }
+    Ok(picked)
+}
+
+/// True when a stored sign-in was made with these backends. One that doesn't say where it was made never matches.
+pub fn session_matches(s: &Session, calc_backend_url: &str, accounts_backend_url: &str) -> bool {
+    endpoints::same(&s.calc_backend_url, calc_backend_url) && endpoints::same(&s.accounts_backend_url, accounts_backend_url)
 }
 
 impl Ctx {
@@ -60,40 +82,31 @@ impl Ctx {
             Err(e) => (None, Some(e)),
         };
         // A flag or environment variable wins, then the URLs the session was made with, then production.
-        let from_session = |f: fn(&Session) -> &str| clean(session.as_ref().map(|s| f(s).to_owned()));
-        let (api_url, api_url_source) = match (clean(options.api_url), from_session(|s| &s.api_url)) {
-            (Some(u), _) => (u, "flag or environment"),
-            (None, Some(u)) => (u, "sign-in"),
-            (None, None) => (DEFAULT_API_URL.to_owned(), "default"),
-        };
-        let (accounts_url, accounts_url_source) = match (clean(options.accounts_url), from_session(|s| &s.accounts_url)) {
-            (Some(u), _) => (u, "flag or environment"),
-            (None, Some(u)) => (u, "sign-in"),
-            (None, None) => (DEFAULT_ACCOUNTS_URL.to_owned(), "default"),
-        };
+        let (calc_backend_url, calc_backend_source) = pick_calc(options.calc_backend_url, session.as_ref())?;
+        let (accounts_backend_url, accounts_backend_source) = pick_accounts(options.accounts_backend_url, session.as_ref())?;
         let (usable, elsewhere) = match session {
-            Some(s) if session_matches(&s, &api_url, &accounts_url) => (Some(s), None),
+            Some(s) if session_matches(&s, &calc_backend_url, &accounts_backend_url) => (Some(s), None),
             Some(s) => (None, Some(s)),
             None => (None, None),
         };
         let signed_in = usable.is_some();
         let provider = Arc::new(SessionProvider::new(store.clone(), usable));
         let client = Client::builder()
-            .base_url(&api_url)
+            .base_url(&calc_backend_url)
             .user_agent(format!("calc/{}", env!("CARGO_PKG_VERSION")))
             .build()?
             .with_token_source(provider.clone());
         Ok(Self {
             json: options.json,
             quiet: options.quiet,
-            api_url,
-            accounts_url,
+            calc_backend_url,
+            accounts_backend_url,
             store,
             provider,
             client,
             signed_in,
-            api_url_source,
-            accounts_url_source,
+            calc_backend_source,
+            accounts_backend_source,
             elsewhere,
             session_problem,
         })
@@ -143,15 +156,22 @@ impl Ctx {
             return problem.clone();
         }
         if let Some(s) = &self.elsewhere {
+            if !s.knows_its_backends() {
+                return CliError::new(
+                    "signed_out",
+                    format!("The saved sign-in as {} was made before Silicon Calc's addresses changed, so it isn't sent anywhere.", s.account.id),
+                    format!("Sign in again; that replaces it. {SIGN_IN_HINT}"),
+                );
+            }
             let mut e = CliError::new(
                 "signed_out",
                 format!(
                     "You are signed in to Silicon Calc as {} at {} (Silicon Accounts {}), but this command uses {} (Silicon Accounts {}); a sign-in is never sent to another service.",
-                    s.account.id, s.api_url, s.accounts_url, self.api_url, self.accounts_url
+                    s.account.id, s.calc_backend_url, s.accounts_backend_url, self.calc_backend_url, self.accounts_backend_url
                 ),
-                "Sign in here too with calc login --force (that replaces the other sign-in in this CALC_HOME), use another CALC_HOME, or drop --api-url / --accounts-url.",
+                "Sign in here too with calc login --force (that replaces the other sign-in in this CALC_HOME), use another CALC_HOME, or drop --calc-backend-url / --accounts-backend-url.",
             );
-            e.details = Some(serde_json::json!({"signed_in_at": {"api_url": s.api_url, "accounts_url": s.accounts_url, "id": s.account.id}}));
+            e.details = Some(serde_json::json!({"signed_in_at": {"calc_backend_url": s.calc_backend_url, "accounts_backend_url": s.accounts_backend_url, "id": s.account.id}}));
             return e;
         }
         CliError::new("signed_out", "You are not signed in to Silicon Calc.", SIGN_IN_HINT)
@@ -183,22 +203,35 @@ mod tests {
 
     #[test]
     fn sign_ins_stay_with_their_service() {
-        let s = Session {
+        let mut s = Session {
             app_id: "calc".into(),
             access_token: "t".into(),
             refresh_token: None,
             expires_at: 0,
             refresh_expires_at: None,
             account: SessionAccount::default(),
-            accounts_url: "https://accounts.teamofsilicons.com".into(),
-            api_url: "https://calc-api.teamofsilicons.com".into(),
+            accounts_backend_url: "https://backend.accounts.example".into(),
+            calc_backend_url: "https://backend.calc.example".into(),
             method: "slt".into(),
             signed_in_at: 0,
         };
-        assert!(session_matches(&s, "https://calc-api.teamofsilicons.com/", "https://accounts.teamofsilicons.com"));
-        assert!(!session_matches(&s, "http://127.0.0.1:8730", "https://accounts.teamofsilicons.com"));
-        assert!(!session_matches(&s, "https://calc-api.teamofsilicons.com", "http://127.0.0.1:9989"));
-        assert_eq!(clean(Some(" http://127.0.0.1:8730/ ".into())).as_deref(), Some("http://127.0.0.1:8730"));
-        assert_eq!(clean(Some("  ".into())), None);
+        assert!(session_matches(&s, "https://backend.calc.example/", "https://backend.accounts.example"));
+        assert!(!session_matches(&s, "http://127.0.0.1:8730", "https://backend.accounts.example"));
+        assert!(!session_matches(&s, "https://backend.calc.example", "http://127.0.0.1:9989"));
+        // A sign-in that doesn't say where it was made is never sent anywhere.
+        s.calc_backend_url.clear();
+        assert!(!session_matches(&s, "https://backend.calc.example", "https://backend.accounts.example"));
+    }
+
+    #[test]
+    fn an_address_comes_from_the_flag_then_the_sign_in_then_the_default() {
+        let pick = |given: Option<&str>, saved| super::pick("--x", given.map(str::to_owned), saved, "https://default.example");
+        let from = |given, saved| pick(given, saved).unwrap();
+        assert_eq!(from(Some(" http://127.0.0.1:8730/ "), Some("https://saved.example")), ("http://127.0.0.1:8730".into(), "flag or environment"));
+        assert_eq!(from(Some("  "), Some("https://saved.example")), ("https://saved.example".into(), "sign-in"));
+        assert_eq!(from(None, Some("")), ("https://default.example".into(), "default"));
+        // Plain http leaves this machine for nobody: refused when asked for, ignored when saved.
+        assert_eq!(pick(Some("http://calc.example"), None).unwrap_err().exit, 2);
+        assert_eq!(from(None, Some("http://calc.example")), ("https://default.example".into(), "default"));
     }
 }

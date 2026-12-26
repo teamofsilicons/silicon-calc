@@ -65,14 +65,14 @@ export class Cli {
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) {
       // The machine's own Silicon settings must not leak in: this run is the e2e account only.
-      if (v === undefined || k.startsWith('ACCOUNTS_') || k.startsWith('CALC_') || k === 'SILICON_HOME') continue;
+      if (v === undefined || k.startsWith('ACCOUNTS_') || k.startsWith('CALC_') || k.startsWith('SILICON_')) continue;
       env[k] = v;
     }
     return {
       ...env,
       CALC_HOME: this.o.home,
-      CALC_API_URL: this.o.apiUrl,
-      CALC_ACCOUNTS_URL: this.o.accountsUrl,
+      SILICON_CALC_BACKEND_URL: this.o.apiUrl,
+      SILICON_ACCOUNTS_BACKEND_URL: this.o.accountsUrl,
       NO_COLOR: '1',
       ...extra,
     };
