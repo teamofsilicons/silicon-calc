@@ -6,8 +6,9 @@
 #   COPIES=2            how many copies of Calc run
 #   MEMORY=256m         what one copy may use
 #   CONVERSIONS=refused `work` once XLS, ODS, PDF and Numbers are converted in a pod
-#   ONLY=NAME           only the parts of the test whose name starts like this
+#   ONLY=NAME           only the parts of the test whose name starts like this (never ends with 0)
 #
+# Ends with 0 only if every test ran and passed. Needs docker and bash, on ARM or Intel, and nothing else.
 # Everything it starts is named tos-calc-api-…, has no port on this machine, and is removed at the end.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -41,7 +42,7 @@ if [ $# = 0 ]; then docker build -q -t "$image" $repo >/dev/null; fi
 docker build -q -t $name-stand-in-image ../stand-in >/dev/null
 
 docker network create $name-net >/dev/null
-docker run -d --name $name-pg --network $name-net -e POSTGRES_USER=calc -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17-alpine >/dev/null
+docker run -d --name $name-pg --network $name-net -e POSTGRES_USER=calc -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18-alpine >/dev/null
 docker run -d --name $name-s3 --network $name-net adobe/s3mock >/dev/null
 docker run -d --name $name-stand-in --network $name-net $name-stand-in-image >/dev/null
 until_ok 60 Postgres docker exec $name-pg pg_isready -h 127.0.0.1 -U calc
@@ -66,7 +67,7 @@ for n in $(seq "$copies"); do
     -e CALC_APP_ID=calc -e CALC_APP_SECRET=sa_app_stand_in -e SILICON_CALC_URL=https://calc.example.test \
     -e SILICON_ACCOUNTS_BACKEND_URL=http://127.0.0.1:9000 -e SILICON_ORGANIZATIONS_BACKEND_URL=http://127.0.0.1:9000 \
     -e SILICON_CONTACTS_BACKEND_URL=http://127.0.0.1:9000 -e SILICON_TING_BACKEND_URL=http://127.0.0.1:9000 \
-    -e CALC_MAX_UPLOAD_BYTES=8000000 "$image" >/dev/null
+    -e CALC_MAX_UPLOAD_BYTES=20000000 "$image" >/dev/null
   calc="$calc --calc http://$name-near-$n:8080"
 done
 for n in $(seq "$copies"); do
@@ -83,6 +84,7 @@ docker cp . $name-test:/test >/dev/null
 docker cp $repo/crates/calc-api/src $name-test:/source >/dev/null
 result=0
 docker start -a $name-test || result=1
+[ "$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' $name-test)" = "exited 0" ] || result=1
 
 for n in $(seq "$copies"); do
   state=$(docker inspect -f '{{if .State.OOMKilled}}ran out of memory{{else if .State.Running}}runs{{else}}stopped with {{.State.ExitCode}}{{end}}' $name-copy-$n)
@@ -94,4 +96,5 @@ for n in $(seq "$copies"); do
   fi
 done
 if [ -n "${LOGS:-}" ]; then for n in $(seq "$copies"); do docker logs $name-copy-$n >"$LOGS-$n.txt" 2>&1; done; fi
+if [ $result = 0 ]; then echo "The API test passed."; else echo "The API test FAILED."; fi
 exit $result

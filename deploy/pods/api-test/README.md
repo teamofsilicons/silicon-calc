@@ -7,7 +7,8 @@ deploy/pods/api-test/run.sh            # builds the image from the repo's Docker
 deploy/pods/api-test/run.sh IMAGE      # tests an image that is already here
 ```
 
-`run.sh` needs Docker and nothing else. It starts Postgres, an S3 stand-in, [our stand-in](../stand-in/README.md) for
+It ends with 0 only if every test ran and passed. `run.sh` needs `docker` and `bash` and nothing else, on ARM or Intel; it
+is what [`deploy/pods/test.sh`](../test.sh) calls. It starts Postgres 18, an S3 stand-in, [our stand-in](../stand-in/README.md) for
 Accounts, Organizations, Contacts and Ting, runs `migrate`, and starts two copies of Calc: read-only disk, user 65532,
 256 MB. The requests go to the copies by turns, so what one copy writes another has to know. At the end everything is
 removed. Its settings (`COPIES`, `MEMORY`, `CONVERSIONS`, `ONLY`) are explained at the top of the file.

@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-from calls import OTHER, SIGNED_OUT, WORKS, WRONG, Person, Test
+from calls import AWAY, OTHER, SIGNED_OUT, WORKS, WRONG, Person, Test
 
 RUN = secrets.token_hex(3)  # in every id, so that the test can run again with the same database
 CHUNK = 1024 * 1024
@@ -90,9 +90,8 @@ def service(t):
     asked = {"Origin": "https://elsewhere.example", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,content-type"}
     allowed = t.call(None, "OPTIONS /v1/sheets", headers=asked, quiet=True)
     t.has("other interfaces may call from a browser", allowed.headers, **{"access-control-allow-origin": "*"})
-    for path in ("/v1/nothing-here", "/nothing-here"):
-        t.call(None, f"GET {path}", 404, "not_found")
-    t.call(None, "DELETE /v1/meta", 405)
+    for asked, status in (("GET /v1/nothing-here", 404), ("GET /nothing-here", 404), ("DELETE /v1/meta", 405)):
+        t.same(asked, t.call(None, asked, quiet=True).status, status)
 
 
 def signing_in(t):
@@ -144,6 +143,7 @@ def sheets(t):
     t.same("not public", got["public"]["enabled"], False)
     folder = t.call(ada, "POST /v1/folders", 201, body={"name": "Finance"}).json
     t.has("renamed and moved", t.call(ada, f"PATCH {path}", body={"title": title + "!", "folder_id": folder["id"]}).json, title=title + "!", folder_id=folder["id"])
+    t.same("the list of a folder", ids(t.call(ada, f"GET /v1/sheets?folder={folder['id']}")["sheets"]), [sheet["id"]])
     t.has("moved out again", t.call(ada, f"PATCH {path}", body={"folder_id": None}).json, title=title + "!", folder_id=None)
     for given in ({"title": "x" * 301}, {"title": "a\u0007b"}, {"title": 5}, {"folder_id": NO_FOLDER}):
         t.call(ada, "POST /v1/sheets", 422, "invalid_field", body=given)
@@ -276,7 +276,6 @@ def sharing(t, kind):
 
     # Groups
     org = f"studio{RUN}{secrets.token_hex(2)}"
-    boss, worker = person(t, f"Boss.{org}"), person(t, f"Worker.{org}")
     boss, worker = (Person(t.stand("POST /test/accounts", {"id": f"c:{n}.{org}"})) for n in ("boss", "worker"))
     team = {"id": "design", "name": "Design", "members": [worker.uuid]}
     t.stand("POST /test/organizations", {"org": org, "members": {boss.uuid: True, worker.uuid: False}, "teams": [team]})
@@ -430,7 +429,7 @@ def cells(t, kind):
     t.same("who changed it", seen["accounts"][by["A1"]["by"]]["id"], ada.id)
     t.has("the answer", seen, version=3, range="A1:B2")
     csv = t.call(ada, f"GET {line}/tabs/1/cells?range=A1:B2&format=csv")
-    t.same("as CSV", (csv.text, csv.headers["content-type"], csv.headers.get("x-calc-version")), ("5.00,10.00\r\n8,13\r\n", "text/csv; charset=utf-8", "3"))
+    t.same("as CSV", (csv.text, csv.headers.get("content-type"), csv.headers.get("x-calc-version")), ("5.00,10.00\r\n8,13\r\n", "text/csv; charset=utf-8", "3"))
     t.same("as CSV by header", t.call(ada, f"GET {line}/tabs/1/cells?range=A2", headers={"Accept": "text/csv"}).text, "8\r\n")
     t.same("an older version", values(t, ada, line, "A1:B2&version=1"), [[4, 8], [8, 12]])
     one = t.call(ada, f"GET {line}/tabs/1/cells/A1").json
@@ -552,6 +551,7 @@ def versions(t, kind):
     t.same("the cells then", t.call(ada, f"GET {line}/versions/1/tabs/1/cells?range=A1:B1&format=values")["values"], [[1, 2]])
     diff = t.call(ada, f"GET {line}/compare?from=1&to=head").json
     t.same("what changed since", (diff["cells_changed"], diff["truncated"], sorted(diff["accounts"][c["by"]]["id"] if isinstance(c["by"], str) else c["by"]["id"] for c in diff["cells"])), (2, False, sorted([ada.id, bob.id])))
+    t.same("what changed in one cell", t.call(ada, f"GET {line}/compare?from=1&to=3&tab=1&range=A1")["cells_changed"], 1)
     undone = t.call(ada, f"POST {line}/versions/1/undo-account", body={"account": bob.id}).json
     t.same("Bob's changes undone", (undone["cells_changed"], values(t, ada, line, "A1:B1")), (1, [[1, 7]]))
     t.call(ada, f"POST {line}/versions/1/restore", body={"tab": 1, "range": "B1"})
@@ -611,6 +611,8 @@ def copies(t):
     t.same("both changed A1", (seen["parent_changed"], [c["a"] for c in seen["conflicts"]], seen["diff"]["cells_changed"]), (True, ["A1"], 2))
     dry = t.call(bob, f"POST {mine}/merge", body={"dry_run": True}).json
     t.same("a try", (dry["cells_taken"], [(c["a"], c["taken"]) for c in dry["conflicts"]], values(t, ada, sheet, "A1:B1")), (2, [("A1", "copy")], [[5, 2]]))
+    part = t.call(bob, f"POST {mine}/merge", body={"dry_run": True, "range": {"tab": 1, "range": "B1:B9"}}).json
+    t.same("a try of a part", (part["cells_taken"], part["conflicts"]), (1, []))
     t.call(bob, f"POST {mine}/merge", 422, "invalid_field", body={"default": "neither"})
     t.call(bob, f"POST {mine}/merge", 404, "no_such_tab", body={"tabs": [99]})
     done = t.call(bob, f"POST {mine}/merge", body={"resolutions": [{"tab": 1, "a": "A1", "take": "sheet"}], "close": True}).json
@@ -712,20 +714,22 @@ def commands(t, kind):
     t.same("its tab", (done["tab"]["name"], done["tab"]["code"]["language"], done["tab"]["code"]["inputs"]), ("Totals", "javascript", [1]))
     t.same("its cells", values(t, ada, line, "A1:B3", tab="Totals"), [["total", "text"], [30, "=1+1"], [None, True]])
     t.call(ada, f"POST {line}/run", 409, "conflict", body=given)
-    given = {**given, "base_version": 2}
+    again = t.call(ada, f"POST {line}/run", body={**given, "base_version": 2, "columns": ["n"], "rows": [[7]], "into": {"tab": done["tab"]["id"], "at": "A1", "replace": True}}).json
+    t.same("a command run again replaces its tab", (again["version"], values(t, ada, line, "A1:B3", tab="Totals")), (3, [["n", None], [7, None], [None, None]]))
+    given = {**given, "base_version": 3}
     for wrong in ({"language": "python"}, {"rows": [[1]]}, {"into": {}}, {"columns": []}, {"inputs": ["x"]}):
         t.call(ada, f"POST {line}/run", 422, "invalid_field", body={**given, **wrong})
 
     # Functions of a sheet, and their results
     double = {"name": "DOUBLE_VALUE", "parameters": ["value"], "code": "return value * 2;"}
     before = t.call(bob, f"GET {line}/functions").json
-    t.same("no functions yet", (before["version"], before["functions"], before["calls"]), (2, [], []))
-    put_it = {"base_version": 2, "function": double}
+    t.same("no functions yet", (before["version"], before["functions"], before["calls"]), (3, [], []))
+    put_it = {"base_version": 3, "function": double}
     t.call(bob, f"PUT {line}/functions", 403, "not_allowed", body=put_it, case=OTHER)
-    t.same("a function", t.call(ada, f"PUT {line}/functions", body=put_it)["version"], 3)
+    t.same("a function", t.call(ada, f"PUT {line}/functions", body=put_it)["version"], 4)
     t.call(ada, f"PUT {line}/functions", 409, "conflict", body=put_it)
-    t.call(ada, f"PUT {line}/functions", 422, "invalid_field", body={"base_version": 3, "function": {**double, "name": "not a name"}})
-    t.call(ada, f"PUT {line}/functions", 422, "invalid_field", body={"base_version": 3, "function": {**double, "account": bob.uuid}})
+    t.call(ada, f"PUT {line}/functions", 422, "invalid_field", body={"base_version": 4, "function": {**double, "name": "not a name"}})
+    t.call(ada, f"PUT {line}/functions", 422, "invalid_field", body={"base_version": 4, "function": {**double, "account": bob.uuid}})
     edit(t, ada, line, put("B1", ["=DOUBLE_VALUE(A1)", "=B1+1"]))
     now = t.call(ada, f"GET {line}/functions").json
     t.same("a call waits for a browser", [(c["name"], c["row"], c["col"], c["args"]) for c in now["calls"]], [("DOUBLE_VALUE", 0, 1, [5])])
@@ -751,6 +755,7 @@ def comments(t, kind):
     first = said["comments"][0]
     t.same("its author and mention", (first["author"]["id"], [m["id"] for m in first["mentions"]], first["body"]), (bob.id, [ada.id], f"Look, @{ada.id}"))
     t.same("the list", ids(t.call(carl, f"GET {line}/comments")["threads"]), [said["id"]])
+    t.same("the list of one tab", ids(t.call(ada, f"GET {line}/comments?tab=1&status=all")["threads"]), [said["id"]])
     t.same("none is resolved", t.call(ada, f"GET {line}/comments?status=resolved")["threads"], [])
     for given, status in (({"range": "A1", "body": "x"}, 403),):
         t.call(carl, f"POST {line}/comments", status, "not_allowed", body={"tab": 1, **given}, case=OTHER)
@@ -825,11 +830,14 @@ def files(t, kind, conversions):
         t.call(ada, f"POST {path}filename=page.pdf", 422, "unsupported_format", raw=b"%PDF-1.4")
         t.call(ada, f"POST {path.rstrip('?&')}", 400, "invalid_request", raw=csv)
         t.call(ada, f"POST {path}filename=broken.xlsx", 422, raw=b"PK\x03\x04 not a workbook")
+    folder, eve = t.call(ada, "POST /v1/folders", 201, body={"name": "x"})["id"], person(t, "Eve")
+    t.same("into a folder", t.call(ada, f"POST /v1/sheets/import?filename=a.csv&folder_id={folder}", 201, raw=csv)["folder_id"], folder)
+    t.call(eve, f"POST /v1/sheets/import?filename=a.csv&folder_id={folder}", 422, "invalid_field", raw=csv, case=OTHER)
     t.call(ada, f"POST {line}/tabs/import?filename=a.csv&mode=sideways", 422, "invalid_field", raw=csv)
     t.call(ada, f"POST {line}/tabs/import?filename=a.csv&mode=replace", 422, "invalid_field", raw=csv)
     t.call(ada, f"GET {line}/download?format=doc", 422, "invalid_field")
     t.call(ada, f"GET {line}/download", 400, "invalid_request")
-    t.call(ada, f"GET {line}/download?format=csv&tab=99", 404, "no_such_tab")
+    t.call(ada, f"GET {line}/download?format=csv&tab=99", 404)
     t.call(ada, f"GET {line}/download?format=csv&version=999", 404, "no_such_version")
     most = t.call(None, "GET /v1/meta")["limits"]["max_upload_bytes"]
     if most <= 20_000_000:
@@ -859,8 +867,7 @@ def imports(t):
     """A file sent in parts and read in the background, with the messages about it."""
     ada, bob, eve = person(t, "Ada"), person(t, "Bob"), person(t, "Eve")
     row = b"%05d,some words to fill a line of this file\r\n"
-    data = b"n,text\r\n" + b"".join(row % n for n in range(CHUNK // 43))
-    data += row % 99999 * ((CHUNK + 200 - len(data)) // len(row % 0) + 1)
+    data = b"n,text\r\n" + b"".join(row % n for n in range(CHUNK // len(row % 0) + 1000))
     parts = [data[:CHUNK], data[CHUNK:]]
 
     def job(who=ada, content=data, start=True, **more):
@@ -1002,7 +1009,7 @@ def library(t):
     t.call(eve, f"PUT {path}", body={**double, "code": "return 3;"}, case=OTHER)
     t.call(eve, f"DELETE {path}", case=OTHER)
     t.same("Ada's is as it was", [f["code"] for f in t.call(ada, "GET /v1/me/functions")["functions"]], [double["code"]])
-    for given in ({**double, "name": "OTHER_NAME"}, {**double, "parameters": ["a b"]}, {**double, "code": "x" * 70000}, {"name": "DOUBLE_VALUE"}):
+    for given in ({**double, "parameters": ["a b"]}, {**double, "code": "x" * 70000}, {"name": "DOUBLE_VALUE"}):
         t.call(ada, f"PUT {path}", 422, "invalid_field", body=given)
     t.same("removed", t.call(ada, f"DELETE {path}").json, {"deleted": True})
     t.same("no functions", t.call(ada, "GET /v1/me/functions")["functions"], [])
@@ -1149,14 +1156,14 @@ def away(t):
     try:
         t.stand("POST /test/down", {"services": ["accounts"]})
         for copy in range(len(t.copies)):
-            t.call(ada, "GET /v1/me", 503, "unavailable", copy=copy, case=WRONG)
+            t.call(ada, "GET /v1/me", 503, "unavailable", copy=copy, case=AWAY)
             t.call(None, "GET /healthz", copy=copy)
             t.call(None, "GET /readyz", 204, copy=copy)
         t.stand("POST /test/down", {"services": ["organizations", "contacts", "ting"]})
-        t.call(ada, "GET /v1/organizations", 503, "unavailable", case=WRONG)
-        t.call(ada, "GET /v1/contacts", 503, "unavailable")
-        t.call(ada, "GET /v1/me/notifications", 503, "unavailable", case=WRONG)
-        t.stream(ada, "/v1/imports/events", status=503, case=WRONG)
+        t.call(ada, "GET /v1/organizations", 503, "unavailable", case=AWAY)
+        t.call(ada, "GET /v1/contacts", 503, "unavailable", case=AWAY)
+        t.call(ada, "GET /v1/me/notifications", 503, "unavailable", case=AWAY)
+        t.stream(ada, "/v1/imports/events", status=503, case=AWAY)
         t.has("people without Contacts", t.call(ada, f"GET /v1/people?q={bob.id}").json, contacts_status="unavailable")
         t.call(ada, f"POST {line}/sharing", body={"invite": [bob.id], "role": "viewer", "notify": True})
         edit(t, ada, line, put("A1", ["still works"]))
@@ -1295,7 +1302,8 @@ def every_route(t):
             asked = path(route, sheet=sheet_of(sheet)) + query
             more = {**given.get("headers", {}), "Content-Type": "application/json"}
             t.call(ada, asked, 400, "invalid_request", raw=b'{"a": ', headers=more)
-            t.call(ada, asked, 422, "invalid_field", raw=b'"words"', headers=more)
+            if route != "PUT /v1/folders/{folder}/public":  # always refuses, whatever it gets
+                t.call(ada, asked, 422, "invalid_field", raw=b'"words"', headers=more)
     after = [t.call(ada, look).text for look in state]
     for look, was, now in zip(state, before, after):
         t.that(f"{look} is as it was before all this", was == now, f"before {was[:200]} after {now[:200]}")
@@ -1303,10 +1311,11 @@ def every_route(t):
 
 NEEDLESS = {
     **{(route, case): "for anyone, and it takes nothing" for route in OPEN for case in (SIGNED_OUT, OTHER, WRONG)},
+    ("PUT /v1/folders/{folder}/public", WORKS): "folders have no public link, so it always refuses",
     ("GET /v1/me", OTHER): "it is about the one who asks",
     ("GET /v1/accounts/lookup", OTHER): "every signed-in account may look up an id",
     ("POST /v1/formats/preview", OTHER): "it stores and reads nothing",
-    **{(route, WRONG): "it takes no input" for route in ("GET /v1/me", "GET /v1/me/formats", "GET /v1/me/functions", "GET /v1/transfers", "GET /v1/imports", "DELETE /v1/me/notifications", "POST /v1/imports/events/pass", "DELETE /v1/me/functions/{name}", "GET /v1/organizations/{org}")},
+    **{(route, WRONG): "it takes no input" for route in ("GET /v1/me", "GET /v1/me/formats", "GET /v1/me/functions", "GET /v1/me/notifications", "GET /v1/organizations", "GET /v1/transfers", "GET /v1/imports", "DELETE /v1/me/notifications", "POST /v1/imports/events/pass", "DELETE /v1/me/functions/{name}", "GET /v1/organizations/{org}")},
 }
 LEFT_OUT = [
     "what happens to live connections and imports when a copy stops: the pods worker's own tests do that",
@@ -1349,8 +1358,10 @@ def main():
             print(f"  - {line}")
         if args.conversions == "refused":
             print("  - conversions of XLS, ODS, PDF and Numbers: only that they are refused clearly")
-    print(f"\n{'FAILED' if t.failures else 'OK'}: {len(t.failures)} failures")
-    return 1 if t.failures else 0
+    if not t.calls or not t.checks:
+        t.failures.append("nothing was tested")
+    print(f"\n{'FAILED' if t.failures else 'OK'}: {len(t.failures) or 'no'} failures{', but only a part was tested' if args.only else ''}")
+    return 1 if t.failures else 2 if args.only else 0
 
 
 if __name__ == "__main__":

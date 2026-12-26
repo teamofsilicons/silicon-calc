@@ -6,6 +6,7 @@ import http.client
 import json
 import queue
 import re
+import select
 import socket
 import threading
 import time
@@ -13,7 +14,12 @@ import traceback
 from urllib.parse import urlsplit
 
 WORKS, SIGNED_OUT, OTHER, WRONG = "works", "signed out", "somebody else", "wrong input"
-CASES = (WORKS, SIGNED_OUT, OTHER, WRONG)
+CASES = (WORKS, SIGNED_OUT, OTHER, WRONG)  # each route needs a test for each of them
+AWAY = "a service is away"
+
+
+def shown(value):
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=repr)
 
 
 # -- The routes in the source
@@ -110,10 +116,17 @@ def send(base, method, path, headers, data, timeout=90):
     at = urlsplit(base)
     connection = http.client.HTTPConnection(at.hostname, at.port, timeout=timeout)
     try:
-        try:
+        if data is None or len(data) < 1_000_000:
             connection.request(method, path, data, headers)
-        except (BrokenPipeError, ConnectionResetError):
-            pass  # a server may refuse a body that is too large before it has read all of it
+        else:  # a server may refuse a large body before it has read all of it, and then nobody reads the rest
+            connection.putrequest(method, path)
+            for name, value in {**headers, "Content-Length": len(data)}.items():
+                connection.putheader(name, value)
+            connection.endheaders()
+            for i in range(0, len(data), 65536):
+                if select.select([connection.sock], [], [], 0 if i else 0.3)[0]:
+                    break
+                connection.sock.sendall(data[i : i + 65536])
         got = connection.getresponse()
         return got.status, {k.lower(): v for k, v in got.getheaders()}, got.read()
     finally:
@@ -204,11 +217,11 @@ class Test:
         """A check of an answer's contents."""
         self.checks += 1
         if not true:
-            self.fail(f"{what}. Seen: {json.dumps(seen, ensure_ascii=False) if not isinstance(seen, str) else seen}")
+            self.fail(f"{what}. Seen: {shown(seen)}")
         return bool(true)
 
     def same(self, what, seen, expected):
-        return self.that(f"{what} should be {json.dumps(expected, ensure_ascii=False)}", seen == expected, seen)
+        return self.that(f"{what} should be {json.dumps(expected, ensure_ascii=False, default=repr)}", seen == expected, seen)
 
     def has(self, what, seen, **expected):
         """That an object holds these values."""
@@ -233,8 +246,8 @@ class Test:
         if body is not None:
             data = json.dumps(body).encode()
             given.setdefault("Content-Type", "application/json")
-        shown = "" if data is None else f" {data[:120].decode('utf-8', 'replace')}{'…' if len(data) > 120 else ''}"
-        asked = f"{method} {path}{shown}"
+        sent = "" if data is None else f" {data[:120].decode('utf-8', 'replace')}{'…' if len(data) > 120 else ''}"
+        asked = f"{method} {path}{sent}"
         try:
             answer = Answer(asked, *send(at, method, path, given, data))
         except (OSError, http.client.HTTPException) as e:
