@@ -92,7 +92,19 @@ pub enum Error {
 }
 
 /// Refusals that sending the same ting again can never turn into an acceptance.
-const FINAL_REFUSALS: [&str; 7] = ["invalid_ting", "unknown_recipient", "invalid_input", "idempotency_conflict", "payload_too_large", "session_gone", "invalid_type"];
+/// `recipient_not_registered`: this person turned Calc off in Ting or never allowed it. Kept for later, everything old would
+/// arrive at once when they allow it.
+const FINAL_REFUSALS: [&str; 9] = [
+    "invalid_ting",
+    "unknown_recipient",
+    "invalid_input",
+    "idempotency_conflict",
+    "payload_too_large",
+    "session_gone",
+    "invalid_type",
+    "recipient_not_registered",
+    "required_delivery_not_enabled",
+];
 
 /// Refusals of the proof itself: a new proof may be accepted.
 const PROOF_REFUSALS: [&str; 6] = ["invalid_proof", "proof_expired", "expired_proof", "unauthorized", "invalid_token", "missing_scope"];
@@ -997,7 +1009,15 @@ mod unit {
         assert!(Error::Authority("x".into()).retryable());
         assert!(Error::Protocol("x".into()).retryable());
         assert!(!Error::Invalid("x".into()).retryable());
-        for code in ["invalid_ting", "unknown_recipient", "invalid_input", "idempotency_conflict", "payload_too_large"] {
+        for code in [
+            "invalid_ting",
+            "unknown_recipient",
+            "invalid_input",
+            "idempotency_conflict",
+            "payload_too_large",
+            "recipient_not_registered",
+            "required_delivery_not_enabled",
+        ] {
             assert!(!Error::Rejected { code: code.into() }.retryable(), "{code}");
         }
         for code in ["invalid_proof", "unavailable", "slow_down", "internal", "permission_denied", "ting_rejected"] {

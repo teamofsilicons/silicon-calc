@@ -491,6 +491,8 @@ A reconnect opens and binds a new receiver before reconciling receipts. Old sess
 retargeted; `session_gone` is terminal. Disconnect removes the lease; a 45-second expiry covers process crashes.
 The service renews leases and checks Calc credentials every 15 seconds, with at most eight observers per account.
 Ting `blocked` receipts are stored as terminal `blocked` outbox rows, not retried or reported as delivered.
+When a person turned Calc off in Ting or never allowed it, Ting refuses the notification (`recipient_not_registered`). It is
+then marked `failed` and never sent again, also not when they allow Calc later.
 
 Migration updates only old notification rows with zero send attempts. Previously attempted or accepted bodies
 and keys are preserved; unsupported old pending requests become failed and require sent-history reconciliation
