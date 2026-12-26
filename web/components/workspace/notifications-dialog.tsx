@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
 import * as calc from "@/lib/calc/api";
 import { ApiError } from "@/lib/errors";
 import styles from "@/components/sheet/panels/panels.module.css";

@@ -157,10 +157,10 @@
 .count {
   position: absolute;
   top: 3px;
-  right: 2px;
+  right: var(--space-hair);
   min-width: 15px;
   height: 15px;
-  padding: 0 4px;
+  padding: 0 var(--space-tight);
   border-radius: 8px;
   background: var(--accent);
   color: var(--primary-foreground);
@@ -216,7 +216,7 @@
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-hair);
   min-width: 0;
   height: 42px;
   padding: 0 var(--space-2);
@@ -237,7 +237,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: var(--space-tight);
   flex: none;
   min-width: 32px;
   height: 32px;
@@ -279,7 +279,7 @@
 .swatchIcon {
   display: grid;
   justify-items: center;
-  gap: 2px;
+  gap: var(--space-hair);
 }
 
 .swatchBar {
@@ -402,13 +402,13 @@
   --sq-fill: var(--surface-raised);
   --sq-stroke: var(--border);
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + var(--space-tight));
   left: 150px;
-  z-index: 20;
+  z-index: var(--layer-raised);
   width: 320px;
   max-width: calc(100% - 160px);
   margin: 0;
-  padding: 4px;
+  padding: var(--space-tight);
   border: 1px solid var(--sq-stroke);
   background: var(--sq-fill);
   box-shadow: var(--shadow-floating);
@@ -595,8 +595,8 @@
 
 .tabDrop {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
+  top: var(--space-tight);
+  bottom: var(--space-tight);
   width: 2px;
   background: var(--accent);
   pointer-events: none;
@@ -633,9 +633,9 @@
 .tabRename {
   --sq-r: 7px;
   position: fixed;
-  z-index: 100;
+  z-index: var(--layer-raised);
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 var(--space-related);
   border: 1px solid var(--accent);
   background: var(--surface);
   color: var(--foreground);
@@ -646,7 +646,7 @@
 @media (hover: none), (pointer: coarse) {
   .tabBar { height: 52px; }
   .tabItem { height: 44px; }
-  .tab { padding: 0 12px; }
+  .tab { padding: 0 var(--space-group); }
 }
 
 .summary {
@@ -791,8 +791,8 @@
 .chartResize::after {
   content: "";
   position: absolute;
-  right: 4px;
-  bottom: 4px;
+  right: var(--space-tight);
+  bottom: var(--space-tight);
   width: 7px;
   height: 7px;
   border-right: 2px solid var(--border-strong);
@@ -853,7 +853,7 @@
     position: absolute;
     inset: 0 0 0 auto;
     width: min(100%, 384px);
-    z-index: 30;
+    z-index: var(--layer-sticky);
     box-shadow: var(--shadow-floating);
   }
   .header {
@@ -869,12 +869,12 @@
   }
 
   .title {
-    font-size: 1rem;
+    font-size: var(--text-base);
   }
 
   .nameBox {
     width: 76px;
-    padding: 0 8px;
+    padding: 0 var(--space-related);
   }
 
   .fx {

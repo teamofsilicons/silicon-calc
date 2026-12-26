@@ -8,10 +8,10 @@
  */
 import { useMemo, useState } from "react";
 import { MessageSquareText } from "lucide-react";
-import { CommentThread, type CommentAuthor, type ThreadComment } from "@/components/silicon-ui/comment-thread/comment-thread";
-import { MentionInput, type MentionValue } from "@/components/silicon-ui/mention-input/mention-input";
-import SegmentedControl from "@/components/silicon-ui/segmented-control/segmented-control";
-import { Button } from "@/components/silicon-ui/button/button";
+import { CommentThread, type CommentAuthor, type ThreadComment } from "@/components/calc/comment-thread/comment-thread";
+import { MentionInput, type MentionValue } from "@/components/calc/mention-input/mention-input";
+import SegmentedControl from "@teamofsilicons/silicon-ui/segmented-control";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import * as calc from "@/lib/calc/api";
 import type { Account, Comment, Thread } from "@/lib/calc/types";
 import { ApiError } from "@/lib/errors";

@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@/components/silicon-ui/button/button";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import { PeoplePicker } from "@/components/people/people";
-import { Input } from "@/components/silicon-ui/input/input";
-import { Select } from "@/components/silicon-ui/select/select";
-import { HoldToConfirm } from "@/components/silicon-ui/hold-to-confirm/hold-to-confirm";
+import { Input } from "@teamofsilicons/silicon-ui/input";
+import { Select } from "@teamofsilicons/silicon-ui/select";
+import { HoldToConfirm } from "@teamofsilicons/silicon-ui/hold-to-confirm";
 import * as calc from "@/lib/calc/api";
 import { cellName } from "@/lib/sheet/address";
 import { useControllerRevision, useSessionRevision } from "@/lib/sheet/react";
