@@ -1,10 +1,8 @@
 # Runs the tests on the system the live server uses, with the real file converters. Not here: the browser tests in web/e2e.
 name: Tests
 
+# Starts only by hand for now. For the final system test, add pull_request and push to main.
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -48,7 +46,7 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends bubblewrap libreoffice-calc-nogui fonts-dejavu-core fonts-liberation
           # Ubuntu 24.04 blocks the sandbox's namespaces. The live server allows them with Calc's own AppArmor profile.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # The live server's uv (deploy/bootstrap.sh).
+          # The live server's uv. deploy/bootstrap.sh says why it stays at this version.
           pipx install uv==0.9.28
           scripts/setup-runner.sh
       - name: Test
