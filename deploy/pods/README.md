@@ -34,18 +34,30 @@ stops, kills and restarts a single copy instead. `test.sh` does that by itself w
 `move-data` stops at the first difference: a damaged file, a file the bucket has with other contents, or a file the database
 names that is nowhere. It does not copy the database. Run it once more after the old server has stopped.
 
+## Not possible on the first day
+
+- **XLS, ODS, PDF and Numbers files.** They can't be opened, and sheets can't be downloaded as one of them. The answer is
+  422 `code_failed` with a message that it doesn't work here and that XLSX does. LibreOffice and Python open files from
+  strangers, so they run only inside a sandbox, and `bwrap`, which today's server uses, is refused in a container. The image
+  is set to `CALC_CODE_SANDBOX=landlock`, a sandbox that needs no extra rights and is still to come. Never set `off` on a
+  server. CSV, TSV, XLSX, JSON, Parquet and HTML work.
+- **An update nobody notices.** With one copy (see below) Calc is away while the old copy stops and the new one starts.
+
 ## One copy for now
 
-`pod.yaml` says `update: stop_first` and at most one copy: at an update the old copy stops, then the new one starts, and Calc
-is away for a moment. The server is built for several copies at once (Postgres decides the order of changes, and copies tell
-each other about them), but `two-copies.sh` has not passed with the image yet. Once it has, take out `update: stop_first`,
-raise `scale: max`, and `test.sh` runs it by itself.
+`pod.yaml` says `update: stop_first` and at most one copy: at an update the old copy stops, then the new one starts. The
+server is built for several copies at once: Postgres decides the order of changes, and copies tell each other about them.
+The Rust tests run up to three copies in one program and pass. Missing before `pod.yaml` may ask for more:
+
+1. `two-copies.sh IMAGE` passes with two containers. `pod.yml` runs it after the other tests, as "Two copies at once".
+2. `COPIES=2 api-test/run.sh IMAGE` passes: the requests go to the copies by turns.
+
+Then take out `update: stop_first` and raise `scale: max`. `test.sh` then runs both with two copies by itself.
 
 ## What surprises people
 
 - **Without `SILICON_TING_BACKEND_URL` notifications go to the real Ting.** A practice pod must get an address that leads
   nowhere, such as `https://ting.invalid`. Notifications then wait, and everything else works.
-
 - **Postgres must be reached directly.** Copies tell each other about changes with `LISTEN/NOTIFY`, which doesn't work
   through a proxy that shares connections (PgBouncer, RDS Proxy).
 - **Encrypted connections to Postgres** need `?sslmode=verify-full&sslrootcert=/certificates/rds.pem` at the end of
@@ -53,10 +65,6 @@ raise `scale: max`, and `test.sh` runs it by itself.
 - **A copy needs 5 connections**, one of them for these messages. It works with 3, slower.
 - **The server doesn't start on a database without the newest tables.** It says which are missing. Newer tables than it
   knows are fine, so the old and the new version can run side by side.
-- **XLS, ODS, PDF and Numbers files can't be converted in a pod yet.** LibreOffice and Python open files from strangers, so
-  they run only inside a sandbox, and `bwrap`, which today's server uses, is refused in a container. The image is set to
-  `CALC_CODE_SANDBOX=landlock`, a sandbox that needs no extra rights and is still to come. Until then these conversions say
-  that they can't run here, and everything else works. Never set `off` on a server.
 - **The bucket needs ListBucket.** Without it S3 says "forbidden" for a file that isn't there, and storing fails.
 - **An import into a sheet shared through a team waits when its copy dies**, until its owner's browser asks for it again.
   The owner's sign-in is needed to check access, and it is never stored.
