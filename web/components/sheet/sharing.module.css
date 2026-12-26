@@ -1,7 +1,7 @@
 .gate { display: grid; gap: 20px; text-align: left; }
 .gate > * { justify-self: stretch; }
 .gate > button { justify-self: start; }
-.dialog { width: min(calc(100vw - 32px), 560px); overflow-wrap: anywhere; }
+.dialog { --dialog-width: 560px; overflow-wrap: anywhere; }
 .dialog > div:first-child { position: sticky; top: 0; z-index: 1; background: var(--surface-raised); }
 .dialog .section { padding: 0; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .dialog .section > * { min-width: 0; }

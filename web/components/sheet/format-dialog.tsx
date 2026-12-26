@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
 import { PeoplePicker } from "@/components/people/people";
-import { Input } from "@/components/silicon-ui/input/input";
-import { Select } from "@/components/silicon-ui/select/select";
-import { Checkbox } from "@/components/silicon-ui/checkbox/checkbox";
-import { Button } from "@/components/silicon-ui/button/button";
+import { Input } from "@teamofsilicons/silicon-ui/input";
+import { Select } from "@teamofsilicons/silicon-ui/select";
+import { Checkbox } from "@teamofsilicons/silicon-ui/checkbox";
+import { Button } from "@teamofsilicons/silicon-ui/button";
 import { api } from "@/lib/client/api";
 import { useSavedNumberFormats } from "@/lib/client/number-formats";
 import { ApiError } from "@/lib/errors";

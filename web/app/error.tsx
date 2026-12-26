@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * A page crashed while rendering: say so plainly, keep the digest for a report, and offer to try again. Plain elements
- * in Arc's button styles (no motion library): this boundary is part of every page's script, the public pages included.
+ * A page crashed while rendering: say so plainly, keep the digest for a report, and offer to try again. Buttons without
+ * the motion library: this boundary is part of every page's script, the public pages included.
  */
 import { useEffect } from "react";
 import { RotateCcw } from "lucide-react";
-import buttonStyles from "@/components/silicon-ui/button/button.module.css";
 import { Problem } from "@/components/foundation/feedback/problem";
-import linkStyles from "@/components/foundation/button-link.module.css";
+import { PlainButton } from "@/components/foundation/plain-button";
+import { Action } from "@/components/site/action";
 
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
@@ -22,8 +22,8 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
         reference={error.digest}
         actions={
           <>
-            <button type="button" data-sq="surface" className={`${buttonStyles.button} ${buttonStyles.secondary} ${buttonStyles.md}`} onClick={reset}>Try again</button>
-            <a href="/" data-sq="surface" className={`${buttonStyles.button} ${buttonStyles.ghost} ${buttonStyles.md} ${linkStyles.link}`}>Go to the home page</a>
+            <PlainButton variant="secondary" onClick={reset}>Try again</PlainButton>
+            <Action href="/" variant="ghost">Go to the home page</Action>
           </>
         }
       >

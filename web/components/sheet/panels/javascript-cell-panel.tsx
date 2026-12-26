@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Textarea } from "@/components/silicon-ui/textarea/textarea";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Textarea } from "@teamofsilicons/silicon-ui/textarea";
 import { useEditor } from "../editor-context";
 import styles from "./panels.module.css";
 export function JavascriptCellPanel() {

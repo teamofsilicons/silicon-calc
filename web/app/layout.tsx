@@ -5,7 +5,7 @@
  * small islands, the signed-in pages mount their providers in app/(workspace)/layout.tsx and the sheet editor in
  * app/s/. Every page renders per request (the nonce changes each time).
  */
-import "@/components/silicon-ui/foundation.css";
+import "@teamofsilicons/silicon-ui/styles.css";
 import "@/styles/fonts.css";
 import "@/styles/tokens.css";
 import "@/styles/squircle.css";

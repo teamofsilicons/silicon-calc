@@ -2,8 +2,8 @@
 
 import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Avatar } from "@/components/silicon-ui/avatar/avatar";
-import { Input } from "@/components/silicon-ui/input/input";
+import { Avatar } from "@teamofsilicons/silicon-ui/avatar";
+import { Input } from "@teamofsilicons/silicon-ui/input";
 import { useSessionView } from "@/lib/client/session";
 import { contacts, people, portrait, type Person } from "@/lib/calc/collaboration";
 import { lookupAccount } from "@/lib/calc/api";

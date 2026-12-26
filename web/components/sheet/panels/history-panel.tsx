@@ -12,11 +12,11 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, GitCompare, History as HistoryIcon } from "lucide-react";
 import {
   DropdownMenuContent, DropdownMenuItem, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
-} from "@/components/silicon-ui/dropdown-menu/dropdown-menu";
-import { Badge } from "@/components/silicon-ui/badge/badge";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
-import { Input } from "@/components/silicon-ui/input/input";
+} from "@teamofsilicons/silicon-ui/dropdown-menu";
+import { Badge } from "@teamofsilicons/silicon-ui/badge";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
+import { Input } from "@teamofsilicons/silicon-ui/input";
 import * as calc from "@/lib/calc/api";
 import type { Account, Version, WorkbookDiff } from "@/lib/calc/types";
 import { ApiError } from "@/lib/errors";

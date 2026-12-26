@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Dialog, DialogContent } from "@/components/silicon-ui/dialog/dialog";
-import { Button } from "@/components/silicon-ui/button/button";
-import { Input } from "@/components/silicon-ui/input/input";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
+import { Button } from "@teamofsilicons/silicon-ui/button";
+import { Input } from "@teamofsilicons/silicon-ui/input";
 import { contacts, saveContact } from "@/lib/calc/collaboration";
 import { ApiError } from "@/lib/errors";
 import { notify } from "@/lib/notify";
