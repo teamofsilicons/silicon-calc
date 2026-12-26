@@ -89,7 +89,8 @@ mod linux {
                 ..Limits::default()
             }
         };
-        let space = spawn.limits.scratch_bytes.min(512 << 20);
+        // Large sheets need most of it for what LibreOffice writes on the way. `tmp` in deploy/pod.yaml must be larger.
+        let space = spawn.limits.scratch_bytes.min(1536 << 20);
         let run = Confined {
             program: spawn.program.clone().into(),
             args: spawn.args.clone(),

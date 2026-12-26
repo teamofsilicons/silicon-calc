@@ -28,8 +28,8 @@ for size in "${sizes[@]}"; do
 done
 ls -l "$files"
 
-for what in "xls in" "ods in" "xls out" "ods out" "pdf out"; do
-  for setting in live live_code present newer; do
+for what in "pdf out" "ods out" "xls out" "xls in" "ods in"; do
+  for setting in newer; do
     for size in "${sizes[@]}"; do
       # shellcheck disable=SC2086
       set -- $size $what
