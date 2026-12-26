@@ -127,7 +127,8 @@ async fn asked_to_stop() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
-/// Whether this copy can work: it isn't stopping and its database answers. Nobody else is asked.
+/// Whether this copy can work: it isn't stopping and its database answers. Nobody else is asked. Exactly 200 when it can,
+/// because the load balancer takes any other answer, 204 too, for a copy that is down.
 async fn ready(axum::extract::State(state): axum::extract::State<AppState>) -> axum::http::StatusCode {
     if state.stopping.begun() {
         return axum::http::StatusCode::SERVICE_UNAVAILABLE;
@@ -136,7 +137,7 @@ async fn ready(axum::extract::State(state): axum::extract::State<AppState>) -> a
         Duration::from_secs(3),
         sqlx::query_scalar::<_, i32>("select 1").fetch_one(&state.db),
     ).await {
-        Ok(Ok(1)) => axum::http::StatusCode::NO_CONTENT,
+        Ok(Ok(1)) => axum::http::StatusCode::OK,
         _ => axum::http::StatusCode::SERVICE_UNAVAILABLE,
     }
 }

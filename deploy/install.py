@@ -218,7 +218,7 @@ def install(release, secret_id, region, bucket):
         backup.run("systemctl", "daemon-reload")
         # ExecStartPre runs the actual converters with the same account and restrictions as the API.
         backup.run("systemctl", "start", "calc-api.service")
-        wait_healthy("http://127.0.0.1:8730/readyz", 204)
+        wait_healthy("http://127.0.0.1:8730/readyz", 200)
         backup.run("systemctl", "enable", "calc-api.service", "calc-backup.timer")
         backup.run("systemctl", "start", "calc-backup.timer")
     except BaseException:

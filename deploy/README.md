@@ -141,7 +141,7 @@ the secret into root-only environment files, saves prior configuration and units
 service and takes a database/blob backup before migrations. It loads the Calc AppArmor profile before
 starting preflight or the API. It switches `current` atomically, starts
 the API, including the real converter preflight. API database readiness must return
-204 at `http://127.0.0.1:8730/readyz`. `/healthz` is liveness only.
+200 at `http://127.0.0.1:8730/readyz`. `/healthz` is liveness only.
 SIGTERM saves open lines. Port 8730 remains on loopback behind the TLS proxy.
 
 On a failed readiness check, the installer restores the previous symlink, units, environment and Calc

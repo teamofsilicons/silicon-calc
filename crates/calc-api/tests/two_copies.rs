@@ -233,7 +233,7 @@ async fn stopping_one_copy_sends_its_viewers_to_the_other() {
     let line = format!("/v1/sheets/{id}");
     let mut watching = Viewer::open(&one, &ada, &line, 0).await;
     watching.until("presence").await;
-    assert_eq!(one.http.get(format!("{}/readyz", one.url)).send().await.unwrap().status().as_u16(), 204);
+    assert_eq!(one.http.get(format!("{}/readyz", one.url)).send().await.unwrap().status().as_u16(), 200);
 
     one.state.stopping.nothing_new();
     assert_eq!(one.http.get(format!("{}/readyz", one.url)).send().await.unwrap().status().as_u16(), 503);

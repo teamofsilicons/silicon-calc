@@ -57,7 +57,7 @@ def wait(what, check, seconds=90):
 
 def ready(copy):
     try:
-        return request("GET", f"http://{host(copy)}/readyz", raw=True, timeout=3)[0] == 204
+        return request("GET", f"http://{host(copy)}/readyz", raw=True, timeout=3)[0] == 200
     except OSError:
         return False
 

@@ -78,7 +78,7 @@ def ids(items):
 def service(t):
     for copy in range(len(t.copies)):
         t.same("/healthz", t.call(None, "GET /healthz", copy=copy).text.strip(), "ok")
-        t.same("/readyz", t.call(None, "GET /readyz", 204, copy=copy).text, "")
+        t.same("/readyz", t.call(None, "GET /readyz", 200, copy=copy).text, "")  # the load balancer takes only 200
     docs = t.call(None, "GET /docs/interface-api.md")
     t.that("the API's description is Calc's", "# Silicon Calc interface API" in docs.text, docs.short())
     meta = t.call(None, "GET /v1/meta")
@@ -1181,7 +1181,7 @@ def away(t):
         for copy in range(len(t.copies)):
             t.call(ada, "GET /v1/me", 503, "unavailable", copy=copy, case=AWAY)
             t.call(None, "GET /healthz", copy=copy)
-            t.call(None, "GET /readyz", 204, copy=copy)
+            t.call(None, "GET /readyz", 200, copy=copy)
         t.stand("POST /test/down", {"services": ["organizations", "contacts", "ting"]})
         t.call(ada, "GET /v1/organizations", 503, "unavailable", case=AWAY)
         t.call(ada, "GET /v1/contacts", 503, "unavailable", case=AWAY)

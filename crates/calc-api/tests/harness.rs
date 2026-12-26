@@ -17,7 +17,7 @@ async fn health_and_sign_in() {
     let r = h.http.get(format!("{}/healthz", h.url)).send().await.expect("request");
     assert_eq!(r.status().as_u16(), 200);
     let r = h.http.get(format!("{}/readyz", h.url)).send().await.expect("readiness request");
-    assert_eq!(r.status().as_u16(), 204);
+    assert_eq!(r.status().as_u16(), 200);
     let ada = h.carbon("c:ada", "Ada");
     let token = h.state.accounts.verify(&ada.token).await.expect("token verifies");
     assert_eq!(token.uuid, ada.uuid);
@@ -86,7 +86,7 @@ async fn service_drains_on_sigterm() {
     let url = format!("http://127.0.0.1:{port}/readyz");
     let mut ready = false;
     for _ in 0..100 {
-        if h.http.get(&url).send().await.is_ok_and(|r| r.status().as_u16() == 204) {
+        if h.http.get(&url).send().await.is_ok_and(|r| r.status().as_u16() == 200) {
             ready = true;
             break;
         }
