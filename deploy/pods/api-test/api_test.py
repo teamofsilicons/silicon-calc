@@ -340,6 +340,10 @@ def public_links(t):
     t.has("the link", link, enabled=True, access="view", require_email=False)
     for copy in range(len(t.copies)):
         t.same("anyone reads it", values(t, None, path, "A1", copy=copy), [["hello"]])
+    given = t.call(None, f"POST {path}/events/pass").json
+    opened = t.stream(None, f"{path}/events?pass={given['pass']}", headers={"Origin": t.origin})
+    t.that("a visitor can watch with a pass", opened.wait("presence") is not None, opened.seen)
+    opened.close()
     t.same("the role by link", t.call(eve, f"GET {path}")["role"], "viewer")
     t.call(eve, f"POST {path}/edits", 403, "not_allowed", body={"edits": [put("A1", ["x"])]}, case=OTHER)
     t.call(None, f"POST {path}/edits", 401, "signed_out", body={"edits": [put("A1", ["x"])]})
@@ -1127,8 +1131,16 @@ def notifications(t):
     edit(t, bob, f"{line}/copies/{copy}", put("A1", ["1"]))
     t.call(bob, f"POST {line}/copies/{copy}/merge", body={})
     told("calc.copyMerged", bob, ada)
+    # Eve turned it off, so Ting refuses what is for her. That is for good: turning it on later brings nothing old.
+    t.call(ada, f"POST {line}/sharing", body={"invite": [eve.id], "role": "viewer", "notify": True})
+    refused = lambda: t.stand("GET /test/tings")["refused"].get(eve.uuid, 0)
+    t.until("the notification for Eve is tried", refused)
+    time.sleep(3)
+    t.same("how often it is tried", refused(), 1)
+    t.call(eve, f"POST {path}", body={}, case=OTHER)
+    time.sleep(3)
     mine = [g["body"]["type"] for g in t.stand("GET /test/tings")["tings"] if g["body"].get("for") == eve.uuid]
-    t.same("Eve is told nothing", mine, [])
+    t.same("Eve is told nothing, also not later", mine, [])
 
 
 # -- Limits, and services that are away

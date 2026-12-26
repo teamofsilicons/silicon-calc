@@ -110,6 +110,7 @@ class World:
         self.actions = {}  # Idempotency-Key: (body, answer)
         self.books = {}  # uuid: [contact]
         self.grants = {}  # id: Ting subscription
+        self.refused = {}  # account that turned the app off: how many tings for it were refused
         self.tings = []  # every ting that was accepted, with how often it came
         self.receivers = {}  # session: WebSocket
         self.down = set()  # services that answer 503
@@ -296,6 +297,9 @@ class World:
         target = body.get("for") or body.get("session_id")
         if not target or not body.get("key") or ("for" in body and target not in self.accounts):
             raise Refused(422, "unknown_recipient" if target else "invalid_ting")
+        if any(g["for"] == target and not g["active"] for g in self.grants.values()):
+            self.refused[target] = self.refused.get(target, 0) + 1
+            raise Refused(403, "recipient_not_registered", "This account turned the app off.")
         same = next((t for t in self.tings if t["body"]["key"] == body["key"]), None)
         if same:
             same["times"] += 1
@@ -600,7 +604,7 @@ def test_contact(w, r):
 
 @route("test", "GET", r"/test/tings")
 def test_tings(w, r):
-    return {"tings": w.tings, "receivers": len(w.receivers)}
+    return {"tings": w.tings, "receivers": len(w.receivers), "refused": w.refused}
 
 
 @route("test", "GET", r"/test/calls")
@@ -852,6 +856,8 @@ def check():
     sender.send({"op": "send", "request_id": "3", "proof_token": "sap_no", "body": ting})
     ok("a ting without proof", sender.receive()["error"]["code"] == "invalid_proof")
     ok("tings are kept", len(call("GET", "/test/tings")[1]["tings"]) == 1)
+    sender.send({"op": "send", "request_id": "4", "proof_token": sending, "body": json.dumps({"type": "calc.sheetShared", "for": ada["uuid"], "key": "off", "data": {}})})
+    ok("not to someone who turned it off", sender.receive()["error"]["code"] == "recipient_not_registered" and call("GET", "/test/tings")[1]["refused"] == {ada["uuid"]: 1})
 
     ok("another app's token", call("GET", "/v1/userinfo", auth="Bearer " + call("POST", "/test/tokens", {"uuid": ada["uuid"], "aud": "x"})[1]["token"])[0] == 401)
     call("POST", "/test/sign-out", {"token": ada["token"]})

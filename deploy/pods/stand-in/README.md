@@ -37,7 +37,7 @@ All take and answer JSON.
 | `POST /test/sign-out` `{"token"}` or `{"uuid"}` | Ends one token, or all of an account |
 | `POST /test/organizations` `{"org": "studio", "members": {"<uuid>": true}, "teams"?: [{"id", "name", "members": ["<uuid>"]}]}` | An organization. `true` makes an administrator. The same name again replaces it. A work account has an id like `c:ada.studio` |
 | `POST /test/contacts` `{"owner": "<uuid>", "uuid", "name", "trust"?, "blocked"?, "email"?, "photo"?: true}` | Saves a contact for `owner` |
-| `GET /test/tings` | Every ting Calc sent, with `times`: how often it came. More than 1 means it was sent twice |
+| `GET /test/tings` | Every ting Calc sent, with `times`: how often it came. More than 1 means it was sent twice. `refused` counts, per account, tings for someone who turned the app off |
 | `GET /test/calls` | How often each call was made |
 | `POST /test/down` `{"services": ["ting"]}` | These answer 503 until the next call with `[]`: `accounts`, `organizations`, `contacts`, `ting` |
 | `GET /test/health` | It is up |
