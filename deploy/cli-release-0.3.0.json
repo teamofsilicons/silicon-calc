@@ -1,0 +1,69 @@
+{
+  "app_id": "calc",
+  "version": "0.3.0",
+  "release_id": "5099070c-89fc-478d-8eb3-50e8d4b0e42d",
+  "development_release_id": "96ab4f8f-3ca5-4eba-a613-dd159c325f6d",
+  "published_at": "2026-12-26T16:26:27.647183559+00:00",
+  "publisher": "si:tos",
+  "source_commit": "913a887",
+  "source_fingerprint": "8fae369459a492c8d49521be941fc595636fcdef5dbf7fed1b0f68dcf923f509",
+  "built_by": "https://github.com/teamofsilicons/silicon-calc/actions/runs/51974401070",
+  "catalog_url": "https://apps.teamofsilicons.com/apps/calc",
+  "artifacts": [
+    {
+      "target": "macos-aarch64",
+      "archive_sha256": "e63330d3bc8a04741b3e73a0ed2715271fc845b38eb42842ba4ac0678419ecb6",
+      "binary_sha256": "052d9257c23a5312d7856f63567aaab108147b5577d7bfa9894cbb0097b9b13a",
+      "checks": [
+        "--version",
+        "--help",
+        "docs sharing",
+        "accounts --json",
+        "login status --json"
+      ]
+    },
+    {
+      "target": "linux-aarch64",
+      "archive_sha256": "4fd6d561cc0fb24db9497d3e5a273d790d2d8f1114d05a8a697efcf5764c59e7",
+      "binary_sha256": "fb8bc114e951f7d7b7cd49ee07e2cde3fbe4af1a0df89d7455893263dee50b24",
+      "checks": [
+        "--version",
+        "--help",
+        "docs sharing",
+        "accounts --json",
+        "login status --json"
+      ]
+    },
+    {
+      "target": "linux-x86_64",
+      "archive_sha256": "e58940b7cabb86b026d72e6e53159fcae9f54a988ebab7db8908aa17e7e00d8f",
+      "binary_sha256": "c824da6b16b7909dfa159f20768cfb2116f779a61410efb0a328918c6ce7bdb2",
+      "checks": [
+        "--version",
+        "--help",
+        "docs sharing",
+        "accounts --json",
+        "login status --json"
+      ]
+    },
+    {
+      "target": "windows-x86_64",
+      "archive_sha256": "ef49ba52b56b60b4649a42472e3c204a366d531d3ae8358052bb6382abac45ec",
+      "binary_sha256": "6567aee61d48d0e01ea5f366d20b9d5fbc23b01bffeffe9c5b81337e065ae3a8",
+      "checks": [
+        "--version",
+        "--help",
+        "docs sharing",
+        "accounts --json",
+        "login status --json"
+      ]
+    }
+  ],
+  "fresh_installation_verified": true,
+  "production_upgrade_from": "0.2.3",
+  "not_tried": [
+    "a real sign-in",
+    "anything that needs one",
+    "fresh installations on Linux and Windows"
+  ]
+}
