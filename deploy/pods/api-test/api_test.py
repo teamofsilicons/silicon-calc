@@ -444,10 +444,11 @@ def cells(t, kind):
     t.same("and done again", values(t, ada, line, "A1:B1"), [[5, 10]])
 
     # Every other kind of edit
-    version = edit(t, ada, line, {"type": "values", "tab": 1, "at": "D1", "rows": [["b", 2], ["a", 1], ["=1+1", True]]})["version"]
-    t.same("raw values", values(t, ada, line, "D1:E3"), [["b", 2], ["a", 1], ["=1+1", True]])
+    version = edit(t, ada, line, {"type": "values", "tab": 1, "at": "D11", "rows": [["b", 2], ["a", 1], ["=1+1", True]]})["version"]
+    t.same("raw values", values(t, ada, line, "D11:E13"), [["b", 2], ["a", 1], ["=1+1", True]])
     for change in (
-        {"type": "sort", "tab": 1, "range": "D1:E2", "by": [{"col": "D", "asc": True}], "header": False},
+        # Sorting moves whole rows, and their formulas with them. So these two rows are away from the formulas in A1:B2.
+        {"type": "sort", "tab": 1, "range": "D11:E12", "by": [{"col": "D", "asc": True}], "header": False},
         {"type": "fill", "tab": 1, "from": "B1", "to": "B2:B4"},
         {"type": "insert_rows", "tab": 1, "at": 0, "count": 1},
         {"type": "delete_rows", "tab": 1, "at": 0, "count": 1},
@@ -475,7 +476,7 @@ def cells(t, kind):
     seen = t.call(ada, f"GET {line}/tabs/1/cells?range=A1:J10").json
     t.has("the tab", seen, merges=["F1:G1"], hidden_rows=[9], hidden_cols=["J"], frozen_rows=1)
     t.same("its sizes and chart", (seen["col_widths"].get("A"), seen["row_heights"].get("2"), [c["title"] for c in seen["charts"]]), (140, 40, ["Bars"]))
-    t.same("sorted", values(t, ada, line, "D1:E2"), [["a", 1], ["b", 2]])
+    t.same("sorted", values(t, ada, line, "D11:E12"), [["a", 1], ["b", 2]])
     t.same("filled", values(t, ada, line, "B1:B2"), [[10], [16]])
     names = t.call(ada, f"GET {line}/tabs").json
     t.same("the tabs in order", [b["name"] for b in names["tabs"]], ["Words", "Tab 1"])
@@ -483,7 +484,7 @@ def cells(t, kind):
     t.same("a name in a formula", values(t, ada, line, "A1", tab="Words"), [[13]])
     rule = names["tabs"][1]["format_rules"][0]["id"]
     edit(t, ada, line, {"type": "delete_format_rule", "tab": 1, "id": rule}, {"type": "delete_chart", "id": seen["charts"][0]["id"]}, {"type": "unmerge", "tab": 1, "range": "F1:G1"},
-         {"type": "show_rows", "tab": 1, "range": "9:9"}, {"type": "show_cols", "tab": 1, "range": "J:J"}, {"type": "clear", "tab": 1, "range": "D1:E9", "what": "all"}, {"type": "delete_tab", "tab": "Words"})
+         {"type": "show_rows", "tab": 1, "range": "9:9"}, {"type": "show_cols", "tab": 1, "range": "J:J"}, {"type": "clear", "tab": 1, "range": "D11:E13", "what": "all"}, {"type": "delete_tab", "tab": "Words"})
     t.same("several edits are one version", t.call(ada, f"GET {line}/tabs")["version"], version + 1)
 
     # A protected range
