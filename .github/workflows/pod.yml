@@ -1,12 +1,20 @@
-# The Rust tests, and the server's image for pods with all its tests, on ARM as in production. Nothing is uploaded.
+# The Rust tests, on ARM as in production: for every pull request and every push to main. Nothing is uploaded.
+# The image and its tests: backend.yml. Here only by hand, because of the test with two copies.
 name: Pod
 
 on:
+  pull_request:
   push:
-    branches: [next/pods, "next/pods-*"]
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# A new push to a pull request ends its older run. On main every commit is tested.
+concurrency:
+  group: pod-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -18,22 +26,35 @@ jobs:
     name: Rust tests
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 75
-    # At most two jobs at a time: one of these, which finishes before the next begins, and one image.
-    concurrency:
-      group: pod-${{ github.ref }}
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # for a pull request this is the merge, and the commit before it is what it would change
+      # A pull request that touches nothing the Rust code is built from ends here, green, so that nothing waits for it.
+      - name: Does this change the backend?
+        id: changed
+        run: |
+          backend=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            echo "$files"
+            others=$(grep -cvP '^(web|e2e|understanding|deploy)/|^docs/(?!(API|CLI)\.md$)' <<<"$files" || true)
+            if [ "$others" = 0 ]; then backend=false; fi # in any doubt the tests run
+          fi
+          echo "backend=$backend" | tee -a "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        if: steps.changed.outputs.backend == 'true'
         with:
           toolchain: "1.101.0" # the same as in the Dockerfile
+          components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.changed.outputs.backend == 'true'
         with:
           cache-on-failure: true
       # Writer is only for the tests of crates/confine, which open text documents. The image has just the spreadsheet part.
       - name: Install LibreOffice, a sandbox and the pinned Python, for the tests of the converters
+        if: steps.changed.outputs.backend == 'true'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends bubblewrap libreoffice-calc-nogui libreoffice-writer-nogui fonts-dejavu-core fonts-liberation
@@ -42,37 +63,44 @@ jobs:
           pipx install uv==0.9.28
           scripts/setup-runner.sh
       - name: Start Postgres
+        if: steps.changed.outputs.backend == 'true'
         run: |
           docker run -d --name pg -p 127.0.0.1:5482:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18-alpine -c max_connections=300
           for n in $(seq 60); do docker exec pg pg_isready -q -h 127.0.0.1 -U postgres && break; sleep 1; done
       - name: Compile
+        if: steps.changed.outputs.backend == 'true'
         run: |
           set -o pipefail
-          cargo test -p calc-api -p calc-runner -p calc-ting -p confine --locked --no-run 2>&1 | tee compile.log
+          cargo test --workspace --locked --no-run 2>&1 | tee compile.log
       - name: Tests
+        if: steps.changed.outputs.backend == 'true'
         env:
           CALC_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5482/postgres
         run: |
           set -o pipefail
-          cargo test -p calc-api -p calc-runner -p calc-ting -p confine --locked --no-fail-fast 2>&1 | tee tests.log
+          cargo test --workspace --locked --no-fail-fast 2>&1 | tee tests.log
           # The converters once more, in the box they get in a pod.
           CALC_CODE_SANDBOX=landlock cargo test -p calc-runner --locked --no-fail-fast 2>&1 | tee -a tests.log
+      # Only what clippy calls an error fails. Its other remarks (138 on 26 December) are in the log.
+      - name: Lint
+        if: steps.changed.outputs.backend == 'true'
+        run: |
+          set -o pipefail
+          cargo clippy --workspace --all-targets --locked 2>&1 | tee lint.log
       - name: What failed
         if: failure()
         run: |
           # The reasons as messages of this run, so that nobody has to read the whole log.
-          cat compile.log tests.log 2>/dev/null >all.log || true
+          cat compile.log tests.log lint.log 2>/dev/null >all.log || true
           { grep -A4 -E '^error(\[E[0-9]+\])?:' all.log | head -60; grep -A3 -E "^test .* FAILED|panicked at" all.log | head -120; } >why.log || true
           cat why.log
           echo "::error title=Rust tests::$(python3 -c 'print(open("why.log",errors="replace").read()[:3500].replace("%","%25").replace("\r","").replace("\n","%0A"))')"
 
   image:
     name: Image and its tests
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
-    concurrency:
-      group: pod-image-${{ github.ref }}
-      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
