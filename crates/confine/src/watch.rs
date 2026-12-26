@@ -1,5 +1,5 @@
-//! Watches a running program from outside, for what the kernel has no limit for: how much it writes in
-//! all its files together, and how many processes it starts.
+//! Watches a running program from outside, for what the kernel has no limit for: how much memory all its
+//! processes use together, how much it writes in all its files together, and how many processes it starts.
 
 use std::collections::HashSet;
 use std::os::unix::ffi::OsStrExt;
@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use crate::run::Limits;
 
-const EVERY: Duration = Duration::from_millis(50);
+/// Memory fills fast. What it can fill between two looks must still fit into the pod.
+const EVERY: Duration = Duration::from_millis(20);
 
 /// Ends when the program used too much, and says what. Never ends otherwise.
 pub async fn watch(folder: PathBuf, group: i32, limits: Limits) -> &'static str {
@@ -26,6 +27,9 @@ fn too_much(folder: &Path, group: i32, limits: &Limits) -> Option<&'static str> 
     let processes = members(group);
     if processes.len() > limits.processes {
         return Some("processes");
+    }
+    if memory(&processes) > limits.together {
+        return Some("memory");
     }
     let Some(size) = size(folder) else { return Some("a folder it shut") };
     if size + deleted(&processes) > limits.folder {
@@ -77,6 +81,17 @@ pub fn members(group: i32) -> Vec<PathBuf> {
                 == Some(group)
         })
         .collect()
+}
+
+/// The memory these processes really use, in bytes, without the files of programs: the kernel can drop those
+/// when it needs the space. What two processes share counts twice.
+pub fn memory(processes: &[PathBuf]) -> u64 {
+    let one = |process: &PathBuf| {
+        let status = std::fs::read_to_string(process.join("status")).unwrap_or_default();
+        let part = |name: &str| status.lines().find_map(|line| line.strip_prefix(name)?.trim().strip_suffix(" kB")?.parse::<u64>().ok()).unwrap_or(0);
+        (part("RssAnon:") + part("RssShmem:")) * 1024
+    };
+    processes.iter().map(one).sum()
 }
 
 /// The space of files that are deleted and still open, which no folder shows.

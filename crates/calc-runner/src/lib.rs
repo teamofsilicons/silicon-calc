@@ -81,7 +81,8 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            timeout: Duration::from_secs(60),
+            // A request may take 120 seconds (`max_request_seconds` in deploy/pod.yaml).
+            timeout: Duration::from_secs(100),
             memory_bytes: 2 << 30,
             output_bytes: 1 << 20,
             result_cells: 20_000_000,

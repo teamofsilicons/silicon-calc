@@ -317,6 +317,10 @@ async fn it_cannot_use_all_processes_memory_or_output() {
     assert!(matches!(result, Err(Error::TooMuch("processes"))), "{result:?}");
     let result = shell("while :; do echo more and more; done", Limits { output: 1_000_000, ..Limits::default() }).run(None).await;
     assert!(matches!(result, Err(Error::TooMuch("output"))));
+    // Four that each stay far below what one may use. `sleep` reads nothing, so `tail` has to keep it all.
+    let four = "for i in 1 2 3 4; do head -c 90000000 /dev/zero | tail -c 90000000 | sleep 30 & done; wait";
+    let result = shell(four, Limits { together: 200 * 1024 * 1024, ..Limits::default() }).run(None).await;
+    assert!(matches!(result, Err(Error::TooMuch("memory"))), "{result:?}");
     let output = shell("head -c 400000000 /dev/zero | tail -c 400000000 | wc -c", Limits { memory: 200 * 1024 * 1024, ..Limits::default() }).run(None).await.unwrap();
     assert_ne!(String::from_utf8_lossy(&output.stdout).trim(), "400000000");
 }
@@ -405,46 +409,86 @@ async fn office_files_and_pdfs() {
     assert!(String::from_utf8_lossy(&run.run(None).await.unwrap().stdout).contains("Pages:"));
 }
 
-/// With the limits the converter gives it (crates/write-converter), and saying what it really needs.
-#[tokio::test]
-async fn office_keeps_to_the_converters_limits() {
-    let limits = Limits { processes: 7, memory: 448 << 20, ..Limits::default() };
-    let Some(run) = converter(OFFICE, &["--headless", "--norestore", "--convert-to", "docx", "--outdir", ".", "rich.odt"], limits) else { return };
+/// Converts with the limits the converter gives LibreOffice, and says what it needed.
+async fn measured(to: &str, file: &str, bytes: &[u8], limits: Limits) -> Option<(Folder, Result<Output, Error>)> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let run = converter(OFFICE, &["--headless", "--norestore", "--convert-to", to, "--outdir", ".", file], limits)?;
     let folder = run.folder.clone();
-    std::fs::write(folder.path().join("rich.odt"), ODT).unwrap();
-    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    std::fs::write(folder.path().join(file), bytes).unwrap();
+    let done = std::sync::Arc::new(AtomicBool::new(false));
     let look = std::thread::spawn({
-        let (done, folder) = (done.clone(), folder.clone());
+        let (done, folder) = (done.clone(), folder.path().to_owned());
         move || {
-            let (mut most, mut seen) = (0, BTreeMap::<String, u64>::new());
-            while !done.load(std::sync::atomic::Ordering::Relaxed) {
-                let mut now = 0;
-                for process in std::fs::read_dir("/proc").unwrap().flatten().map(|e| e.path()) {
-                    // Its processes are those that work in its folder.
-                    if !std::fs::read_link(process.join("cwd")).is_ok_and(|at| at == folder.path()) {
-                        continue;
-                    }
-                    now += 1;
+            let (mut most, mut used, mut reserved) = (0, 0, BTreeMap::<String, u64>::new());
+            while !done.load(Ordering::Relaxed) {
+                // Its processes are those that work in its folder.
+                let all = std::fs::read_dir("/proc").unwrap().flatten().map(|e| e.path());
+                let processes: Vec<_> = all.filter(|process| std::fs::read_link(process.join("cwd")).is_ok_and(|at| at == folder)).collect();
+                most = processes.len().max(most);
+                used = crate::watch::memory(&processes).max(used);
+                for process in &processes {
                     let line = String::from_utf8_lossy(&std::fs::read(process.join("cmdline")).unwrap_or_default()).replace('\0', " ");
                     let status = std::fs::read_to_string(process.join("status")).unwrap_or_default();
                     let space = status.lines().find_map(|l| l.strip_prefix("VmPeak:")?.trim().strip_suffix(" kB")?.parse::<u64>().ok()).unwrap_or(0) / 1024;
-                    let most = seen.entry(line.chars().take(100).collect()).or_default();
+                    let most = reserved.entry(line.chars().take(60).collect()).or_default();
                     *most = space.max(*most);
                 }
-                most = now.max(most);
                 std::thread::sleep(Duration::from_millis(1));
             }
-            (most, seen)
+            (most, used >> 20, reserved)
         }
     });
+    let started = Instant::now();
     let mut result = run.clone().run(None).await;
     if matches!(&result, Ok(output) if output.status.code() == Some(81)) {
         result = run.run(None).await;
     }
-    done.store(true, std::sync::atomic::Ordering::Relaxed);
-    let (most, seen) = look.join().unwrap();
-    println!("LibreOffice: at most {most} processes at once; the most address space of each, in MB: {seen:?}");
-    assert!(folder.path().join("rich.docx").exists(), "{result:?}, {most} processes: {seen:?}");
+    done.store(true, Ordering::Relaxed);
+    let (most, used, reserved) = look.join().unwrap();
+    println!("LibreOffice, {file} to {to}: {:?}, at most {most} processes, using {used} MB together; reserved by each, in MB: {reserved:?}", started.elapsed());
+    Some((folder, result))
+}
+
+/// A report of a few hundred pages, with headings, paragraphs and tables.
+fn long_report() -> Vec<u8> {
+    let paragraph = "Some words that fill a line of this report, over and over again. ".repeat(8) + r"\par ";
+    let mut rtf = String::from(r"{\rtf1\ansi{\fonttbl{\f0 DejaVu Sans;}}\f0\fs22 ");
+    for section in 1..=400 {
+        rtf += &format!(r"{{\b\fs32 Section {section}}}\par ");
+        rtf += &paragraph.repeat(4);
+        for row in 1..=5 {
+            rtf += &format!(r"\trowd\cellx3000\cellx6000\intbl Row {row}\cell\intbl Value {section}\cell\row ");
+        }
+        rtf += r"\pard ";
+    }
+    (rtf + "}").into_bytes()
+}
+
+#[tokio::test]
+async fn office_keeps_to_the_converters_limits() {
+    let Some((folder, result)) = measured("docx", "rich.odt", ODT, Limits::office()).await else { return };
+    assert!(folder.path().join("rich.docx").exists(), "{result:?}");
+}
+
+#[tokio::test]
+async fn a_long_report_fits_into_the_limits() {
+    let report = long_report();
+    for to in ["docx", "pdf"] {
+        let Some((folder, result)) = measured(to, "long.rtf", &report, Limits::office()).await else { return };
+        let made = std::fs::read(folder.path().join(format!("long.{to}"))).unwrap_or_else(|e| panic!("{to}: {e}, {result:?}"));
+        if to == "pdf" {
+            let Some(run) = converter("pdfinfo", &["long.pdf"], Limits::default()) else { return };
+            std::fs::write(run.folder.path().join("long.pdf"), &made).unwrap();
+            let about = String::from_utf8(run.run(None).await.unwrap().stdout).unwrap();
+            let pages: u32 = about.lines().find_map(|line| line.strip_prefix("Pages:")?.trim().parse().ok()).unwrap();
+            println!("the long report has {pages} pages");
+            assert!(pages > 100, "{pages}");
+        }
+    }
+    // With too little memory it ends, and says why.
+    let little = Limits { together: 60 << 20, ..Limits::office() };
+    let Some((_, result)) = measured("pdf", "long.rtf", &report, little).await else { return };
+    assert!(matches!(result, Err(Error::TooMuch("memory"))), "{result:?}");
 }
 
 #[tokio::test]

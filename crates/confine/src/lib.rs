@@ -14,6 +14,7 @@
 //!
 //! **LibreOffice** needs two things: start `soffice.bin` itself, because its starter `soffice` insists on a
 //! socket in `/tmp`, and name its folder in `OSL_SOCKET_PATH`. When it ends with 81, start it once more.
+//! `Limits::office` fits it.
 //!
 //! **What it doesn't do:**
 //!
@@ -22,9 +23,9 @@
 //! - Landlock has no rule for a file's mode, owner and times. A program could change those of a file that
 //!   belongs to the server's user, if it knew the path. So keep nothing like that in a pod; the folders of
 //!   other runs have names nobody can guess.
-//! - Memory is limited for each process, not for all of them together. A pod's memory limit must stand
-//!   [`Limits`]`::processes` times `memory`, plus the folder when `/tmp` counts as memory; or `processes`
-//!   must be small. Otherwise one file can end the whole pod.
+//! - The memory of all processes together is looked at 50 times a second, not limited by the kernel. So a
+//!   pod's memory limit must stand `Limits::together`, plus the folder when `/tmp` counts as memory, plus what
+//!   can be filled between two looks. A gigabyte is plenty for that.
 //!
 //! If any part can't be set up, the program does not start. [`check`] tells a server that at its start.
 
