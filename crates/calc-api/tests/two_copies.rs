@@ -113,7 +113,9 @@ async fn edits_on_two_copies_are_neither_lost_nor_doubled() {
         assert_eq!(values(h, &ada, &line, &format!("A1:E{EACH}")).await, json!(want));
     }
     let (rows, head): (i64, i64) =
-        sqlx::query_as("select (select count(*) from ops where line_id = $1), head from lines where id = $1").bind(&id).fetch_one(&one.state.db).await.unwrap();
+        sqlx::query_as("select (select count(*) from ops where line_id = $1), head from lines where id = $1")
+            .bind(calc_api::ids::main_line(&id))
+            .fetch_one(&one.state.db).await.unwrap();
     assert_eq!((rows, head), (4 + all, 4 + all));
 
     // A copy that starts now builds the same sheet from what is saved.
@@ -131,7 +133,7 @@ async fn a_copy_that_died_in_the_middle_of_a_change_blocks_nobody_for_long() {
     expect(&set(&one, &ada, &line, "A1", "1").await, 200);
     // Its turn is still written down and nobody renews it.
     let died = sqlx::query("insert into turns (key, holder, until) values ($1, $2, now() + interval '2 seconds')")
-        .bind(format!("line:{id}"))
+        .bind(format!("line:{}", calc_api::ids::main_line(&id)))
         .bind(Uuid::new_v4())
         .execute(&one.state.db)
         .await
@@ -402,7 +404,12 @@ async fn moving_the_files_checks_everything_and_can_run_again() {
     assert!(!to.exists(&damaged).await);
     std::fs::remove_file(old(&damaged)).unwrap();
     let missing = key_of(format!("{unique} missing").as_bytes());
-    sqlx::query("update snapshots set blob = $1 where line_id = $2").bind(&missing).bind(&id).execute(&h.state.db).await.unwrap();
+    sqlx::query("update snapshots set blob = $1 where line_id = $2")
+        .bind(&missing)
+        .bind(calc_api::ids::main_line(&id))
+        .execute(&h.state.db)
+        .await
+        .unwrap();
     let error = move_data::copy(&h.blob_dir, &to, &h.state.db).await.unwrap_err().to_string();
     assert!(error.contains(&missing), "{error}");
 }

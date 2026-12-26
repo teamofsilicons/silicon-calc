@@ -221,7 +221,6 @@ where
     type Rejection = ApiError;
 
     async fn from_request(req: axum::extract::Request, state: &S) -> Result<Self, Self::Rejection> {
-        use axum::extract::FromRequest as _;
         // `Bytes` keeps to the route's own limit (`DefaultBodyLimit`).
         let bytes = axum::body::Bytes::from_request(req, state).await.map_err(|e| ApiError::unread(e.status(), &e.body_text()))?;
         let text: &[u8] = if bytes.iter().all(u8::is_ascii_whitespace) { b"{}" } else { &bytes };
