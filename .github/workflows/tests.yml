@@ -2,8 +2,14 @@
 name: Tests
 
 # Starts only by hand for now. For the final system test, add pull_request and push to main.
+# A few Rust tests only: gh workflow run tests.yml --ref <branch> -f tests='token session sign_in'
 on:
   workflow_dispatch:
+    inputs:
+      tests:
+        description: "Run only the Rust tests whose name contains one of these words, and no other job. Empty runs everything"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -50,10 +56,15 @@ jobs:
           pipx install uv==0.9.28
           scripts/setup-runner.sh
       - name: Test
-        run: cargo test --workspace --locked --no-fail-fast
+        env:
+          TESTS: ${{ inputs.tests }}
+        run: |
+          read -ra words <<< "$TESTS"
+          cargo test --workspace --locked --no-fail-fast -- "${words[@]}"
 
   downloads:
     name: Downloads journey, with the real service and command line
+    if: ${{ inputs.tests == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -103,6 +114,7 @@ jobs:
 
   web:
     name: Website, and the Python and Node tests of the scripts
+    if: ${{ inputs.tests == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
