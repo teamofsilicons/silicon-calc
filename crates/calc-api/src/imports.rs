@@ -37,6 +37,8 @@ pub const CHUNK_BYTES: usize = 1024 * 1024;
 pub const WORKER: &str = "imports";
 /// How long an import waits for the copy that has its owner's sign-in after hearing from it last.
 const SIGN_IN_LASTS: f64 = 30.0;
+/// The longest the worker sleeps. It is woken when an import is ready, so this only finds what a copy that died left behind.
+const CHECK_EVERY: Duration = Duration::from_secs(30);
 /// Whether copy `$1` may work on an import now.
 const MINE_AND_DUE: &str = "state in ('queued','processing') and next_attempt_at<=now() and (not needs_sign_in or sign_in_at=$1)";
 
@@ -259,6 +261,7 @@ async fn adopt(state: &AppState, caller: &Caller, job: &Job) -> ApiResult<()> {
         .bind(job.id).bind(state.copy).bind(SIGN_IN_LASTS).execute(&state.db).await?;
     if taken.rows_affected() == 1 {
         state.import_sessions.lock().await.insert(job.id, caller.fresh());
+        state.import_ready.notify_one();
     }
     Ok(())
 }
@@ -310,6 +313,9 @@ async fn start(
         remember_sign_in(&state, id, &caller).await;
     }
     tx.commit().await?;
+    if here {
+        crate::live::import_ready(&state).await;
+    }
     Ok(Json(
         answer(&state, owned(&state, &caller, id).await?).await?,
     ))
@@ -327,6 +333,7 @@ async fn retry(
         .bind(id).bind(needs_sign_in(&caller)).bind(state.copy).bind(SIGN_IN_LASTS).execute(&mut *tx).await?;
     if update.rows_affected() > 0 { remember_sign_in(&state, id, &caller).await; }
     tx.commit().await?;
+    crate::live::import_ready(&state).await;
     Ok(Json(
         answer(&state, owned(&state, &caller, id).await?).await?,
     ))
@@ -364,18 +371,42 @@ async fn release_chunks(state: &AppState, id: Uuid) -> ApiResult<()> {
 pub fn spawn_worker(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         while !state.stopping.begun() {
-            if let Err(error) = work_once(&state).await {
-                tracing::warn!(error=%error.message,"import worker will retry");
+            let wait = match work_once(&state).await {
+                // There may be more, or another copy is at it.
+                Ok(true) => Duration::from_secs(1),
+                Ok(false) => next_look_in(&state).await,
+                Err(error) => {
+                    tracing::warn!(error=%error.message,"import worker will retry");
+                    Duration::from_secs(1)
+                }
+            };
+            tokio::select! {
+                _ = state.import_ready.notified() => {}
+                _ = state.stopping.sleep(wait) => {}
             }
-            state.stopping.sleep(Duration::from_secs(1)).await;
         }
         // Whoever is asked next about a waiting import can take it at once.
         let _ = renew_sign_ins(&state, 0.0).await;
     })
 }
 
+/// How long the worker may sleep when nothing is ready: until the next try of an import that failed, and never so long that
+/// this copy seems to have lost the sign-ins it holds.
+async fn next_look_in(state: &AppState) -> Duration {
+    let most = if state.import_sessions.lock().await.is_empty() { CHECK_EVERY } else { CHECK_EVERY / 3 };
+    let due: Result<Option<f64>, _> =
+        sqlx::query_scalar("select extract(epoch from (min(next_attempt_at) - now()))::float8 from import_jobs where state in ('queued','processing') and next_attempt_at > now()")
+            .fetch_one(&state.db)
+            .await;
+    match due {
+        Ok(Some(seconds)) => Duration::from_secs_f64(seconds.max(0.1)).min(most),
+        _ => most,
+    }
+}
+
 /// One job at a time among all copies of the service, including unfinished work of a copy that is gone.
-pub async fn work_once(state: &AppState) -> ApiResult<()> {
+/// Answers whether anything was ready.
+pub async fn work_once(state: &AppState) -> ApiResult<bool> {
     renew_sign_ins(state, SIGN_IN_LASTS).await?;
     let waiting: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "select exists(select 1 from import_jobs where {MINE_AND_DUE})
@@ -385,14 +416,14 @@ pub async fn work_once(state: &AppState) -> ApiResult<()> {
     .fetch_one(&state.db)
     .await?;
     if !waiting {
-        return Ok(());
+        return Ok(false);
     }
     let Some(turn) = Turn::try_take(&state.db, WORKER).await? else {
-        return Ok(());
+        return Ok(true);
     };
     let res = work_in_turn(state).await;
     turn.end().await;
-    res
+    res.map(|()| true)
 }
 async fn work_in_turn(state: &AppState) -> ApiResult<()> {
     let job:Option<Job>=sqlx::query_as(sqlx::AssertSqlSafe(format!("update import_jobs set state='processing',attempts=attempts+1,updated_at=now() where id=(select id from import_jobs where {MINE_AND_DUE} order by created_at limit 1 for update skip locked) returning *")))

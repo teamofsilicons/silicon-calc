@@ -67,6 +67,7 @@ pub async fn build_state(cfg: Config) -> anyhow::Result<AppState> {
         copy: uuid::Uuid::new_v4(),
         stopping: Default::default(),
         import_sessions: Default::default(),
+        import_ready: Default::default(),
         lines: lines::Registry::new(),
         notify: notify::Notifier::new(),
     })

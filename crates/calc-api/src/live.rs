@@ -31,6 +31,8 @@ pub(crate) enum Message {
     Event { line: String, id: i64 },
     Presence { line: String },
     Access { sheet: String },
+    /// An import may be ready to run.
+    Import,
 }
 
 /// Tells every copy. Always after the transaction that saved it, never inside: a transaction that notifies makes every other
@@ -73,6 +75,11 @@ pub(crate) async fn access_changed(state: &AppState, sheet: &str) {
     say(state, Message::Access { sheet: sheet.to_owned() }).await;
 }
 
+/// An import waits to be run, on whichever copy has time first.
+pub(crate) async fn import_ready(state: &AppState) {
+    say(state, Message::Import).await;
+}
+
 async fn handle(state: &AppState, message: Message) -> ApiResult<()> {
     match message {
         Message::Line { line, version } => lines::catch_up_watched(state, &line, version),
@@ -94,6 +101,7 @@ async fn handle(state: &AppState, message: Message) -> ApiResult<()> {
             }
         }
         Message::Access { sheet } => state.lines.access_changed(&sheet),
+        Message::Import => state.import_ready.notify_one(),
     }
     Ok(())
 }
@@ -101,6 +109,7 @@ async fn handle(state: &AppState, message: Message) -> ApiResult<()> {
 /// After a gap in the messages: every watched line catches up, and its viewers read everything again (comments, copies and
 /// access may have changed too).
 async fn resync(state: &AppState) {
+    state.import_ready.notify_one();
     for id in state.lines.open_lines() {
         if let Some(handle) = lines::watched(state, &id) {
             if let Err(e) = state.lines.open(state, &id).await {

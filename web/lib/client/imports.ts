@@ -34,6 +34,11 @@ let active: AbortController | null = null;
 let stopNotifications: (() => void) | null = null;
 let uploading = false;
 let timer: ReturnType<typeof setInterval> | null = null;
+let pace = 0;
+/** Whether the saved imports of this account were read once. */
+let known = false;
+/** Other tabs of this account in this browser: one says when it begins or changes an import. */
+let tabs: BroadcastChannel | null = null;
 let visibilityTimer: ReturnType<typeof setTimeout> | null = null;
 const RECENT_RESULT_MS = 2 * 60 * 1000;
 let database: Promise<IDBDatabase> | null = null;
@@ -89,7 +94,25 @@ function emit() {
       if (epoch === generation) void refresh(account, epoch).catch(() => undefined);
     });
   } else if (!pending && stopNotifications) { stopNotifications(); stopNotifications = null; }
+  schedule();
 }
+/** How often to ask for the state of imports: often while one runs here, now and then while another device uploads one,
+ * and not at all when none is under way. Then the start, coming back to the tab and other tabs are enough. */
+function schedule() {
+  let next = 0;
+  if (owner && !known) next = 5_000;
+  if (owner) for (const job of jobs.values()) {
+    const source = sources.get(job.id);
+    const here = source ? !source.blocked || source.cancel : saving.has(job.id);
+    if (job.state === "queued" || job.state === "processing" || here) { next = 2_000; break; }
+    if (job.state === "uploading") next = next ? Math.min(next, 15_000) : 15_000;
+  }
+  if (next === pace) return;
+  pace = next;
+  if (timer) clearInterval(timer);
+  timer = next ? setInterval(tick, next) : null;
+}
+const tellTabs = () => { tabs?.postMessage("changed"); };
 export const subscribeImports = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 export const importSnapshot = () => snapshot;
 export const emptyImports = () => EMPTY;
@@ -123,6 +146,7 @@ async function refresh(account: string, epoch: number) {
       }
     }
     for (const id of jobs.keys()) if (!visible.has(id) && !sources.has(id) && !saving.has(id)) jobs.delete(id);
+    known = true;
     emit();
   })().finally(() => { refreshing = null; });
   return refreshing;
@@ -202,9 +226,14 @@ export function startImports(account: string | null) {
   if (owner === account) return;
   stopNotifications?.(); stopNotifications = null;
   owner = account; generation++; active?.abort();
-  if (timer) clearInterval(timer);
+  known = false;
+  tabs?.close(); tabs = null;
+  if (account && typeof BroadcastChannel !== "undefined") {
+    tabs = new BroadcastChannel(`calc-imports:${account}`);
+    tabs.onmessage = () => tick();
+  }
   jobs.clear(); sources.clear(); durable.clear(); progress.clear(); notices.clear(); completed.clear(); saving.clear(); emit();
-  if (account) { tick(); timer = setInterval(tick, 2000); }
+  if (account) tick();
 }
 export async function enqueueImports(files: File[], destination: ImportDestination) {
   if (!owner) throw new Error("Sign in before importing a file.");
@@ -218,25 +247,27 @@ export async function enqueueImports(files: File[], destination: ImportDestinati
     if (account !== owner) return;
     saving.delete(source.id); sources.set(source.id, source); jobs.set(source.id, placeholder(source)); emit();
   }
-  tick();
+  tick(); tellTabs();
 }
 export async function resumeImport(id: string, file: File) {
   const job = jobs.get(id);
   if (!job || !owner) return;
   if (file.name !== job.request.filename || file.size !== job.request.size) throw new Error("Choose the original file with the same name and size.");
   const source: Source = { id, owner, request: job.request, file, verify: true };
-  await save(source); durable.add(id); sources.set(id, source); notices.delete(id); tick();
+  await save(source); durable.add(id); sources.set(id, source); notices.delete(id); tick(); tellTabs();
 }
 export async function retryImport(id: string) {
   const source = sources.get(id);
   if (source) { delete source.blocked; await save(source).catch(() => undefined); notices.delete(id); emit(); tick(); }
   else { keep(await api.post<ImportJob>(`${path(id)}/retry`)); emit(); tick(); }
+  tellTabs();
 }
 export async function removeImport(id: string) {
   const source = sources.get(id);
   if (source) {
     source.cancel = true; await save(source).catch(() => undefined); active?.abort(); emit(); tick();
   } else { keep(await api.delete<ImportJob>(path(id))); emit(); }
+  tellTabs();
 }
 if (typeof window !== "undefined") {
   window.addEventListener("online", tick);
