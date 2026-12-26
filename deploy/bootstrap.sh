@@ -32,6 +32,9 @@ if [[ ! -x /root/.cargo/bin/rustup ]]; then
 fi
 rustup toolchain install 1.98.0 --profile minimal
 python3 -m venv /opt/silicon-calc/uv
+# Keep uv at 0.9.28. Newer versions (seen with 0.14.0) put an extra link in front of Python. The converters' sandbox does
+# not include that link, so Python does not start and Numbers conversions fail (extra_readonly_mounts in
+# crates/calc-runner/src/sandbox.rs).
 /opt/silicon-calc/uv/bin/pip install --disable-pip-version-check uv==0.9.28
 export UV_PYTHON_INSTALL_DIR=/opt/silicon-calc/python
 /opt/silicon-calc/uv/bin/uv python install 3.14

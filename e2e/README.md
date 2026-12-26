@@ -37,5 +37,7 @@ the journeys at something else.
 
 - `stack.json` changes each time the local Accounts is prepared. Don't commit those changes.
 - Journey 08 needs LibreOffice and the Python from `scripts/setup-runner.sh`. Without them its download steps fail.
+  Calc can't write formulas to a Numbers file without Apple's Numbers app, so the journey expects that download to be
+  refused. With `CALC_RUNNER_NUMBERS_ENABLE=1` on a Mac that has the app, it expects the formulas to be kept.
 - Accounts limits how many email codes it sends, so signing up many accounts in a short time makes the tests wait.
 - Local accounts cannot sign in to the live Calc, and the other way round.
