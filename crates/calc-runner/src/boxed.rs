@@ -77,11 +77,17 @@ mod linux {
         let mut read = confine::system_files();
         read.extend(SETTINGS.map(PathBuf::from));
         read.extend(spawn.read.iter().chain(&spawn.exec).cloned());
-        // LibreOffice starts short-lived helpers. Python starts nothing. The memory is what each of them may reserve.
-        let (processes, memory) = if spawn.desktop_converter {
-            (7, 1 << 30)
+        // LibreOffice reserves far more memory than it uses and starts short-lived helpers, so only what they all really use
+        // together counts. Python starts nothing, so its limit is what it may reserve.
+        let most = spawn.limits.memory_bytes.min(2 << 30);
+        let fitting = if spawn.desktop_converter {
+            Limits::office()
         } else {
-            (1, spawn.limits.memory_bytes.min(2 << 30))
+            Limits {
+                processes: 1,
+                memory: most,
+                ..Limits::default()
+            }
         };
         let space = spawn.limits.scratch_bytes.min(512 << 20);
         let run = Confined {
@@ -96,12 +102,11 @@ mod linux {
                 .collect(),
             limits: Limits {
                 time: spawn.limits.timeout,
-                memory,
+                together: most,
                 file: space,
                 folder: space,
-                processes,
                 output: spawn.limits.output_bytes,
-                ..Limits::default()
+                ..fitting
             },
         };
         let ended = runtime().block_on(async {
@@ -127,6 +132,7 @@ mod linux {
                 stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
             }),
             Err(error @ Error::TooLong) => Ok(stopped(Stop::Timeout, error.to_string())),
+            Err(error @ Error::TooMuch("memory")) => Ok(stopped(Stop::Memory, error.to_string())),
             Err(error @ Error::TooMuch(_)) => Ok(stopped(Stop::Disk, error.to_string())),
             Err(error @ (Error::NotInstalled | Error::NoBox(_))) => Err(unavailable(&error)),
             Err(Error::Io(error)) => Err(RunError::internal(error)),

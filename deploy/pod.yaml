@@ -33,8 +33,8 @@ optional: [SILICON_ACCOUNTS_BACKEND_URL, SILICON_TING_BACKEND_URL, SILICON_CONTA
 practice_stand_ins: [SILICON_TING_BACKEND_URL]
 calls: [accounts, ting, contacts, organizations]
 # A large sheet or file is held in memory while it is worked on, and beside it runs at most one converter (LibreOffice or
-# Python). Converters need Linux 5.19 or newer with Landlock switched on; without it only their conversions are refused.
-size: { cpu: 250m, memory: 512Mi, memory_limit: 3Gi, tmp: 2Gi }
+# Python), which may use 2 GB. Converters need Linux 5.19 or newer with Landlock switched on; without it only their conversions are refused.
+size: { cpu: 250m, memory: 512Mi, memory_limit: 4Gi, tmp: 2Gi }
 # One copy at a time until the two copies test has passed: the old one stops, then the new one starts. See deploy/pods/README.md.
 update: stop_first
 scale: { min: 1, max: 1, cpu_percent: 70 }
