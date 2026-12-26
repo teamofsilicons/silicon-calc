@@ -32,10 +32,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
+      # Writer is only for the tests of crates/confine, which open text documents. The image has just the spreadsheet part.
       - name: Install LibreOffice, a sandbox and the pinned Python, for the tests of the converters
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends bubblewrap libreoffice-calc-nogui fonts-dejavu-core fonts-liberation
+          sudo apt-get install -y -q --no-install-recommends bubblewrap libreoffice-calc-nogui libreoffice-writer-nogui fonts-dejavu-core fonts-liberation
           # Ubuntu blocks the namespaces of this sandbox. Only on this machine, which is thrown away after the test.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           pipx install uv==0.9.28

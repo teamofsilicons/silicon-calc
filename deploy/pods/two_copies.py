@@ -262,7 +262,7 @@ def load(how, seconds, *copies):
                 up[copy] = ready(copy)
                 if copy == first and not up[first]:
                     gone.set()
-            time.sleep(0.5)
+            time.sleep(0.1)
 
     def write(column, keep):
         row, kept = 0, {}
@@ -290,6 +290,9 @@ def load(how, seconds, *copies):
                 else:
                     line.close()
             except (OSError, http.client.HTTPException) as e:
+                # A new copy can be there before `look` looks again. A cut connection says it too; an answer like 500 doesn't.
+                if copy == first and isinstance(e, (ConnectionError, http.client.HTTPException)):
+                    gone.set()
                 with lock:
                     failed.append(f"copy {copy}: {e!r}")
                     saved.setdefault((column, row), None)
