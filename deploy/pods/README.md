@@ -9,6 +9,7 @@ stops them again, at any moment. This folder holds the proof that nobody loses a
 | [../pod.yaml](../pod.yaml) | What the server needs from the infrastructure |
 | [test.sh](test.sh) | All tests of a finished image, in one command: `deploy/pods/test.sh IMAGE` |
 | [two-copies.sh](two-copies.sh), [two_copies.py](two_copies.py) | The two copies test, with `move-data` |
+| [api-test](api-test) | Every call of the API, against the finished image |
 | [stand-in](stand-in) | Plays Accounts, Organizations, Contacts and Ting in tests |
 | [../../.github/workflows/pod.yml](../../.github/workflows/pod.yml) | Runs it all on GitHub, on ARM |
 
@@ -19,7 +20,8 @@ You need Docker and nothing else:
     deploy/pods/two-copies.sh
 
 It builds the image (the first time 10 to 30 minutes), starts Postgres, an S3 stand-in, the services Calc asks and two copies
-of Calc with a read-only disk, and prints what it checked. It removes everything it started at the end.
+of Calc with a read-only disk, and prints what it checked. It removes everything it started at the end. With `COPIES=1` it
+stops, kills and restarts a single copy instead. `test.sh` does that by itself when `pod.yaml` says `update: stop_first`.
 
 ## The server's commands
 
@@ -36,6 +38,8 @@ names that is nowhere. It does not copy the database. Run it once more after the
 
 - **Postgres must be reached directly.** Copies tell each other about changes with `LISTEN/NOTIFY`, which doesn't work
   through a proxy that shares connections (PgBouncer, RDS Proxy).
+- **Encrypted connections to Postgres** need `?sslmode=verify-full&sslrootcert=/certificates/rds.pem` at the end of
+  `CALC_DATABASE_URL`, and that file mounted. The test does the same with a certificate of its own.
 - **A copy needs 5 connections**, one of them for these messages. It works with 3, slower.
 - **The server doesn't start on a database without the newest tables.** It says which are missing. Newer tables than it
   knows are fine, so the old and the new version can run side by side.
