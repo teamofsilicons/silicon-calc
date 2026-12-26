@@ -1,7 +1,7 @@
 //! Explicit, account-scoped Ting consent. Reading status never registers a recipient.
 use std::time::Duration;
 
-use axum::{Json, Router, extract::State, routing::get};
+use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use silicon_accounts_client::{IssueAppVerification, IssueUserVerification};
@@ -32,6 +32,16 @@ fn unavailable() -> ApiError {
     ApiError::unavailable(
         "Calc couldn't confirm your notification settings with Silicon Ting.",
         "Try again in a moment. No notification setting is assumed after an error.",
+    )
+}
+
+/// Ting keeps a person's own "off", whatever Calc sends. Only they can allow Calc again, and only in Ting.
+fn switched_off_in_ting() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "switched_off_in_ting",
+        "You switched Calc off in Ting, so only you can allow it there again.",
+        "Open https://ting.teamofsilicons.com/connections and choose \"Allow again\" next to Calc.",
     )
 }
 
@@ -226,7 +236,7 @@ async fn enable(
     )
     .await?;
     if !grant(answer, &state, &caller)?.active {
-        return Err(unavailable());
+        return Err(switched_off_in_ting());
     }
     Ok(Json(Preferences { enabled: true }))
 }

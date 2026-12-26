@@ -58,6 +58,14 @@ async fn call(
         "subscriptions/query" => {
             json!({"items":grants.iter().filter(|g| g["for"] == body["for"]).cloned().collect::<Vec<_>>()})
         }
+        // Somebody's own "off" stays, whatever an app sends.
+        "subscriptions"
+            if grants
+                .iter()
+                .any(|g| g["for"] == body["for"] && g["off_by_recipient"] == true) =>
+        {
+            json!({"id":"sub_test","app_id":"calc","for":body["for"],"active":false,"required_delivery":false})
+        }
         "subscriptions" => {
             let grant = json!({"id":"sub_test","app_id":"calc","for":body["for"],"active":true,"required_delivery":false});
             grants.retain(|g| g["for"] != body["for"]);
@@ -159,6 +167,35 @@ async fn notifications_require_explicit_consent_and_use_only_the_verified_recipi
             .unwrap()
             .iter()
             .all(|(_, b)| b.get("required_delivery").is_none())
+    );
+}
+
+#[tokio::test]
+async fn someone_who_switched_calc_off_in_ting_is_told_where_to_allow_it_again() {
+    let ting = Ting::default();
+    let h = support::Harness::start_with_ting(Some(ting.start().await)).await;
+    let ada = h.carbon("c:ada", "Ada");
+    let path = "/v1/me/notifications";
+    assert_eq!(h.post(&ada, path, json!({})).await.0, StatusCode::OK);
+    let switch = |off: bool| {
+        let mut grants = ting.grants.lock().unwrap();
+        grants[0]["active"] = json!(!off);
+        grants[0]["off_by_recipient"] = json!(off);
+    };
+
+    switch(true);
+    assert_eq!(h.get(&ada, path).await.1, json!({"enabled":false}));
+    let (status, body) = h.post(&ada, path, json!({})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"]["code"], "switched_off_in_ting");
+    let hint = body["error"]["hint"].as_str().unwrap();
+    assert!(hint.contains("https://ting.teamofsilicons.com/connections"));
+    assert_eq!(h.get(&ada, path).await.1, json!({"enabled":false}));
+
+    switch(false);
+    assert_eq!(
+        h.post(&ada, path, json!({})).await,
+        (StatusCode::OK, json!({"enabled":true}))
     );
 }
 

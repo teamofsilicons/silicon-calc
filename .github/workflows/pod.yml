@@ -79,8 +79,8 @@ jobs:
         run: |
           set -o pipefail
           cargo test --workspace --locked --no-fail-fast 2>&1 | tee tests.log
-          # The converters once more, in the box they get in a pod.
-          CALC_CODE_SANDBOX=landlock cargo test -p calc-runner --locked --no-fail-fast 2>&1 | tee -a tests.log
+          # The converters once more, in the box they get in a pod. With --workspace too, or cargo builds everything again.
+          CALC_CODE_SANDBOX=landlock cargo test --workspace --test execution --locked --no-fail-fast 2>&1 | tee -a tests.log
       # Only what clippy calls an error fails. Its other remarks (138 on 26 December) are in the log.
       - name: Lint
         if: steps.changed.outputs.backend == 'true'
