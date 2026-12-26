@@ -1,0 +1,56 @@
+# Which large sheets LibreOffice can convert: on a server like the live one, in the present box, and in the newer box.
+# Only for the branch next/office-memory.
+name: Large sheets
+
+on:
+  push:
+    branches: [next/office-memory]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: large-sheets
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: "1.101.0"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - name: The measuring program, with each box
+        run: |
+          build() {
+            cargo build -p calc-runner --example large_sheets --locked --config 'profile.dev.package."*".opt-level=2' \
+              --config 'profile.dev.package.calc-engine.opt-level=2' --config 'profile.dev.package.libduckdb-sys.opt-level=0'
+            install -D target/debug/examples/large_sheets "bin/$1"
+          }
+          build newer
+          git checkout -q bca460e -- crates/confine crates/calc-runner/src/boxed.rs
+          build present
+          git checkout -q HEAD -- crates
+      - name: LibreOffice as on the live server, and as in the image
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends bubblewrap libreoffice-calc-nogui fonts-dejavu-core fonts-liberation >/dev/null
+          # Ubuntu blocks the namespaces of this sandbox. Only on this machine, which is thrown away after the test.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          { echo 'FROM debian:13-slim'; sed -n '/^FROM debian:13-slim$/,/^COPY/p' Dockerfile | grep -v '^FROM\|^COPY' | tail -n 6; } >Dockerfile.office
+          cat Dockerfile.office
+          docker build -q -t office - <Dockerfile.office
+          soffice --version; docker run --rm office soffice --version || true; nproc; free -m; cat /sys/kernel/security/lsm
+      - name: Measure
+        run: .github/large-sheets.sh
