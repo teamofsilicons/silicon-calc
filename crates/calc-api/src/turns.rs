@@ -14,6 +14,10 @@ use crate::error::ApiResult;
 /// How long a turn lasts without being renewed.
 pub const LASTS: Duration = Duration::from_secs(15);
 
+/// The turn for LibreOffice and Python. One of them may need more than a gigabyte, and several copies of this service can
+/// share one small server, so only one runs at a time among all copies.
+pub const CONVERTER: &str = "converter";
+
 pub struct Turn {
     db: PgPool,
     key: String,

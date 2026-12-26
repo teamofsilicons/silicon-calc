@@ -1,5 +1,5 @@
 # The Rust tests, on ARM as in production: for every pull request and every push to main. Nothing is uploaded.
-# The image and its tests: backend.yml. Here only by hand, because of the test with two copies.
+# The image and its tests with two copies: backend.yml. Here only by hand, with a single copy as well.
 name: Pod
 
 on:
@@ -136,7 +136,6 @@ jobs:
           grep -vE '^ *[0-9]+ passed|^\{' test.log | tail -c 3500 >why.log || echo "The image was not built: see the step before." >why.log
           cat why.log
           echo "::error title=The image::$(python3 -c 'print(open("why.log",errors="replace").read().replace("%","%25").replace("\r","").replace("\n","%0A"))')"
-      # Not needed to go live with one copy. When this passes, deploy/pod.yaml may ask for more.
-      - name: Two copies at once
-        continue-on-error: true
-        run: deploy/pods/two-copies.sh calc-server
+      # The step before runs two copies at once. One alone is the normal case when it is quiet.
+      - name: A single copy stops, dies and starts again
+        run: COPIES=1 deploy/pods/two-copies.sh calc-server

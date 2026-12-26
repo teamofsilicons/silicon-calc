@@ -464,7 +464,7 @@ async fn process(state: &AppState, job: &Job) -> ApiResult<()> {
             "durable import has missing source chunks",
         ));
     }
-    let imported = convert::open(state, bytes, request.filename.clone()).await?;
+    let imported = convert::open(state, bytes, request.filename.clone(), true).await?;
     let caller = caller.fresh();
     validate_destination(state, &caller, &request).await?;
     let warnings = imported.warnings.clone();

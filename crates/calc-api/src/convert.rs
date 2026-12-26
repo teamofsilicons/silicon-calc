@@ -14,7 +14,27 @@ use crate::{
     config::Config,
     error::{ApiError, ApiResult},
     state::AppState,
+    turns::{CONVERTER, Turn},
 };
+
+/// How long a conversion waits for its turn. With the 100 seconds it may take itself, and the time to read and write the
+/// sheet, it must fit into `max_request_seconds` in deploy/pod.yaml, and that into `STOP_WITHIN`.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// Waits until this format may be converted. Formats that need neither LibreOffice nor Python never wait. Ask before the
+/// sheet is copied for it: whoever waits should need no memory.
+pub(crate) async fn turn(state: &AppState, format: Format) -> ApiResult<Option<Turn>> {
+    if !matches!(format, Format::Xls | Format::Ods | Format::Numbers | Format::Pdf) {
+        return Ok(None);
+    }
+    let turn = Turn::take(&state.db, CONVERTER, PATIENCE).await?;
+    if turn.is_none() {
+        let mut busy = ApiError::unavailable("Calc is busy converting other files.", "Try again in a minute. CSV and XLSX don't have to wait.");
+        busy.retry_after = Some(30);
+        return Err(busy);
+    }
+    Ok(turn)
+}
 
 fn runner(cfg: &Config) -> Runner {
     let python = if cfg.runner_python == "python3" {
@@ -42,17 +62,30 @@ pub(crate) fn check(cfg: &Config) {
     });
 }
 
-/// Reads a file into tabs.
-pub(crate) async fn open(state: &AppState, bytes: Vec<u8>, name: String) -> ApiResult<Imported> {
+/// Reads a file into tabs. Work in the background stops waiting for its turn when this copy stops: another copy does it.
+pub(crate) async fn open(state: &AppState, bytes: Vec<u8>, name: String, background: bool) -> ApiResult<Imported> {
     let runner = runner(&state.cfg);
+    let (format, bytes, name) = tokio::task::spawn_blocking(move || (Format::detect(&name, &bytes), bytes, name)).await.map_err(ApiError::internal)?;
+    let format = format.ok_or_else(|| {
+        ApiError::unprocessable(
+            "unknown_format",
+            "The file format could not be recognized.",
+            "Choose CSV, TSV, XLSX, XLS, ODS, Numbers, JSON or Parquet.",
+        )
+    })?;
+    let turn = if !format.can_open() {
+        None
+    } else if background {
+        tokio::select! {
+            turn = turn(state, format) => turn?,
+            _ = state.stopping.wait_begun() => return Err(ApiError::restarting()),
+        }
+    } else {
+        turn(state, format).await?
+    };
     tokio::task::spawn_blocking(move || {
-        let format = Format::detect(&name, &bytes).ok_or_else(|| {
-            ApiError::unprocessable(
-                "unknown_format",
-                "The file format could not be recognized.",
-                "Choose CSV, TSV, XLSX, XLS, ODS, Numbers, JSON or Parquet.",
-            )
-        })?;
+        // It ends with the conversion, not with the request: LibreOffice goes on when whoever asked is gone.
+        let _turn = turn;
         if !format.can_open() {
             return Err(ApiError::unprocessable(
                 "unsupported_format",
@@ -82,8 +115,14 @@ pub(crate) async fn open(state: &AppState, bytes: Vec<u8>, name: String) -> ApiR
     .map_err(ApiError::internal)?
 }
 
-/// Writes a workbook as a file.
-pub(crate) async fn save(state: &AppState, wb: Workbook, format: Format, options: ExportOptions) -> ApiResult<Vec<u8>> {
+/// Writes a workbook as a file, with the turn from `turn`.
+pub(crate) async fn save(state: &AppState, wb: Workbook, format: Format, options: ExportOptions, turn: Option<Turn>) -> ApiResult<Vec<u8>> {
     let runner = runner(&state.cfg);
-    tokio::task::spawn_blocking(move || runner.export_file(&wb, format, &options)).await.map_err(ApiError::internal)?.map_err(runner_error)
+    tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        runner.export_file(&wb, format, &options)
+    })
+    .await
+    .map_err(ApiError::internal)?
+    .map_err(runner_error)
 }

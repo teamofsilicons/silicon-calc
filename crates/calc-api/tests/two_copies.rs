@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use calc_api::{
     blobs::{Blobs, Removal, key_of},
     move_data,
-    turns::Turn,
+    turns::{CONVERTER, Turn},
 };
 use futures::StreamExt as _;
 use platform_support::*;
@@ -281,6 +281,54 @@ async fn an_import_whose_copy_died_waits_for_its_owner_and_finishes_once() {
     assert_eq!(state, "completed");
     let sheets: i64 = sqlx::query_scalar("select count(*) from sheets where created_by = $1").bind(ada.uuid).fetch_one(&one.state.db).await.unwrap();
     assert_eq!(sheets, 1);
+}
+
+/// LibreOffice needs much memory, and several copies can share one small server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_one_file_is_converted_at_a_time_among_all_copies() {
+    let one = Harness::start().await;
+    let two = one.another_copy(true).await;
+    let ada = one.carbon("c:ada", "Ada");
+    let id = new_sheet_id(&one, &ada, "Files", None).await;
+    let line = format!("/v1/sheets/{id}");
+    expect(&set(&one, &ada, &line, "A1", "7").await, 200);
+    let get = |h: &Harness, format: &str| h.http.get(format!("{}{line}/download?format={format}", h.url)).bearer_auth(&ada.token).send();
+
+    let busy = Turn::take(&one.state.db, CONVERTER, Duration::from_secs(10)).await.unwrap().unwrap();
+    let mut waiting = tokio::spawn(futures::future::join_all([get(&one, "ods"), get(&two, "ods"), get(&two, "xls")]));
+    assert!(tokio::time::timeout(Duration::from_secs(2), &mut waiting).await.is_err(), "they wait for the one that is converting");
+    for format in ["csv", "xlsx"] {
+        assert_eq!(get(&two, format).await.unwrap().status().as_u16(), 200, "{format} needs no converter and doesn't wait");
+    }
+    // Background work gives its place to another copy when this one stops, and is not lost.
+    let import = format!("/v1/imports/{}", Uuid::new_v4());
+    let xls = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 not really a file of Excel".to_vec();
+    expect(&one.put(&ada, &import, json!({"filename":"a.xls","size":xls.len(),"sheet":null})).await, 200);
+    expect(&one.upload(&ada, &format!("{import}/chunks/0"), xls).await, 200);
+    expect(&one.post(&ada, &format!("{import}/start"), json!({})).await, 200);
+    let state = async || expect(&one.get(&ada, &import).await, 200)["state"].as_str().unwrap().to_owned();
+    for _ in 0..200 {
+        if state().await == "processing" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(state().await, "processing");
+    one.state.stopping.nothing_new();
+    two.state.stopping.nothing_new();
+    for _ in 0..100 {
+        if state().await == "queued" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(state().await, "queued", "another copy may take it");
+
+    busy.end().await;
+    for answer in waiting.await.unwrap() {
+        assert_eq!(answer.unwrap().status().as_u16(), 200, "a stopping copy still finishes what it was asked");
+    }
+    assert!(Turn::take(&one.state.db, CONVERTER, Duration::from_secs(5)).await.unwrap().is_some(), "the turn is free again");
 }
 
 /// Missing rights to the files are our mistake, never the end of somebody's import.
