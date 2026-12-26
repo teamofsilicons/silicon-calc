@@ -254,7 +254,7 @@ def load(how, seconds, *copies):
     first, last = copies[0], copies[-1]
     sheet, until = new_sheet(last, "Under load"), time.time() + float(seconds)
     up, gone = {c: True for c in copies}, threading.Event()
-    answered, failed, saved, lock = [], [], {}, threading.Lock()
+    answered, failed, kinds, saved, lock = [], [], {}, {}, threading.Lock()
 
     def look():
         while time.time() < until:
@@ -293,8 +293,11 @@ def load(how, seconds, *copies):
                 # A new copy can be there before `look` looks again. A cut connection says it too; an answer like 500 doesn't.
                 if copy == first and isinstance(e, (ConnectionError, http.client.HTTPException)):
                     gone.set()
+                kind = "refused" if isinstance(e, ConnectionRefusedError) else (
+                    "cut off" if isinstance(e, (ConnectionError, http.client.HTTPException)) else "other")
                 with lock:
                     failed.append(f"copy {copy}: {e!r}")
+                    kinds.setdefault(kind, []).append(time.time())
                     saved.setdefault((column, row), None)
 
     viewer = Viewer(sheet, copies)
@@ -320,9 +323,14 @@ def load(how, seconds, *copies):
         # What was under way on the copy that died may have failed, and nothing else.
         assert all(f.startswith(f"copy {first}") for f in failed), failed[:5]
         assert len(copies) == 1 or len(failed) <= 12, failed[:5]
+        # Only connections that nobody took or that were cut. An answer like 500, or none at all, is a mistake of Calc.
+        assert "other" not in kinds, [f for f in failed if "Refused" not in f][:5]
         assert len(answered) <= head <= len(answered) + len(failed), (head, len(answered), len(failed))
     assert viewer.versions() == list(range(1, head + 1)), f"the viewer saw {len(viewer.versions())} of {head}"
     print(f"{len(answered)} requests answered, {len(failed)} failed, none of the answered changes missing")
+    for kind, times in sorted(kinds.items()):
+        # The writers try again at once, until `look` sees that the copy is gone. So their number says nothing, the time does.
+        print(f"  {len(times)} {kind}, within {max(times) - min(times):.2f} s")
     print(f"The viewer opened {viewer.opened} streams and saw all {head} changes once and in order")
 
 
