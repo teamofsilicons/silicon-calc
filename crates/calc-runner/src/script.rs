@@ -1,12 +1,8 @@
 use crate::{
-    RunError, Runner,
+    RunError, Runner, Scratch,
     sandbox::{self, Finished, Spawn},
 };
-use std::{
-    ffi::OsString,
-    path::{Path, PathBuf},
-    process::Command,
-};
+use std::{ffi::OsString, path::PathBuf, process::Command};
 
 pub(crate) struct Probe {
     program: PathBuf,
@@ -60,17 +56,17 @@ impl Probe {
 
 pub(crate) fn execute(
     runner: &Runner,
-    scratch: &Path,
+    scratch: &Scratch,
     args: Vec<OsString>,
     serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
 ) -> Result<Finished, RunError> {
     let probe = runner.probe()?;
     let threads = runner.cfg.limits.threads.max(1).to_string();
     let env = vec![
-        ("HOME".into(), scratch.to_string_lossy().into_owned()),
+        ("HOME".into(), scratch.path.to_string_lossy().into_owned()),
         (
             "TMPDIR".into(),
-            scratch.join("tmp").to_string_lossy().into_owned(),
+            scratch.path.join("tmp").to_string_lossy().into_owned(),
         ),
         ("PYTHONDONTWRITEBYTECODE".into(), "1".into()),
         ("PYTHONNOUSERSITE".into(), "1".into()),
@@ -88,7 +84,8 @@ pub(crate) fn execute(
             program: probe.program.clone(),
             args,
             env,
-            scratch,
+            scratch: &scratch.path,
+            folder: scratch.folder.as_ref(),
             read: probe.read.clone(),
             exec: vec![probe.program.clone()],
             limits: &runner.cfg.limits,

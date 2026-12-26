@@ -7,7 +7,7 @@ import {
   accountFrom, clearSession, readPending, readSession, safeReturnPath, sameOriginProblem, sealSession, sessionCookieName, sessionFromCookie,
   signinCookieName, writePending, writeSession, type StoredSession,
 } from "../lib/server/session";
-import { SECRET, applyTestEnv } from "./env";
+import { SECRET, applyTestEnv, TEST_ENV } from "./env";
 
 applyTestEnv();
 
@@ -31,9 +31,18 @@ test("the session cookie holds a sealed session and nothing readable", () => {
   assert.ok(!sealed.includes("sar_1") && !sealed.includes("eyJ"));
   assert.deepEqual(sessionFromCookie(sealed)?.acct, ACCOUNT);
   assert.equal(sessionFromCookie(sealSession(session({ re: Date.now() - 1 }))), null, "a sign-in past its end is gone");
-  assert.equal(sessionFromCookie(seal({ v: 2 }, "session", SECRET)), null, "an unknown shape is refused");
-  assert.equal(sessionFromCookie(seal(session(), "signin", SECRET)), null, "a value sealed for another cookie is refused");
+  assert.equal(sessionFromCookie(seal({ v: 2 }, `session@${TEST_ENV.SILICON_ACCOUNTS_BACKEND_URL}`, SECRET)), null, "an unknown shape is refused");
+  assert.equal(sessionFromCookie(seal(session(), `signin@${TEST_ENV.SILICON_ACCOUNTS_BACKEND_URL}`, SECRET)), null, "a value sealed for another cookie is refused");
   assert.equal(sessionFromCookie("v1.forged"), null);
+});
+
+test("a sign-in from another Accounts, or from before cookies named theirs, does not open", () => {
+  const sealed = sealSession(session());
+  assert.ok(sessionFromCookie(sealed));
+  applyTestEnv({ SILICON_ACCOUNTS_BACKEND_URL: "https://backend.accounts.example" });
+  assert.equal(sessionFromCookie(sealed), null, "its tokens would go to an Accounts that did not issue them");
+  applyTestEnv();
+  assert.equal(sessionFromCookie(seal(session(), "session", SECRET)), null);
 });
 
 test("cookies are httpOnly, SameSite=Lax, named after the app, and __Host- over https", () => {
@@ -53,7 +62,7 @@ test("cookies are httpOnly, SameSite=Lax, named after the app, and __Host- over 
   clearSession(cleared);
   assert.match(cleared.headers.get("set-cookie") ?? "", /calc_session=;.*Max-Age=0/i);
 
-  applyTestEnv({ PUBLIC_URL: "https://calc.example" });
+  applyTestEnv({ SILICON_CALC_URL: "https://calc.example" });
   try {
     assert.equal(sessionCookieName(), "__Host-calc_session");
     const secure = NextResponse.next();

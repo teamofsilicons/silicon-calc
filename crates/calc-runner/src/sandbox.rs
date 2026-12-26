@@ -4,7 +4,8 @@
 //!   interpreter's own files and the run's scratch folder, and writing in the scratch folder. No network, no
 //!   other programs (not even forking), nothing else on the disk.
 //! - **Linux**: `bwrap` with every namespace unshared (no network), the system and the interpreter mounted read
-//!   only, and only the scratch folder writable.
+//!   only, and only the scratch folder writable. In containers, where `bwrap` is refused, the box of `crates/confine`
+//!   instead (`boxed.rs`), which has its own limits.
 //! - **Off**: no sandbox, for local development only.
 //!
 //! Everywhere: a fresh environment, the child in its own process group (killed whole on timeout), a watchdog that
@@ -28,13 +29,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{Limits, RunError, SandboxMode, values::group_digits};
+use crate::{Limits, RunError, SandboxMode, boxed, values::group_digits};
 
 /// The sandbox in use.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     MacOs,
     Bwrap(PathBuf),
+    Landlock,
     Off,
 }
 
@@ -57,6 +59,7 @@ impl Kind {
             }
             SandboxMode::MacOs => Self::MacOs,
             SandboxMode::Bwrap => Self::Bwrap(find_bwrap().ok_or_else(no_bwrap)?),
+            SandboxMode::Landlock => Self::Landlock,
             SandboxMode::Auto => {
                 if cfg!(target_os = "macos") {
                     Self::MacOs
@@ -78,12 +81,16 @@ impl Kind {
         match self {
             Self::MacOs => "macos",
             Self::Bwrap(_) => "bwrap",
+            Self::Landlock => "landlock",
             Self::Off => "off",
         }
     }
 
     /// Starts `/usr/bin/true` (or `/bin/true`) in the sandbox, so a sandbox that can't work here says so at once.
     fn self_test(&self) -> Result<(), RunError> {
+        if *self == Self::Landlock {
+            return boxed::check();
+        }
         let truth = ["/usr/bin/true", "/bin/true"]
             .into_iter()
             .map(Path::new)
@@ -118,7 +125,7 @@ impl Kind {
                 .arg(truth)
                 .env_clear()
                 .output(),
-            Self::Off => return Ok(()),
+            Self::Landlock | Self::Off => return Ok(()),
         };
         match out {
             Ok(o) if o.status.success() => Ok(()),
@@ -163,6 +170,8 @@ pub(crate) struct Spawn<'a> {
     pub args: Vec<OsString>,
     pub env: Vec<(String, String)>,
     pub scratch: &'a Path,
+    /// The scratch folder as the box of `crates/confine` needs it. Only there with `Kind::Landlock`.
+    pub folder: Option<&'a confine::Folder>,
     /// Folders and files the child may read besides the system's libraries and its scratch folder.
     pub read: Vec<PathBuf>,
     /// The paths the child may be started as.
@@ -226,6 +235,7 @@ pub(crate) fn run(
                 .args(&spawn.args);
             c
         }
+        Kind::Landlock => return boxed::run(spawn),
         Kind::Off => {
             let mut c = Command::new(&spawn.program);
             c.args(&spawn.args);
@@ -752,6 +762,7 @@ mod tests {
             args: vec![],
             env: vec![],
             scratch: &fixture.path,
+            folder: None,
             // The same order as Probe: executable aliases first, prefixes and module paths afterwards.
             read: vec![
                 program.clone(),
@@ -812,6 +823,7 @@ mod tests {
             args: vec![],
             env: vec![],
             scratch: &fixture.path,
+            folder: None,
             read: vec![venv.clone()],
             exec: vec![program],
             limits: &limits,

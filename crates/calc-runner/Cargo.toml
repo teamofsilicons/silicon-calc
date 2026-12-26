@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 calc-engine.workspace = true
+confine.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -17,6 +18,9 @@ libc.workspace = true
 # DuckDB reads and writes Parquet in-process; appender-arrow loads workbook columns.
 # Existing features are retained to avoid a second bundled DuckDB build.
 duckdb = { workspace = true, features = ["parquet", "json", "appender-arrow"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tokio.workspace = true
 
 [dev-dependencies]
 calamine.workspace = true

@@ -71,3 +71,50 @@ async fn enabling_email_requirement_closes_existing_public_streams() {
     assert!(text.contains("event: access"), "{text}");
     assert!(text.contains("email_required"), "{text}");
 }
+
+const PAGES: &str = "http://127.0.0.1:8731";
+
+#[tokio::test]
+async fn a_pass_opens_one_live_stream_for_who_asked_and_only_from_our_pages() {
+    let h = Harness::start().await;
+    let owner = h.carbon("c:owner", "Owner");
+    let stranger = h.carbon("c:stranger", "Stranger");
+    let (_, sheet) = h.post(&owner, "/v1/sheets", json!({"title":"Passes"})).await;
+    let base = format!("/v1/sheets/{}", sheet["id"].as_str().unwrap());
+    let ask = async |who: &support::TestAccount| {
+        let (status, body) = h.post(who, &format!("{base}/events/pass"), json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["pass"].as_str().unwrap().to_owned()
+    };
+    let open = |route: &str, pass: &str, origin: Option<&str>| {
+        let mut r = h.http.get(format!("{}{route}?pass={pass}", h.url));
+        if let Some(o) = origin { r = r.header("origin", o); }
+        r.send()
+    };
+    let events = format!("{base}/events");
+    assert_eq!(h.post(&stranger, &format!("{base}/events/pass"), json!({})).await.0, StatusCode::NOT_FOUND);
+    let anonymous = h.http.post(format!("{}{base}/events/pass", h.url)).send().await.unwrap();
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+
+    let pass = ask(&owner).await;
+    assert_eq!(open(&events, &pass, None).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(open(&events, &pass, Some("https://evil.example")).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(open(&base, &pass, Some(PAGES)).await.unwrap().status(), StatusCode::UNAUTHORIZED, "a stream's pass reads nothing else");
+    let mut live = open(&events, &pass, Some(PAGES)).await.unwrap();
+    assert_eq!(live.status(), StatusCode::OK);
+    assert!(String::from_utf8_lossy(&live.chunk().await.unwrap().unwrap()).contains("event: presence"));
+    let again = open(&events, &pass, Some(PAGES)).await.unwrap();
+    assert_eq!(again.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(again.json::<Value>().await.unwrap()["error"]["code"], "pass_ended");
+
+    // A visitor who gave an email passes that on; the page itself never sees the receipt.
+    h.put(&owner, &format!("{base}/public"), json!({"enabled":true,"require_email":true})).await;
+    assert_eq!(h.http.post(format!("{}{base}/events/pass", h.url)).send().await.unwrap().status(), StatusCode::FORBIDDEN);
+    let visit: Value = h.http.post(format!("{}{base}/visits", h.url)).json(&json!({"email":"guest@example.com"})).send().await.unwrap().json().await.unwrap();
+    let visitor: Value = h.http.post(format!("{}{base}/events/pass", h.url)).header("x-calc-view-grants", visit["view_grant"].as_str().unwrap()).send().await.unwrap().json().await.unwrap();
+    assert_eq!(open(&events, visitor["pass"].as_str().unwrap(), Some(PAGES)).await.unwrap().status(), StatusCode::OK);
+
+    let last = ask(&owner).await;
+    h.accounts.set_introspection(owner.uuid, json!({"active":false}));
+    assert_eq!(open(&events, &last, Some(PAGES)).await.unwrap().status(), StatusCode::UNAUTHORIZED, "signing out ends its passes");
+}

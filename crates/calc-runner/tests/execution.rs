@@ -11,7 +11,9 @@ fn runner() -> Runner {
         .join("../..")
         .canonicalize()
         .unwrap();
-    let mut cfg = RunnerConfig::new(root.join(".dev/runner-venv/bin/python"), SandboxMode::Auto);
+    // `CALC_CODE_SANDBOX=landlock` runs the same tests in the box for containers.
+    let sandbox = SandboxMode::parse(&std::env::var("CALC_CODE_SANDBOX").unwrap_or_default()).expect("a sandbox Calc knows");
+    let mut cfg = RunnerConfig::new(root.join(".dev/runner-venv/bin/python"), sandbox);
     cfg.limits.threads = 2;
     Runner::new(cfg)
 }

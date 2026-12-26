@@ -3,6 +3,7 @@
  * stored. A Web Lock elects one uploader across tabs; server receipts make every
  * request safe to replay even where Web Locks are unavailable. */
 import { api } from "./api";
+import { forgetPass, uploadPart } from "./direct";
 import { ApiError } from "../errors";
 import { openImportNotifications } from "./import-notifications";
 
@@ -150,14 +151,15 @@ async function upload(account: string, epoch: number) {
               if (epoch !== generation || sources.get(source.id)?.cancel) return;
               const offset = part * job.chunk_size;
               const confirmed = job.uploaded;
-              job = await api.post<ImportJob>(`${path(source.id)}/chunks/${part}`, undefined, {
-                raw: source.file.slice(offset, offset + job.chunk_size), contentType: "application/octet-stream", signal: active.signal,
-                onUploadProgress: ({ loaded }) => { if (epoch !== generation) return; progress.set(source.id, confirmed + (job.chunks.includes(part) ? 0 : loaded)); notices.delete(source.id); emit(); },
+              job = await uploadPart<ImportJob>(`${path(source.id)}/chunks`, part, source.file.slice(offset, offset + job.chunk_size), {
+                signal: active.signal,
+                onProgress: ({ loaded }) => { if (epoch !== generation) return; progress.set(source.id, confirmed + (job.chunks.includes(part) ? 0 : loaded)); notices.delete(source.id); emit(); },
               });
               if (epoch !== generation) return;
               keep(job); progress.set(source.id, job.uploaded); emit();
             }
             if (epoch !== generation || sources.get(source.id)?.cancel) return;
+            forgetPass(`${path(source.id)}/chunks`);
             job = await api.post<ImportJob>(`${path(source.id)}/start`, undefined, { signal: active.signal });
             if (epoch !== generation) return;
             keep(job);

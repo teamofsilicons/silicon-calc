@@ -219,6 +219,7 @@ async fn decide(state: AppState, caller: Caller, id: String, decision: Decision)
         .fetch_optional(&mut *tx)
         .await?;
     if status.map(|s| s.0).as_deref() != Some("pending") {
+        drop(tx);
         let fresh = load(&state, &t.id).await?.unwrap_or(t);
         return Err(already(&fresh));
     }

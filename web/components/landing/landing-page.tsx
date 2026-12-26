@@ -7,6 +7,7 @@
 import { Action } from "@/components/site/action";
 import { CodeBlock } from "@/components/site/code-block";
 import { appConfig, type AppConfig } from "@/lib/app.config";
+import { docsAndStore } from "@/lib/server/site";
 import styles from "./landing.module.css";
 
 type Feature = AppConfig["landing"]["forCarbons"][number];
@@ -22,7 +23,8 @@ function Points({ features }: { features: Feature[] }) {
 }
 
 export function LandingPage({ signedIn }: { signedIn: boolean }) {
-  const { name, appId, landing, links, cli } = appConfig;
+  const { name, appId, landing, cli } = appConfig;
+  const links = docsAndStore();
   const command = cli?.command ?? appId;
   const siliconCode = [`silicon-apps install ${appId}`, `silicon-accounts login --app ${appId} -q | ${command} login --slt-stdin`, `${command} sheets list`].join("\n");
   const primary = signedIn ? { href: appConfig.home, label: `Open ${name}` } : { href: "/auth/sign-in", label: `Sign in to ${name}` };

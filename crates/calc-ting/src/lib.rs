@@ -55,7 +55,7 @@ const QUEUE: usize = 256;
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// Silicon Ting's origin (`https://ting.teamofsilicons.com`); the WebSocket is `{ting_url}/v1/ws?protocol=v1`.
+    /// Silicon Ting's backend; the WebSocket is `{ting_url}/v1/ws?protocol=v1`.
     pub ting_url: String,
     /// Where Calc reaches the Silicon Accounts API, to issue its proof.
     pub accounts_api_url: String,
@@ -92,7 +92,19 @@ pub enum Error {
 }
 
 /// Refusals that sending the same ting again can never turn into an acceptance.
-const FINAL_REFUSALS: [&str; 7] = ["invalid_ting", "unknown_recipient", "invalid_input", "idempotency_conflict", "payload_too_large", "session_gone", "invalid_type"];
+/// `recipient_not_registered`: this person turned Calc off in Ting or never allowed it. Kept for later, everything old would
+/// arrive at once when they allow it.
+const FINAL_REFUSALS: [&str; 9] = [
+    "invalid_ting",
+    "unknown_recipient",
+    "invalid_input",
+    "idempotency_conflict",
+    "payload_too_large",
+    "session_gone",
+    "invalid_type",
+    "recipient_not_registered",
+    "required_delivery_not_enabled",
+];
 
 /// Refusals of the proof itself: a new proof may be accepted.
 const PROOF_REFUSALS: [&str; 6] = ["invalid_proof", "proof_expired", "expired_proof", "unauthorized", "invalid_token", "missing_scope"];
@@ -191,7 +203,7 @@ fn is_loopback(url: &Url) -> bool {
 /// `https://ting.example` → `wss://ting.example/v1/ws?protocol=v1` (a path on the origin is kept in front).
 fn websocket_url(ting_url: &str, allow_http: bool) -> Result<Url, Error> {
     let mut url = Url::parse(ting_url.trim()).map_err(|e| {
-        Error::Invalid(format!("Silicon Ting's URL '{ting_url}' is not a URL ({e}); give its origin, like https://ting.teamofsilicons.com."))
+        Error::Invalid(format!("Silicon Ting's URL '{ting_url}' is not a URL ({e}); give its full https address."))
     })?;
     let secure = match url.scheme() {
         "https" | "wss" => true,
@@ -997,7 +1009,15 @@ mod unit {
         assert!(Error::Authority("x".into()).retryable());
         assert!(Error::Protocol("x".into()).retryable());
         assert!(!Error::Invalid("x".into()).retryable());
-        for code in ["invalid_ting", "unknown_recipient", "invalid_input", "idempotency_conflict", "payload_too_large"] {
+        for code in [
+            "invalid_ting",
+            "unknown_recipient",
+            "invalid_input",
+            "idempotency_conflict",
+            "payload_too_large",
+            "recipient_not_registered",
+            "required_delivery_not_enabled",
+        ] {
             assert!(!Error::Rejected { code: code.into() }.retryable(), "{code}");
         }
         for code in ["invalid_proof", "unavailable", "slow_down", "internal", "permission_denied", "ting_rejected"] {

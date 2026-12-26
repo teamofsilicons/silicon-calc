@@ -8,7 +8,7 @@
 //! ```no_run
 //! # async fn demo() -> silicon_calc_client::Result<()> {
 //! use silicon_calc_client::{Client, Edit, EditRequest, Line, NewSheet, TabRef};
-//! let client = Client::new("https://calc-api.teamofsilicons.com")?.with_token("<access token for calc>");
+//! let client = Client::new("https://backend.calc.teamofsilicons.com")?.with_token("<access token for calc>");
 //! let sheet = client.create_sheet(&NewSheet { title: Some("Q3 revenue".into()), folder_id: None }).await?;
 //! let line = Line::main(&sheet.id);
 //! let rows = vec![vec!["region".into(), "amount".into()], vec!["EU".into(), "1200.5".into()]];
@@ -42,12 +42,13 @@
 
 pub mod a1;
 mod client;
+pub mod endpoints;
 mod error;
 mod events;
 mod types;
 
 pub use client::{
-    Client, ClientBuilder, DEFAULT_API_URL, Download, Line, StaticToken, TokenSource, Upload, VERSION,
+    Client, ClientBuilder, DEFAULT_BACKEND_URL, Download, Line, StaticToken, TokenSource, Upload, VERSION,
     content_disposition_filename,
 };
 pub use error::{Error, Result};

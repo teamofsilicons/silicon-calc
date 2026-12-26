@@ -2,6 +2,7 @@
 use crate::{
     auth::{Caller, MaybeCaller},
     code::{self, LinePath},
+    convert,
     error::{ApiError, ApiResult, QueryParams},
     lines::{self, ApplyRequest, OpKind},
     perms, sheets,
@@ -17,7 +18,7 @@ use axum::{
 };
 use calc_engine::{
     Workbook,
-    formats::{ExportOptions, Format, ImportOptions, Imported},
+    formats::{ExportOptions, Format, Imported},
 };
 use futures::StreamExt;
 use serde::Deserialize;
@@ -78,55 +79,7 @@ async fn receive(state: &AppState, body: Body) -> ApiResult<Uploaded> {
 async fn parse(state: &AppState, body: Body, name: String) -> ApiResult<Imported> {
     let upload = receive(state, body).await?;
     let bytes = tokio::fs::read(&upload.0).await.map_err(ApiError::internal)?;
-    parse_bytes(state, bytes, name).await
-}
-
-pub(crate) async fn parse_bytes(state: &AppState, bytes: Vec<u8>, name: String) -> ApiResult<Imported> {
-    let runner = code::runner(state);
-    tokio::task::spawn_blocking(move || {
-        let format = Format::detect(&name, &bytes).ok_or_else(|| {
-            ApiError::unprocessable(
-                "unknown_format",
-                "The file format could not be recognized.",
-                "Choose CSV, TSV, XLSX, XLS, ODS, Numbers, JSON or Parquet.",
-            )
-        })?;
-        if !format.can_open() {
-            return Err(ApiError::unprocessable(
-                "unsupported_format",
-                "PDF and HTML can only be downloaded.",
-                "Open a spreadsheet or data file instead.",
-            ));
-        }
-        let mut imported = runner
-            .import_file(format, &bytes, &ImportOptions::default())
-            .map_err(code::runner_error)?;
-        for note in &imported.notes {
-            if let Some((_, content)) = imported.tabs.get_mut(note.tab) {
-                content.rows = content.rows.max(note.row.saturating_add(1));
-                content.cols = content.cols.max(note.col.saturating_add(1));
-            }
-        }
-        if imported.tabs.is_empty() {
-            return Err(ApiError::unprocessable(
-                "empty_file",
-                "This file has no tabs.",
-                "Choose a file containing a table.",
-            ));
-        }
-        if matches!(format, Format::Csv | Format::Tsv | Format::Parquet) && imported.tabs.len() == 1
-        {
-            if let Some(stem) = std::path::Path::new(&name)
-                .file_stem()
-                .and_then(|s| s.to_str())
-            {
-                imported.tabs[0].0 = stem.to_owned();
-            }
-        }
-        Ok(imported)
-    })
-    .await
-    .map_err(ApiError::internal)?
+    convert::open(state, bytes, name).await
 }
 
 async fn import_sheet(
@@ -169,8 +122,11 @@ async fn import_sheet(
         .read(|wb, _| wb.tabs.iter().map(|t| t.id).collect::<Vec<_>>())
         .await?;
     save_notes(&state, &line, caller.uuid, notes, ids).await?;
-    // The initial empty version has no search text. Publish the imported index before replying.
-    line.shared.snapshot().await?;
+    // The initial empty version has no search text. Publish the imported index before replying. The file is saved
+    // already, so a failure here must not make anyone send it again.
+    if let Err(error) = line.shared.snapshot().await {
+        tracing::warn!(error = %error.message, "the search text of an opened file will be refreshed later");
+    }
     let mut answer = sheets::sheet_json_full(&state, &access).await?;
     if !warnings.is_empty() {
         answer["warnings"] = json!(warnings);
@@ -225,8 +181,11 @@ async fn import_tabs(
         .await?;
     let ids = created.lock().unwrap().clone();
     save_notes(&state, &line, caller.uuid, notes, ids).await?;
-    // The initial empty version has no search text. Publish the imported index before replying.
-    line.shared.snapshot().await?;
+    // The initial empty version has no search text. Publish the imported index before replying. The file is saved
+    // already, so a failure here must not make anyone send it again.
+    if let Err(error) = line.shared.snapshot().await {
+        tracing::warn!(error = %error.message, "the search text of an opened file will be refreshed later");
+    }
     let mut tabs = line
         .read(move |wb, _| {
             Value::Array(
@@ -281,11 +240,7 @@ async fn download(
         tab,
         values_only: format == Format::Json && !query.formulas,
     };
-    let runner = code::runner(&state);
-    let bytes = tokio::task::spawn_blocking(move || runner.export_file(&wb, format, &options))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(code::runner_error)?;
+    let bytes = convert::save(&state, wb, format, options).await?;
     let title: String = access
         .sheet
         .title

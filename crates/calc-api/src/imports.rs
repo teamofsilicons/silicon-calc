@@ -1,17 +1,26 @@
 //! Durable, account-owned imports. No bearer tokens are stored. Upload parts are
 //! immutable, retries reuse one job id, and applying data commits its receipt in
-//! the same transaction. The worker's database lock is released by a crash.
+//! the same transaction. One copy of the service at a time works on imports; a copy that
+//! dies loses its turn, and another one goes on with the saved job.
+//!
+//! Access that comes from a team or an organization can only be checked with the owner's sign-in.
+//! It stays in the memory of the copy that got it, which then does that import. When that copy is
+//! gone, the import waits, and the next copy its owner asks about it takes over. It never fails
+//! for that reason.
 use crate::{
     auth::Caller,
     code::{self, LinePath},
+    convert,
     error::{ApiError, ApiResult, JsonBody},
-    files, lines, sheets,
+    files, lines, passes::Opens, sheets,
     state::AppState,
+    turns::Turn,
 };
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
-    extract::{Path, State},
+    extract::{OriginalUri, Path, State},
+    http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
 use calc_engine::Workbook;
@@ -24,7 +33,12 @@ use std::{
 use uuid::Uuid;
 
 pub const CHUNK_BYTES: usize = 1024 * 1024;
-const WORKER_LOCK: i64 = 0x43414c43494d50;
+/// The turn for working on imports.
+pub const WORKER: &str = "imports";
+/// How long an import waits for the copy that has its owner's sign-in after hearing from it last.
+const SIGN_IN_LASTS: f64 = 30.0;
+/// Whether copy `$1` may work on an import now.
+const MINE_AND_DUE: &str = "state in ('queued','processing') and next_attempt_at<=now() and (not needs_sign_in or sign_in_at=$1)";
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -53,6 +67,7 @@ struct Job {
     dismissed: bool,
     attempts: i32,
     updated_at: time::OffsetDateTime,
+    needs_sign_in: bool,
 }
 
 pub fn router() -> Router<AppState> {
@@ -60,6 +75,7 @@ pub fn router() -> Router<AppState> {
         .route("/imports", get(list))
         .route("/imports/{id}", get(status).put(create).delete(remove))
         .route("/imports/{id}/chunks/{part}", post(chunk))
+        .route("/imports/{id}/chunks/pass", post(pass))
         .route("/imports/{id}/start", post(start))
         .route("/imports/{id}/retry", post(retry))
 }
@@ -88,6 +104,7 @@ async fn list(State(state): State<AppState>, caller: Caller) -> ApiResult<Json<V
         .bind(caller.uuid).fetch_all(&state.db).await?;
     let mut result = Vec::with_capacity(jobs.len());
     for job in jobs {
+        adopt(&state, &caller, &job).await?;
         result.push(answer(&state, job).await?);
     }
     Ok(Json(json!({"imports":result})))
@@ -97,9 +114,9 @@ async fn status(
     caller: Caller,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    Ok(Json(
-        answer(&state, owned(&state, &caller, id).await?).await?,
-    ))
+    let job = owned(&state, &caller, id).await?;
+    adopt(&state, &caller, &job).await?;
+    Ok(Json(answer(&state, job).await?))
 }
 async fn validate_destination(
     state: &AppState,
@@ -164,6 +181,10 @@ async fn create(
     }
     Ok(Json(answer(&state, job).await?))
 }
+async fn pass(State(state): State<AppState>, caller: Caller, Path(id): Path<Uuid>, OriginalUri(uri): OriginalUri, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    owned(&state, &caller, id).await?;
+    Ok(Json(crate::passes::issue(&state, uri.path(), Opens::Parts, Some(&caller), &headers).await?))
+}
 async fn chunk(
     State(state): State<AppState>,
     caller: Caller,
@@ -219,10 +240,35 @@ async fn chunk(
         answer(&state, owned(&state, &caller, id).await?).await?,
     ))
 }
-async fn remember_group_session(state: &AppState, id: Uuid, caller: &Caller) {
-    if caller.organization.get().is_some_and(|ctx| !ctx.groups.is_empty()) {
+/// Whether access may come from a team or an organization. `validate_destination` has just looked.
+fn needs_sign_in(caller: &Caller) -> bool {
+    caller.organization.get().is_some_and(|ctx| !ctx.groups.is_empty())
+}
+/// Keeps the owner's sign-in in this copy's memory for an import this copy was just given.
+async fn remember_sign_in(state: &AppState, id: Uuid, caller: &Caller) {
+    if needs_sign_in(caller) {
         state.import_sessions.lock().await.insert(id, caller.fresh());
     }
+}
+/// The copy that had the sign-in for this import is gone, and here is its owner again.
+async fn adopt(state: &AppState, caller: &Caller, job: &Job) -> ApiResult<()> {
+    if !job.needs_sign_in || !matches!(job.state.as_str(), "queued" | "processing") || state.stopping.begun() {
+        return Ok(());
+    }
+    let taken = sqlx::query("update import_jobs set sign_in_at=$2,sign_in_until=now()+make_interval(secs=>$3) where id=$1 and needs_sign_in and state in ('queued','processing') and (sign_in_until is null or sign_in_until<now())")
+        .bind(job.id).bind(state.copy).bind(SIGN_IN_LASTS).execute(&state.db).await?;
+    if taken.rows_affected() == 1 {
+        state.import_sessions.lock().await.insert(job.id, caller.fresh());
+    }
+    Ok(())
+}
+/// Says that this copy still has the sign-ins it took, or gives them up.
+async fn renew_sign_ins(state: &AppState, seconds: f64) -> ApiResult<()> {
+    if !state.import_sessions.lock().await.is_empty() {
+        sqlx::query("update import_jobs set sign_in_until=now()+make_interval(secs=>$2) where sign_in_at=$1 and state in ('queued','processing')")
+            .bind(state.copy).bind(seconds).execute(&state.db).await?;
+    }
+    Ok(())
 }
 async fn start(
     State(state): State<AppState>,
@@ -251,13 +297,17 @@ async fn start(
                 "Resume the remaining upload chunks.",
             ));
         }
-        sqlx::query("update import_jobs set state='queued',updated_at=now() where id=$1")
+    }
+    let here = current == "uploading" || current == "queued";
+    if here {
+        sqlx::query("update import_jobs set state='queued',updated_at=now(),needs_sign_in=$2,sign_in_at=$3,sign_in_until=now()+make_interval(secs=>$4) where id=$1")
             .bind(id)
+            .bind(needs_sign_in(&caller))
+            .bind(state.copy)
+            .bind(SIGN_IN_LASTS)
             .execute(&mut *tx)
             .await?;
-    }
-    if current == "uploading" || current == "queued" {
-        remember_group_session(&state, id, &caller).await;
+        remember_sign_in(&state, id, &caller).await;
     }
     tx.commit().await?;
     Ok(Json(
@@ -273,9 +323,9 @@ async fn retry(
     let request: ImportRequest = serde_json::from_value(job.request).map_err(ApiError::internal)?;
     validate_destination(&state, &caller, &request).await?;
     let mut tx = state.db.begin().await?;
-    let update = sqlx::query("update import_jobs set state='queued',error=null,attempts=0,next_attempt_at=now(),updated_at=now() where id=$1 and state='failed'")
-        .bind(id).execute(&mut *tx).await?;
-    if update.rows_affected() > 0 { remember_group_session(&state, id, &caller).await; }
+    let update = sqlx::query("update import_jobs set state='queued',error=null,attempts=0,next_attempt_at=now(),updated_at=now(),needs_sign_in=$2,sign_in_at=$3,sign_in_until=now()+make_interval(secs=>$4) where id=$1 and state='failed'")
+        .bind(id).bind(needs_sign_in(&caller)).bind(state.copy).bind(SIGN_IN_LASTS).execute(&mut *tx).await?;
+    if update.rows_affected() > 0 { remember_sign_in(&state, id, &caller).await; }
     tx.commit().await?;
     Ok(Json(
         answer(&state, owned(&state, &caller, id).await?).await?,
@@ -311,30 +361,42 @@ async fn release_chunks(state: &AppState, id: Uuid) -> ApiResult<()> {
     Ok(())
 }
 
-pub fn spawn_worker(state: AppState) {
+pub fn spawn_worker(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        loop {
+        while !state.stopping.begun() {
             if let Err(error) = work_once(&state).await {
                 tracing::warn!(error=%error.message,"import worker will retry");
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            state.stopping.sleep(Duration::from_secs(1)).await;
         }
-    });
+        // Whoever is asked next about a waiting import can take it at once.
+        let _ = renew_sign_ins(&state, 0.0).await;
+    })
 }
 
-/// One job per service at a time, including unfinished work from a previous process.
-/// A detached connection closes on cancellation, so its advisory lock cannot leak into the pool.
+/// One job at a time among all copies of the service, including unfinished work of a copy that is gone.
 pub async fn work_once(state: &AppState) -> ApiResult<()> {
-    let mut lock = state.db.acquire().await?.detach();
-    let acquired: bool = sqlx::query_scalar("select pg_try_advisory_lock($1)")
-        .bind(WORKER_LOCK)
-        .fetch_one(&mut lock)
-        .await?;
-    if !acquired {
+    renew_sign_ins(state, SIGN_IN_LASTS).await?;
+    let waiting: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "select exists(select 1 from import_jobs where {MINE_AND_DUE})
+             or exists(select 1 from import_chunks c join import_jobs j on j.id=c.job_id where j.state in ('completed','cancelled'))"
+    )))
+    .bind(state.copy)
+    .fetch_one(&state.db)
+    .await?;
+    if !waiting {
         return Ok(());
     }
-    let job:Option<Job>=sqlx::query_as("update import_jobs set state='processing',attempts=attempts+1,updated_at=now() where id=(select id from import_jobs where state in ('queued','processing') and next_attempt_at<=now() order by created_at limit 1 for update skip locked) returning *")
-        .fetch_optional(&state.db).await?;
+    let Some(turn) = Turn::try_take(&state.db, WORKER).await? else {
+        return Ok(());
+    };
+    let res = work_in_turn(state).await;
+    turn.end().await;
+    res
+}
+async fn work_in_turn(state: &AppState) -> ApiResult<()> {
+    let job:Option<Job>=sqlx::query_as(sqlx::AssertSqlSafe(format!("update import_jobs set state='processing',attempts=attempts+1,updated_at=now() where id=(select id from import_jobs where {MINE_AND_DUE} order by created_at limit 1 for update skip locked) returning *")))
+        .bind(state.copy).fetch_optional(&state.db).await?;
     if let Some(job) = job {
         match process(state, &job).await {
             Ok(()) => {
@@ -342,10 +404,12 @@ pub async fn work_once(state: &AppState) -> ApiResult<()> {
                 release_chunks(state, job.id).await?;
             }
             Err(error) => {
-                let again = error.status.is_server_error() && job.attempts < 5;
+                // Storage or another service that doesn't answer now, or a busy sheet: the import waits, however long it takes.
+                let waits = error.status == StatusCode::SERVICE_UNAVAILABLE || error.code == "changed_elsewhere";
+                let again = waits || (error.status.is_server_error() && job.attempts < 5);
                 let mut tx = state.db.begin().await?;
-                let updated = sqlx::query("update import_jobs set state=$2,error=$3,next_attempt_at=now()+interval '10 seconds',updated_at=now() where id=$1 and state='processing'")
-                    .bind(job.id).bind(if again {"queued"}else{"failed"}).bind(json!({"message":error.message,"hint":error.hint})).execute(&mut *tx).await?;
+                let updated = sqlx::query("update import_jobs set state=$2,error=$3,attempts=attempts-$4,next_attempt_at=now()+interval '10 seconds',updated_at=now() where id=$1 and state='processing'")
+                    .bind(job.id).bind(if again {"queued"}else{"failed"}).bind(json!({"message":error.message,"hint":error.hint})).bind(i32::from(waits)).execute(&mut *tx).await?;
                 if !again && updated.rows_affected() == 1 { crate::notify_sessions::enqueue_import(&mut tx, job.id).await?; }
                 tx.commit().await?;
                 if !again { state.import_sessions.lock().await.remove(&job.id); }
@@ -400,7 +464,7 @@ async fn process(state: &AppState, job: &Job) -> ApiResult<()> {
             "durable import has missing source chunks",
         ));
     }
-    let imported = files::parse_bytes(state, bytes, request.filename.clone()).await?;
+    let imported = convert::open(state, bytes, request.filename.clone()).await?;
     let caller = caller.fresh();
     validate_destination(state, &caller, &request).await?;
     let warnings = imported.warnings.clone();
@@ -480,10 +544,11 @@ async fn process(state: &AppState, job: &Job) -> ApiResult<()> {
             sheets::placement(state, &caller, request.folder_id.as_deref()).await?;
         let sheet = crate::ids::sheet();
         let search = crate::search::search_text_of(&wb);
+        let first = lines::store_first_snapshot(state, &wb).await?;
         let mut tx = state.db.begin().await?;
         sqlx::query("insert into sheets(id,title,folder_id,owner,created_by,updated_by,search_text) values($1,$2,$3,$4,$5,$5,$6)")
             .bind(&sheet).bind(title).bind(folder).bind(owner).bind(job.owner).bind(search).execute(&mut *tx).await?;
-        lines::create_main_line(state, &mut tx, &sheet, job.owner, &wb).await?;
+        lines::create_main_line(&mut tx, &sheet, job.owner, &first).await?;
         files::insert_notes(
             &mut tx,
             &sheet,

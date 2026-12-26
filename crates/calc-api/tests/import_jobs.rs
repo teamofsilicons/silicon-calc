@@ -2,6 +2,7 @@ mod support;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use support::{Harness, TestAccount};
+use calc_api::turns::Turn;
 use uuid::Uuid;
 
 async fn new_job(
@@ -45,14 +46,9 @@ async fn wait(h: &Harness, who: &TestAccount, id: &str, state: &str) -> Value {
         h.get(who, &format!("/v1/imports/{id}")).await
     );
 }
-async fn hold_worker(h: &Harness) -> sqlx::PgConnection {
-    let mut conn = h.state.db.acquire().await.unwrap().detach();
-    sqlx::query("select pg_advisory_lock($1)")
-        .bind(0x43414c43494d50_i64)
-        .execute(&mut conn)
-        .await
-        .unwrap();
-    conn
+/// Takes the turn for imports, as another copy of the service would.
+async fn hold_worker(h: &Harness) -> Turn {
+    Turn::take(&h.state.db, calc_api::imports::WORKER, std::time::Duration::from_secs(10)).await.unwrap().expect("the turn")
 }
 #[tokio::test]
 async fn chunks_survive_restart_and_receipts_prevent_duplicate_sheets() {
@@ -107,7 +103,7 @@ async fn chunks_survive_restart_and_receipts_prevent_duplicate_sheets() {
         .execute(&h.state.db)
         .await
         .unwrap();
-    drop(lock);
+    lock.end().await;
     let mut restarted = h.state.clone();
     restarted.lines = calc_api::lines::Registry::new();
     calc_api::imports::work_once(&restarted).await.unwrap();
@@ -159,7 +155,7 @@ async fn completion_receipt_and_tab_changes_roll_back_together() {
     h.post(&a, &format!("/v1/imports/{id}/start"), json!({}))
         .await;
     sqlx::raw_sql("create function fail_import_receipt() returns trigger language plpgsql as $$ begin if new.state='completed' then raise exception 'simulated transaction failure'; end if; return new; end $$; create trigger fail_receipt before update on import_jobs for each row execute function fail_import_receipt();").execute(&h.state.db).await.unwrap();
-    drop(lock);
+    lock.end().await;
     calc_api::imports::work_once(&h.state).await.unwrap();
     let queued = wait(&h, &a, &id, "queued").await;
     assert!(queued["error"].is_object());
@@ -221,7 +217,39 @@ async fn destination_permissions_are_rechecked_before_processing() {
     h.post(&a, &format!("/v1/imports/{id}/start"), json!({}))
         .await;
     h.delete(&a, &format!("/v1/sheets/{sheet}")).await;
-    drop(lock);
+    lock.end().await;
     calc_api::imports::work_once(&h.state).await.unwrap();
     wait(&h, &a, &id, "failed").await;
+}
+
+#[tokio::test]
+async fn an_upload_pass_sends_the_parts_of_its_own_import_only() {
+    let h = Harness::start().await;
+    let a = h.carbon("c:importer", "Importer");
+    let b = h.carbon("c:other", "Other");
+    let _lock = hold_worker(&h).await;
+    let id = new_job(&h, &a, "direct.csv", 4, None).await;
+    let another = new_job(&h, &a, "another.csv", 4, None).await;
+    let route = format!("/v1/imports/{id}/chunks/pass");
+    assert_eq!(h.post(&b, &route, json!({})).await.0, StatusCode::NOT_FOUND);
+    let (_, body) = h.post(&a, &route, json!({})).await;
+    let pass = body["pass"].as_str().unwrap();
+    let send = |route: String| {
+        h.http
+            .post(format!("{}{route}", h.url))
+            .header("origin", "http://127.0.0.1:8731")
+            .header("x-calc-pass", pass)
+            .header("content-type", "application/octet-stream")
+            .body("a\n1\n")
+            .send()
+    };
+    for refused in [format!("/v1/imports/{another}/chunks/0"), format!("/v1/imports/{id}/start"), "/v1/sheets".into()] {
+        assert_eq!(send(refused).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    }
+    // Parts are retried after an interrupted connection, so the pass is good for more than one.
+    for _ in 0..2 {
+        let sent = send(format!("/v1/imports/{id}/chunks/0")).await.unwrap();
+        assert_eq!(sent.status(), StatusCode::OK);
+        assert_eq!(sent.json::<Value>().await.unwrap()["uploaded"], 4);
+    }
 }

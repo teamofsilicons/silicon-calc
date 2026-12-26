@@ -57,8 +57,8 @@ def native_smoke(binary, target, version):
     with tempfile.TemporaryDirectory(prefix="calc-cli-smoke-") as home:
         env = os.environ.copy()
         env["SILICON_HOME"] = home
-        for key in ("PRESENT_API_URL", "PRESENT_ACCOUNTS_URL", "ACCOUNTS_URL"):
-            env.pop(key, None)
+        for key in [k for k in env if k.startswith("SILICON_") and k.endswith("_URL")]:
+            env.pop(key)
         result = package.run([str(binary), "--version"], env=env, capture_output=True, text=True)
         if result.stdout.strip() != f"calc {version}":
             raise ValueError(f"Unexpected native CLI version: {result.stdout.strip()}")

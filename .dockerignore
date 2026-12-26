@@ -1,0 +1,17 @@
+# Only what the server's build needs.
+.git
+.github
+.claude
+.dev
+**/target
+**/node_modules
+**/.next*
+**/.env*
+**/*.log
+**/__pycache__
+web
+e2e
+docs/*
+!docs/API.md
+deploy
+Dockerfile

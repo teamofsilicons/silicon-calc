@@ -1,6 +1,6 @@
 # Silicon Calc interface API
 
-Build a standalone spreadsheet frontend against `https://calc-api.teamofsilicons.com/v1`. The hosted Calc frontend uses these same resources. The versioned API covers the file library, spreadsheets, folders, formatting, charts, JavaScript results, import and export, history, live collaboration, comments, protections, sharing, organizational access, contacts and notification preferences.
+Build a standalone spreadsheet frontend against `https://backend.calc.teamofsilicons.com/v1`. The hosted Calc frontend uses these same resources. The versioned API covers the file library, spreadsheets, folders, formatting, charts, JavaScript results, import and export, history, live collaboration, comments, protections, sharing, organizational access, contacts and notification preferences.
 
 ## Connect an interface
 
@@ -16,7 +16,7 @@ The following JavaScript receives a Calc access token from your interface sessio
 
 ```js
 async function example(accessToken) {
-  const base = "https://calc-api.teamofsilicons.com/v1";
+  const base = "https://backend.calc.teamofsilicons.com/v1";
   async function request(path, method = "GET", body) {
     const headers = { Authorization: "Bearer " + accessToken };
     if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -45,7 +45,7 @@ async function example(accessToken) {
 - Library pages take `limit` (1–500, default 100) and an opaque `cursor`. Pass the previous `next_cursor` unchanged and stop at null. People and Contacts use numeric offsets. History and live events use their respective version cursors.
 - Inspect `GET /v1/meta` for configured operation limits. Rate-limited responses use HTTP 429. Respect `Retry-After` when supplied. Back off with jitter on a temporary 503 or interrupted read. Read the current resource before retrying a create, edit, invitation, transfer or comment with an uncertain outcome. Repeating a write can create another object or version. `client_id` identifies a collaborating client and provides no generic write deduplication.
 - A group-grant PUT or DELETE can be repeated. For organization actions send one `Idempotency-Key` per intended mutation and reuse it with the identical body on retry. Resumable import creation, chunk upload and retry use the same client-generated job UUID. Reconnect sheet streams from the last known version and reconcile saved import state after reconnecting.
-- JSON errors have the shape `{"error":{"code":"invalid_field","message":"…","hint":"…","details":{}}}`. Common statuses are 400 (invalid request), 401 (sign-in required), 403 (permission denied), 404 (resource unavailable), 409 (conflict), 413 (payload too large), 422 (invalid field), 429 (rate limit) and 503 (temporary service failure).
+- JSON errors have the shape `{"error":{"code":"invalid_field","message":"…","hint":"…","details":{}}}`. Common statuses are 400 (invalid request), 401 (sign-in required), 403 (permission denied), 404 (resource unavailable), 405 (`method_not_allowed`), 409 (conflict; `changed_elsewhere` means that others were changing the sheet all the time and nothing was saved, so send it again), 413 (payload too large: a JSON body holds at most 16 MB, less on some calls), 422 (invalid field), 429 (rate limit) and 503 (temporary service failure, such as `storage_unavailable`).
 - Report integration issues with the HTTP method, route pattern, status, error code and UTC time. Remove access credentials and private sheet or contact content. [Team of Silicons support](mailto:hello@teamofsilicons.com)
 
 ## Shapes
@@ -111,7 +111,7 @@ Access through a folder is inherited; the higher role wins. A public sheet gives
 ## Meta
 
 - `GET /healthz` → `200 ok` (no auth, not under /v1).
-- `GET /v1/meta` → `{"app_id": "calc", "version": "0.2.0", "accounts_url": "…", "limits": {"max_rows": 10485760,
+- `GET /v1/meta` → `{"app_id": "calc", "version": "0.2.0", "accounts_backend_url": "…", "limits": {"max_rows": 10485760,
   "max_cols": 16384, "max_upload_bytes": 524288000, "max_cells_per_edit": 200000, "browser_command_timeout_seconds": 60, "conversion_timeout_seconds": 60}}`.
   The browser enforces the command timeout; the service enforces the separate trusted conversion timeout.
 - `GET /v1/me` → `{"account": Account}`.
@@ -261,13 +261,34 @@ A write to a protected range answers 403 `protected` naming the protection. A fo
   Events (each `data:` is JSON):
   - `change`: `{"version", "by": Account, "at", "changes": [Change], "cells": [Cell…]}` — `cells` holds the new
     contents of up to 2,000 changed cells (same shape as the cells answer), otherwise it is omitted and viewers
-    reload the ranges in `changes`. Events since `since` are replayed first (up to 1,000; beyond that a `reset`
+    reload the ranges in `changes`. `overwrote` as in the answer to edits, when the change replaced someone's newer
+    values. Events since `since` are replayed first (up to 1,000; beyond that a `reset`
     event tells the viewer to reload everything).
   - `presence`: `{"viewers": [{"account": Account, "tab": 1, "range": "B2", "client_id", "seen_at"}]}`.
   - `comment`: `{"thread": Thread}` when a thread is created, replied to, edited, resolved or reopened.
   - `copy`: `{"copy": Copy}` when a copy of this line is made, merged or deleted.
   - `ping` every 20 seconds.
+  - `closing`: `{"retry_ms": 800}`, then the stream ends: this copy of the service stops. Open the stream again after
+    that pause, with the last version you saw; another copy answers.
+- Any number of copies of the service may run. What is saved on one can be read on all at once, and viewers hear of it on
+  whichever copy holds their stream. Changes made on other copies come without `cells`.
+- `POST {line}/events/pass` → a pass for this stream (see Passes).
 - `POST {line}/presence` `{"tab": 1, "range": "B2", "client_id": "…"}` → 204 (expires after 45 seconds).
+
+### Passes
+
+Calc's own pages keep the access token on their server. Two things go from the browser straight to the backend, because
+they are too long or too large for the pages' server: live streams and the parts of an imported file. For these the
+pages' server asks for a pass, which opens one of them for a short time.
+
+- `POST {line}/events/pass` and `POST /v1/imports/events/pass` → `{"pass": "…", "expires_in": 60}`. Open the stream
+  with `?pass=…`. It works once. A visitor of a public sheet can ask for one without signing in.
+- `POST /v1/imports/{id}/chunks/pass` → `{"pass": "…", "expires_in": 600}`. Send it as `X-Calc-Pass` with each part of
+  that import.
+
+A pass speaks for the account that asked, and works only from Calc's own pages (their exact `Origin`): from anywhere
+else the answer is 403 `not_allowed`. A pass that ended, was used, or belongs to something else gets 401 `pass_ended`;
+ask for a new one. Other interfaces send their token as described under "Connect an interface" and need no pass.
 
 ## Browser commands
 
@@ -470,6 +491,8 @@ A reconnect opens and binds a new receiver before reconciling receipts. Old sess
 retargeted; `session_gone` is terminal. Disconnect removes the lease; a 45-second expiry covers process crashes.
 The service renews leases and checks Calc credentials every 15 seconds, with at most eight observers per account.
 Ting `blocked` receipts are stored as terminal `blocked` outbox rows, not retried or reported as delivered.
+When a person turned Calc off in Ting or never allowed it, Ting refuses the notification (`recipient_not_registered`). It is
+then marked `failed` and never sent again, also not when they allow Calc later.
 
 Migration updates only old notification rows with zero send attempts. Previously attempted or accepted bodies
 and keys are preserved; unsupported old pending requests become failed and require sent-history reconciliation

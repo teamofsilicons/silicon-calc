@@ -1123,7 +1123,7 @@ const route = (method, pattern, handler) => routes.push({ method, pattern: new R
 const LINE = "/v1/sheets/([a-z0-9]+)(?:/copies/(c[a-z0-9]+))?";
 
 route("GET", "/healthz", () => "ok");
-route("GET", "/v1/meta", () => ({ app_id: "calc", version: "0.1.0-mock", accounts_url: "http://localhost:9990", limits: { max_rows: MAX_ROWS, max_cols: MAX_COLS, max_upload_bytes: 524288000, max_cells_per_edit: 200000, browser_command_timeout_seconds: 60, conversion_timeout_seconds: 60 } }));
+route("GET", "/v1/meta", () => ({ app_id: "calc", version: "0.1.0-mock", accounts_backend_url: "http://127.0.0.1:9989", limits: { max_rows: MAX_ROWS, max_cols: MAX_COLS, max_upload_bytes: 524288000, max_cells_per_edit: 200000, browser_command_timeout_seconds: 60, conversion_timeout_seconds: 60 } }));
 route("GET", "/v1/me", ({ me }) => ({ account: me }));
 route("GET", "/v1/accounts/lookup", ({ url }) => {
   const found = lookupAccount(url.searchParams.get("id") ?? "");
@@ -1361,6 +1361,14 @@ route("POST", `${LINE}/edits`, ({ me, m, body }) => {
   const edits = body.edits ?? [];
   if (!edits.length) throw new Fail(400, "invalid_request", "The request has no edits.", "Send at least one edit.");
   return applyEdits(line, me, body);
+});
+/** Passes to live streams (docs/API.md, "Passes"): which account each one speaks for, null for a visitor. */
+const passes = new Map();
+route("POST", `${LINE}/events/pass`, ({ me, m, url }) => {
+  lineFor(m[1], m[2], me);
+  const pass = randomUUID();
+  passes.set(pass, { route: url.pathname.slice(0, -"/pass".length), me });
+  return { pass, expires_in: 60 };
 });
 route("GET", `${LINE}/events`, ({ me, m, res, url }) => {
   const line = lineFor(m[1], m[2], me);
@@ -1658,11 +1666,20 @@ route("GET", "/v1/search", ({ me, url }) => {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
-  const me = accountFrom(req);
+  let me = accountFrom(req);
+  // Live streams come straight from the browser, from another address.
+  res.setHeader("access-control-allow-origin", "*");
   try {
+    const secret = url.searchParams.get("pass");
+    if (secret) {
+      const pass = passes.get(secret);
+      passes.delete(secret);
+      if (pass?.route !== url.pathname) throw new Fail(401, "pass_ended", "This pass has ended, was used, or is for something else.", "Ask for a new one.");
+      me = pass.me;
+    }
     const found = routes.map(r => ({ r, m: req.method === r.method ? r.pattern.exec(url.pathname) : null })).find(x => x.m);
     if (!found) throw new Fail(404, "not_found", `${req.method} ${url.pathname} is not a route of the mock service.`, "Check docs/API.md.");
-    const isPublicRead = req.method === "GET";
+    const isPublicRead = req.method === "GET" || url.pathname.endsWith("/events/pass");
     if (!me && !(isPublicRead && url.pathname.startsWith("/v1/sheets/")) && url.pathname !== "/healthz") throw new Fail(401, "signed_out", "This request carries no access token.", "Sign in again.");
     const raw = req.method === "GET" ? Buffer.alloc(0) : await readBody(req);
     let body = {};

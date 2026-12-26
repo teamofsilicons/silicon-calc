@@ -52,7 +52,7 @@ test("a web server restart after a refresh the browser never heard about keeps t
   const freshServer = () => new Promise<Freshness>((resolve, reject) => {
     const script = `import { freshSession } from "./lib/server/fresh.ts"; console.log(JSON.stringify(await freshSession(${JSON.stringify(cookie)}, "api", {})));`;
     const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
-      env: { ...process.env, ...TEST_ENV, ACCOUNTS_API_URL: accounts, REFRESH_STATE_TABLE: "", REFRESH_STATE_PATH: join(dir, "state.sqlite") },
+      env: { ...process.env, ...TEST_ENV, SILICON_ACCOUNTS_BACKEND_URL: accounts, REFRESH_STATE_TABLE: "", REFRESH_STATE_PATH: join(dir, "state.sqlite") },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";

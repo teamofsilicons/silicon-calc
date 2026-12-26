@@ -10,7 +10,7 @@ import { GET as signIn } from "../app/auth/sign-in/route";
 import { POST as signOut } from "../app/auth/sign-out/route";
 import { readPending, sealSession, type StoredSession } from "../lib/server/session";
 import { forgetRefreshes } from "../lib/server/tokens";
-import { json, mockFetch, tokenBody, applyTestEnv } from "./env";
+import { discovery, json, mockFetch, tokenBody, applyTestEnv, ACCOUNTS_PAGES } from "./env";
 
 const ACCOUNT = { uuid: "nln", kind: "carbon" as const, id: "c:ada", display_name: "Ada", pfp_url: null, custodian: null };
 const session = (overrides: Partial<StoredSession> = {}): StoredSession => ({ v: 1, at: "eyJ.a.b", rt: "sar_current", ae: Date.now() + 20 * 60_000, re: Date.now() + 86_400_000, scope: "profile", acct: ACCOUNT, ...overrides });
@@ -23,8 +23,18 @@ beforeEach(() => {
 });
 afterEach(() => restore());
 
+/** Starts a sign-in with a stand-in Accounts that answers only its discovery document. */
+async function start(request: NextRequest) {
+  const mock = mockFetch(url => discovery(url) ?? json(500, {}));
+  try {
+    return await signIn(request);
+  } finally {
+    mock.restore();
+  }
+}
+
 async function startSignIn(returnTo = "/settings") {
-  const response = signIn(new NextRequest(`http://127.0.0.1:8731/auth/sign-in?return_to=${encodeURIComponent(returnTo)}&prompt=login`, { headers: { host: "127.0.0.1:8731" } }));
+  const response = await start(new NextRequest(`http://127.0.0.1:8731/auth/sign-in?return_to=${encodeURIComponent(returnTo)}&prompt=login`, { headers: { host: "127.0.0.1:8731" } }));
   const location = new URL(response.headers.get("location")!);
   const pending = cookieValue(response.headers.get("set-cookie") ?? "", "calc_signin");
   return { response, location, pending };
@@ -33,7 +43,7 @@ async function startSignIn(returnTo = "/settings") {
 test("starting a sign-in sends the browser to the hosted pages with PKCE S256 and a state only it holds", async () => {
   const { response, location, pending } = await startSignIn();
   assert.equal(response.status, 303);
-  assert.equal(`${location.origin}${location.pathname}`, "http://localhost:9590/authorize");
+  assert.equal(`${location.origin}${location.pathname}`, `${ACCOUNTS_PAGES}/authorize`);
   const params = Object.fromEntries(location.searchParams);
   assert.equal(params.app_id, "calc");
   assert.equal(params.redirect_uri, "http://127.0.0.1:8731/auth/callback");
@@ -48,15 +58,42 @@ test("starting a sign-in sends the browser to the hosted pages with PKCE S256 an
   assert.ok(!pending.includes(entry!.v), "the verifier is sealed, never readable in the cookie");
 });
 
-test("a sign-in started on another host goes to PUBLIC_URL first (once), and a prefetch starts nothing", () => {
-  const bounced = signIn(new NextRequest("http://localhost:8731/auth/sign-in?return_to=/items", { headers: { host: "localhost:8731" } }));
+test("a sign-in started on another host goes to SILICON_CALC_URL first (once), and a prefetch starts nothing", async () => {
+  const bounced = await start(new NextRequest("http://localhost:8731/auth/sign-in?return_to=/items", { headers: { host: "localhost:8731" } }));
   assert.equal(bounced.status, 307);
   assert.equal(bounced.headers.get("location"), "http://127.0.0.1:8731/auth/sign-in?return_to=%2Fitems&bounced=1");
-  const again = signIn(new NextRequest("http://localhost:8731/auth/sign-in?return_to=/items&bounced=1", { headers: { host: "localhost:8731" } }));
+  const again = await start(new NextRequest("http://localhost:8731/auth/sign-in?return_to=/items&bounced=1", { headers: { host: "localhost:8731" } }));
   assert.equal(again.status, 303, "never a loop");
-  const prefetch = signIn(new NextRequest("http://127.0.0.1:8731/auth/sign-in", { headers: { host: "127.0.0.1:8731", "next-router-prefetch": "1" } }));
+  const prefetch = await start(new NextRequest("http://127.0.0.1:8731/auth/sign-in", { headers: { host: "127.0.0.1:8731", "next-router-prefetch": "1" } }));
   assert.equal(prefetch.status, 204);
   assert.equal(prefetch.headers.get("set-cookie"), null);
+});
+
+test("while Silicon Accounts can't be reached a sign-in says so, and its last known page outlives an outage", async () => {
+  const request = () => new NextRequest("http://127.0.0.1:8731/auth/sign-in?return_to=/settings", { headers: { host: "127.0.0.1:8731" } });
+  let mock = mockFetch(() => Promise.reject(new TypeError("fetch failed")));
+  restore = mock.restore;
+  const down = await signIn(request());
+  assert.equal(down.headers.get("location"), "http://127.0.0.1:8731/sign-in?error=accounts_unreachable&return_to=%2Fsettings");
+  assert.equal(down.headers.get("set-cookie"), null);
+  mock.restore();
+
+  applyTestEnv();
+  mock = mockFetch(url => discovery(url) ?? json(500, {}));
+  await signIn(request());
+  await signIn(request());
+  assert.deepEqual(mock.calls.map(call => call.url), ["http://127.0.0.1:9589/.well-known/openid-configuration"], "asked once, at the backend");
+  mock.restore();
+  mock = mockFetch(() => Promise.reject(new TypeError("fetch failed")));
+  restore = mock.restore;
+  assert.equal((await signIn(request())).status, 303);
+});
+
+test("a sign-in page that is not https is never used", async () => {
+  const mock = mockFetch(() => json(200, { authorization_endpoint: "http://accounts.example/authorize" }));
+  restore = mock.restore;
+  const response = await signIn(new NextRequest("http://127.0.0.1:8731/auth/sign-in", { headers: { host: "127.0.0.1:8731" } }));
+  assert.match(response.headers.get("location")!, /error=accounts_unreachable/);
 });
 
 test("the callback exchanges the code with its verifier, seals the session, and revokes the sign-in it replaces", async () => {

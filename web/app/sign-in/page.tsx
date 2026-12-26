@@ -11,7 +11,7 @@ import { Action } from "@/components/site/action";
 import { appConfig } from "@/lib/app.config";
 import { getSession } from "@/lib/server/rsc";
 import { safeReturnPath } from "@/lib/server/session";
-import { accountsOrigin } from "@/lib/server/site";
+import { pageLinks } from "@/lib/server/site";
 import styles from "./sign-in.module.css";
 
 export const metadata: Metadata = { title: "Sign in", robots: { index: false, follow: true } };
@@ -40,7 +40,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   const back = safeReturnPath(one(query.return_to) ?? appConfig.home);
   const session = await getSession();
   const start = `/auth/sign-in${back !== "/" ? `?return_to=${encodeURIComponent(back)}` : ""}`;
-  const accounts = accountsOrigin();
+  const { accounts } = await pageLinks();
 
   if (error === "access_denied") {
     return (

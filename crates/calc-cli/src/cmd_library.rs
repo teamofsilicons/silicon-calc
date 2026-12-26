@@ -1019,9 +1019,9 @@ pub async fn meta(ctx: &Ctx) -> CliResult<()> {
         format!(
             "Silicon Calc {} at {}\napp id        {}\naccounts      {}\nmost rows     {}\nmost columns  {}\nlargest file  {} MB\ncells per edit {}\nbrowser commands {} seconds at most\nfile conversion  {} seconds at most\n",
             m.version,
-            ctx.api_url,
+            ctx.calc_backend_url,
             m.app_id,
-            m.accounts_url,
+            m.accounts_backend_url,
             crate::output::thousands(m.limits.max_rows),
             crate::output::thousands(m.limits.max_cols),
             m.limits.max_upload_bytes / (1024 * 1024),

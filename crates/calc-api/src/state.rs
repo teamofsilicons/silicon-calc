@@ -12,7 +12,11 @@ pub struct AppState {
     pub db: PgPool,
     pub accounts: Accounts,
     pub blobs: Blobs,
-    /// In-flight work-account grants for queued imports. A retry supplies fresh credentials after a restart.
+    /// The name of this running copy of the service, new at every start.
+    pub copy: uuid::Uuid,
+    /// Whether this copy is stopping.
+    pub stopping: crate::stopping::Stopping,
+    /// Sign-ins of the owners of queued imports whose access comes from a team. Never stored: see `imports`.
     pub(crate) import_sessions: Arc<tokio::sync::Mutex<std::collections::HashMap<uuid::Uuid, crate::auth::Caller>>>,
     /// The open lines (main sheets and copies), each owned by one task. See `lines`.
     pub lines: crate::lines::Registry,

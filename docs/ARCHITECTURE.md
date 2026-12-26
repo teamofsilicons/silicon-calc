@@ -8,6 +8,7 @@
 | --- | --- |
 | `crates/calc-engine` | The spreadsheet itself, no I/O: workbook model, cell storage, formulas (parser, evaluator, functions, recalculation), number formats, operations and their inverses, diff and three-way merge, snapshots, CSV/TSV/JSON/XLSX codecs and the legacy XLS reader. |
 | `crates/calc-api` | The service (`calc-api` binary): Postgres, blob storage, Silicon Accounts sign-in, sharing, comments, versions, copies, live editing over SSE, command result and conversion routes, Ting. |
+| `crates/confine` | The box around LibreOffice and Python in containers. The same code as in Silicon Write. |
 | `crates/calc-runner` | Trusted Parquet conversions through DuckDB, sandboxed file converters, LibreOffice and optional native Numbers conversion. |
 | `crates/silicon-calc-client` | The Rust client for the service's HTTP API (used by the CLI and tests). |
 | `crates/calc-cli` | The `calc` command line. |
@@ -67,8 +68,24 @@ recursion, so a chain a million cells long is fine), detecting cycles.
 
 ## Live editing
 
-Each open line is owned by one in-memory actor in the service (a tokio task) that applies operations in order,
-persists them, recalculates and broadcasts changes over Server-Sent Events (SSE) at `GET {line}/events`.
+Any number of copies of the service may run. Postgres decides the order of changes: `lines.head` moves from N to N+1 in
+the transaction that saves change N+1, so two copies can never save the same version. Each copy may hold a line in memory,
+owned by one actor (a tokio task) that applies operations in order, persists them, recalculates and sends changes over
+Server-Sent Events (SSE) at `GET {line}/events`. What is in memory is only a copy of what is saved:
+
+- Before every read and every change it compares its version with `lines.head` and applies what is missing.
+- To change a line, a copy takes the line's turn (a row in `turns`, 15 seconds, renewed while it works), catches up, checks
+  the change against that state and saves it. The turn keeps copies out of each other's way without holding a database
+  connection. If a copy dies, its turn ends by itself. Correctness never depends on it, only on `lines.head`. Whoever gets
+  no turn within 20 seconds answers 409 `changed_elsewhere`, and nothing is saved.
+- After saving, it sends a Postgres `NOTIFY` with the line and the version (`src/live.rs`). Copies with viewers of that line
+  read the change from `ops` and pass it on. Every 5 seconds, and after its `LISTEN` connection broke, a copy compares the
+  versions of the lines it has viewers for, so a lost message only costs time. `LISTEN` needs a direct connection to
+  Postgres, not one through a proxy that shares connections.
+- Who is looking is in `line_presence`, comment and copy events travel through `line_events`, passes are in `passes`.
+- A stopping copy says 503 at `/readyz`, still answers for a moment, sends `closing` on its streams, finishes requests and
+  exits within 25 seconds.
+
 Clients send edits and presence through HTTP requests. A reconnect uses `since` or `Last-Event-ID` to replay up to
 1,000 saved changes; a `reset` asks the client to reload when it is further behind or misses buffered events.
 Comment, copy and presence events are live; only workbook changes are replayed. Clients send operations with
@@ -118,7 +135,7 @@ unsuitable for an exposed or unattended service. See [`runner/README.md`](../run
 - Notifications are written to an outbox table in the same transaction as their cause, and a worker sends them
   to Silicon Ting over its v1 WebSocket with Calc's App verification proof (receiving app `ting`, scope
   `tings.send`). Ting 0.3 two-part types and verified actor attribution support app/type/sender preferences.
-  Without `CALC_TING_URL` they are kept and marked as not sent. Blocked acceptance is terminal.
+  Without a Ting backend (`SILICON_TING_BACKEND_URL`) they are kept and marked as not sent. Blocked acceptance is terminal.
 - Active import observers use `/v1/imports/events`: one anonymous Ting receiver registered for Calc, bound to
   the authenticated Calc account through a 45-second database lease. Completion/final-failure transactions queue
   content-free `calc.importFinished` hints to those exact live addresses. SSE relays only owned import IDs; clients
@@ -134,7 +151,7 @@ unsuitable for an exposed or unattended service. See [`runner/README.md`](../run
 
 `import_jobs` and `import_chunks` own the browser import lifecycle. The browser saves source Blobs in account-scoped IndexedDB and sends immutable, idempotent 1 MiB chunks. A root-layout panel survives workspace/editor navigation and never navigates on completion. Server processing starts only when every chunk has arrived; it needs no browser or retained bearer token. Permissions are checked at submission and again before applying results.
 
-A PostgreSQL advisory lock serializes import workers. Its dedicated connection closes when the task/process exits, allowing another worker to recover a `processing` job. New-sheet creation, notes, and completion receipt share a transaction. Existing-line imports use the line actor's transaction hook to commit data, notes, and receipt together. Replaying requests or restarting between completion and source cleanup cannot apply an import twice. Network/server failures retry; conversion errors remain retryable. The global progress panel shows active jobs and completed/failed results for two minutes from the server's saved update time, then hides without deleting the receipts. Source chunks use normal content-addressed blob storage and are covered by the existing database/blob backups and reference-aware garbage collector.
+One copy of the service at a time works on imports (the turn `imports`); when it dies, another one goes on with the `processing` job. If the owner's access comes from a team or an organization, it is checked with the owner's sign-in, which stays in the memory of the copy that took the request and is never stored: that copy does the import. When it is gone, the import waits until its owner's browser asks for it again, which hands it to the copy that answers. New-sheet creation, notes, and completion receipt share a transaction. Existing-line imports use the line actor's transaction hook to commit data, notes, and receipt together. Replaying requests or restarting between completion and source cleanup cannot apply an import twice. Network/server failures retry; conversion errors remain retryable. The global progress panel shows active jobs and completed/failed results for two minutes from the server's saved update time, then hides without deleting the receipts. Source chunks use normal content-addressed blob storage and are covered by the existing database/blob backups and reference-aware garbage collector.
 
 
 ### Tab access projections

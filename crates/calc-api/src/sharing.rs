@@ -520,7 +520,7 @@ async fn invite(state: AppState, caller: Caller, kind: Kind, id: String, body: I
     }
     tx.commit().await?;
     state.notify.wake();
-    if kind == Kind::Sheet { state.lines.access_changed(&id); }
+    if kind == Kind::Sheet { crate::live::access_changed(&state, &id).await; }
     let item = self::item(&state, &caller, kind, &id).await?;
     Ok(Json(sharing_json(&state, &caller, &item).await?))
 }
@@ -536,6 +536,12 @@ async fn folder_invite(State(state): State<AppState>, caller: Caller, Path(folde
 /// Turns every invite to `email` into a membership for `account` (called when an account with that verified email
 /// signs in to Calc), telling each new member through Ting. Answers how many became memberships.
 pub async fn accept_invites(state: &AppState, account: Uuid, email: &str) -> ApiResult<usize> {
+    let inviters: Vec<Uuid> = sqlx::query_scalar("select distinct invited_by from invites where email = $1::citext").bind(email).fetch_all(&state.db).await?;
+    if inviters.is_empty() {
+        return Ok(0);
+    }
+    // Accounts is asked before the transaction, which then waits for nobody.
+    let inviters = state.accounts.get_map(inviters).await;
     let mut tx = state.db.begin().await?;
     let taken: Vec<(String, String, String, Uuid, bool, Option<Vec<i64>>)> = sqlx::query_as(
         "delete from invites where email = $1::citext returning item_kind, item_id, role, invited_by, notify, tab_ids",
@@ -599,7 +605,7 @@ pub async fn accept_invites(state: &AppState, account: Uuid, email: &str) -> Api
         made += 1;
     }
     for (kind, item_id, title, role, invited_by) in tings {
-        let by = state.accounts.get(invited_by).await;
+        let by = inviters.get(&invited_by).cloned().unwrap_or_else(|| Account::unknown(invited_by));
         queue_shared(&mut tx, state, kind, &item_id, &title, role, account, &by).await?;
     }
     tx.commit().await?;
@@ -709,7 +715,7 @@ async fn change(state: AppState, caller: Caller, kind: Kind, id: String, account
         .bind(&tab_ids)
         .execute(&state.db)
         .await?;
-    if kind == Kind::Sheet { state.lines.access_changed(&id); }
+    if kind == Kind::Sheet { crate::live::access_changed(&state, &id).await; }
     let item = self::item(&state, &caller, kind, &id).await?;
     Ok(Json(sharing_json(&state, &caller, &item).await?))
 }
@@ -744,7 +750,7 @@ async fn remove(state: AppState, caller: Caller, kind: Kind, id: String, account
         .bind(account)
         .execute(&state.db)
         .await?;
-    if kind == Kind::Sheet { state.lines.access_changed(&id); }
+    if kind == Kind::Sheet { crate::live::access_changed(&state, &id).await; }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -828,7 +834,7 @@ async fn sheet_public(State(state): State<AppState>, caller: Caller, Path(sheet)
         .bind(&tab_ids)
         .execute(&state.db)
         .await?;
-    state.lines.access_changed(&item.id);
+    crate::live::access_changed(&state, &item.id).await;
     Ok(Json(json!({"enabled": enabled, "access": access, "require_email": require_email, "url": state.cfg.sheet_url(&item.id)})))
 }
 

@@ -2,15 +2,16 @@
 
 Last updated: 2026-12-26
 
-The service behind Silicon Calc. It keeps every sheet, applies every edit and decides who may see what. The website's
-server, the `calc` command line and other interfaces call it over HTTP. It serves no pages.
+The service behind Silicon Calc, at `backend.calc.teamofsilicons.com`. It keeps every sheet, applies every edit and
+decides who may see what. The website, the `calc` command line and other interfaces call it over HTTP. It serves no pages.
 
 ## How it works
 
 `src/main.rs` starts it, `src/lib.rs` builds the routes and the background tasks. A request goes like this:
 
 1. **Who is asking** (`auth.rs`, `accounts.rs`). The bearer token is checked against Silicon Accounts' keys, and then
-   Accounts is asked whether it is still active. A public sheet can be read without a token.
+   Accounts is asked whether it is still active. A public sheet can be read without a token. Calc's pages open live
+   streams and upload files here with a short-lived pass instead, because a browser never holds a token (`passes.rs`).
 2. **What they may do** (`perms.rs`, `tab_scope.rs`). The highest role wins: owner, member (directly, through a folder or
    through an organization) or public link. Someone invited to a few tabs sees only those.
 3. **The sheet itself** (`lines/`). A sheet has one main *line* and any number of copies, which are lines too. The first
@@ -45,6 +46,7 @@ There is no OpenAPI file. [docs/API.md](../../docs/API.md) describes every route
 | `{line}/tabs`, `{line}/tabs/{tab}/cells` | Read tabs and cells, now or at a version |
 | `POST {line}/edits` | Every kind of edit, undo and redo included |
 | `GET {line}/events`, `POST {line}/presence` | Live changes, and who is looking where |
+| `POST {route}/pass` | A pass that opens one live stream or one upload from Calc's own pages |
 | `POST {line}/run` | Save the result of a command that ran in the browser |
 | `{line}/versions`, `{line}/copies`, `{line}/comments` | History, copies and merging, comment threads |
 | `/v1/imports`, `{line}/download` | Bring files in, take files out |
@@ -63,33 +65,44 @@ cargo run -p calc-api --bin calc-preflight   # tries the real file converters, a
 
 ## Settings and addresses
 
-All come from the environment and are checked at start (`src/config.rs`, which also holds the addresses).
+All come from the environment and are checked at start (`src/config.rs`). Every address has a default, and all of them are
+in one file: [endpoints.rs](../silicon-calc-client/src/endpoints.rs).
 
 | Setting | What it is |
 | --- | --- |
-| `CALC_DATABASE_URL`, `CALC_APP_SECRET`, `CALC_ACCOUNTS_URL` | Required: Postgres, Calc's app secret, Silicon Accounts |
-| `CALC_ACCOUNTS_API_URL`, `CALC_ALLOW_HTTP_ACCOUNTS` | Where to reach Accounts if not at that address; plain http for local work |
-| `CALC_BIND` | Where it listens (`127.0.0.1:8730`) |
-| `CALC_WEB_URL` | The website, for links in notifications |
-| `CALC_TING_URL`, `CALC_CONTACTS_URL`, `CALC_ORGANIZATIONS_URL` | The other services it calls |
+| `CALC_DATABASE_URL`, `CALC_APP_SECRET` | Required: Postgres, and Calc's app secret |
+| `SILICON_ACCOUNTS_BACKEND_URL` | Silicon Accounts' backend. The issuer of its tokens is read from there |
+| `CALC_BIND` | Where it listens (`127.0.0.1:8730`; `0.0.0.0:8080` in the image) |
+| `SILICON_CALC_URL` | The website: for links in notifications, and the only site whose pages may use a pass |
+| `SILICON_TING_BACKEND_URL`, `SILICON_CONTACTS_BACKEND_URL`, `SILICON_ORGANIZATIONS_BACKEND_URL` | The other services it calls |
 | `CALC_APP_ID`, `CALC_TING_APP_ID` | App ids at Accounts (`calc`, `ting`) |
-| `CALC_BLOB_DIR` | Where large pieces of sheets are kept |
+| `CALC_FILES_BUCKET` | The S3 bucket where large pieces of sheets are kept |
+| `CALC_BLOB_DIR` | The folder for them without a bucket. Only for one copy of the service |
+| `CALC_DATABASE_CONNECTIONS`, `CALC_THREADS`, `CALC_STOP_DELAY_SECONDS`, `CALC_LOG_FORMAT` | How one copy runs |
 | `CALC_RUNNER_PYTHON`, `CALC_CODE_SANDBOX`, `CALC_CODE_TIMEOUT_SECONDS` | The file converters |
 | `CALC_MAX_UPLOAD_BYTES`, `CALC_SNAPSHOT_EVERY`, `CALC_LINE_IDLE_SECONDS`, `CALC_LOG` | Limits and logging |
 
 ## Where data is kept
 
 - **Postgres:** accounts, folders, sheets, members, comments, every operation and the notification queue. The tables are
-  in [migrations](../../migrations), which run by themselves at start.
-- **`CALC_BLOB_DIR`:** snapshots and large operations, as files named by their content.
+  in [migrations](../../migrations). `calc-api migrate` runs them, once before an update; the service doesn't start
+  without them.
+- **`CALC_FILES_BUCKET` (or `CALC_BLOB_DIR`):** snapshots and large operations, as files named by their content.
+  `calc-api move-data` copies them from the folder to the bucket and checks them.
 
 One without the other is not a backup.
 
 ## Things that surprise people
 
-- **Run one copy of this service.** Open sheets, live viewers and presence are in the memory of one process.
+- **Any number of copies may run, and any may stop at any moment.** Nothing is only in memory. How that works is in
+  [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md), Live editing; how to try it in [deploy/pods](../../deploy/pods/README.md).
+- With a folder instead of a bucket, run one copy: the others don't see its files.
+- RAND, NOW and TODAY are worked out by each copy for itself, so two copies can show different values until the next change.
 - **It never runs anyone's code.** JavaScript commands run in the browser; only their results arrive here.
 - `CALC_CODE_*` settings are about file converters. The names are older than that rule.
-- Without `CALC_TING_URL`, notifications are kept and marked as not sent. Nothing fails.
-- Stopping it with SIGTERM saves open sheets first. Give it time.
+- With another Accounts than the default, Ting, Contacts and Organizations have no default either, so that its tokens
+  never go to ours. Without a Ting address, notifications are kept and marked as not sent. Nothing fails.
+- It stops at start if only an old Accounts setting (`CALC_ACCOUNTS_URL`) is there, and says what to rename it to.
+- Addresses must be https, except on this machine.
+- SIGTERM: it says 503 at `/readyz`, finishes what it is doing and exits within 25 seconds. Every change is saved already.
 - If Accounts can't be reached, signed-in requests fail, because every token is checked there.

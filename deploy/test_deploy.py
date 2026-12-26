@@ -46,15 +46,13 @@ class DeploymentTests(unittest.TestCase):
             root = Path(directory).resolve()
             release = root / "releases/candidate"
             (release / "bin").mkdir(parents=True)
-            (release / "web/.next/static").mkdir(parents=True)
-            (release / "web/public").mkdir()
             (release / "deploy").mkdir()
             (release / "runner").mkdir()
             for name in ("calc-api", "calc-preflight", "calc"):
                 path = release / "bin" / name
                 path.write_bytes(b"\x7fELFfixture")
                 path.chmod(0o755)
-            for name in ("web/server.js", "web/.next/BUILD_ID", "deploy/install.py", "deploy/backup.py",
+            for name in ("deploy/install.py", "deploy/backup.py",
                          "runner/requirements.txt", "build.txt", "deploy/silicon-calc.apparmor", *("deploy/" + n for n in install.UNIT_NAMES)):
                 (release / name).write_text("fixture")
             files = {p.relative_to(release).as_posix(): backup.sha256(p) for p in release.rglob("*") if p.is_file()}
@@ -66,27 +64,37 @@ class DeploymentTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "complete file"):
                     install.verify_release(release)
                 extra.unlink()
-                (release / "web/server.js").write_text("modified")
+                (release / "build.txt").write_text("modified")
                 with self.assertRaisesRegex(ValueError, "complete file"):
                     install.verify_release(release)
-                (release / "web/server.js").write_text("fixture")
+                (release / "build.txt").write_text("fixture")
                 (root / "outside").write_text("outside")
                 extra.symlink_to("../../outside")
                 with self.assertRaisesRegex(ValueError, "Invalid release symlink"):
                     install.verify_release(release)
-                extra.unlink()
-                cache = release / "web/.next/cache"
-                cache.symlink_to("/var/cache/silicon-calc-web")
-                # A previously installed release remains a valid rollback candidate.
-                install.verify_release(release)
-                cache.unlink()
-                cache.symlink_to("/var/cache/another-app")
-                with self.assertRaisesRegex(ValueError, "managed web cache"):
-                    install.verify_release(release)
-                cache.unlink()
-                cache.mkdir()
-                with self.assertRaisesRegex(ValueError, "managed web cache"):
-                    install.verify_release(release)
+
+    def secret(self, **changed):
+        api = {"CALC_DATABASE_URL": "postgresql:///silicon_calc", "CALC_APP_SECRET": "fixture", **changed}
+        answer = subprocess.CompletedProcess([], 0, stdout=json.dumps({"api": api}))
+        with patch.object(backup, "run", return_value=answer):
+            return install.settings("fixture-secret", "us-east-2").decode()
+
+    def test_settings_need_no_addresses_and_refuse_old_names_and_plain_http(self):
+        self.assertIn('CALC_BIND="127.0.0.1:8730"\n', self.secret())
+        self.assertIn('SILICON_CALC_URL="https://calc.example"\n', self.secret(SILICON_CALC_URL="https://calc.example"))
+        with self.assertRaisesRegex(ValueError, "CALC_ACCOUNTS_URL is now SILICON_ACCOUNTS_BACKEND_URL"):
+            self.secret(CALC_ACCOUNTS_URL="https://accounts.example")
+        with self.assertRaisesRegex(ValueError, "SILICON_ACCOUNTS_BACKEND_URL must use HTTPS"):
+            self.secret(SILICON_ACCOUNTS_BACKEND_URL="http://accounts.example")
+
+    def test_refuses_to_take_down_pages_that_still_run_here(self):
+        with patch.object(install, "verify_release"), patch.object(install, "settings") as settings, \
+                patch.object(install.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
+            with self.assertRaisesRegex(ValueError, "Move them to Vercel first"):
+                install.install(Path("/fixture"), "fixture-secret", "us-east-2", "fixture-backup-bucket")
+            settings.assert_not_called()
+        with patch.object(install.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
+            install.refuse_while_pages_run_here()
 
     def test_backup_stops_writes_and_restarts_before_upload(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -102,13 +110,11 @@ class DeploymentTests(unittest.TestCase):
                 events.append(args)
                 if args[0] == "aws":
                     self.assertIn(("systemctl", "start", "calc-api.service"), events)
-                    self.assertIn(("systemctl", "start", "calc-web.service"), events)
                 return subprocess.CompletedProcess(args, 0)
 
             def dump(args, **kwargs):
                 self.assertEqual(args[0], "runuser")
                 self.assertIn(("systemctl", "stop", "calc-api.service"), events)
-                self.assertIn(("systemctl", "stop", "calc-web.service"), events)
                 kwargs["stdout"].write(b"database snapshot")
                 return subprocess.CompletedProcess(args, 0)
 
@@ -131,7 +137,6 @@ class DeploymentTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "dump failed"):
                 backup.create_backup("calc-backups-fixture", "us-east-2")
             commands.assert_any_call("systemctl", "start", "calc-api.service")
-            commands.assert_any_call("systemctl", "start", "calc-web.service")
 
     def test_failed_candidate_restores_previous_release_configuration_and_units(self):
         for profile_state, failure in ((state, phase) for state in ("loaded", "unloaded", "absent")
@@ -146,21 +151,15 @@ class DeploymentTests(unittest.TestCase):
                 previous, candidate = app / "releases/previous", app / "releases/candidate"
                 previous.mkdir(parents=True)
                 (candidate / "deploy").mkdir(parents=True)
-                (candidate / "web/.next").mkdir(parents=True)
                 (candidate / "deploy/silicon-calc.apparmor").write_bytes(b"candidate Calc profile")
                 config.mkdir()
                 units.mkdir()
                 (app / "current").symlink_to(previous)
-                for name in ("api.env", "web.env", "backup.env"):
+                for name in ("api.env", "backup.env"):
                     (config / name).write_bytes(b"previous configuration")
                 for name in install.UNIT_NAMES:
                     (units / name).write_bytes(b"previous unit")
                     (candidate / "deploy" / name).write_bytes(b"candidate unit")
-                # Patch managed cache access so the test cannot touch /var/cache.
-                real_path = install.Path
-                cache_path = root / "cache"
-                def path(value):
-                    return cache_path if value == "/var/cache/silicon-calc-web" else real_path(value)
                 events = []
                 def command(*args, **kwargs):
                     events.append((args, profile.read_bytes() if profile.is_file() else None))
@@ -169,11 +168,10 @@ class DeploymentTests(unittest.TestCase):
                     return subprocess.CompletedProcess(args, 0)
                 account = type("Account", (), {"pw_uid": os.getuid(), "pw_gid": os.getgid()})()
                 with patch.multiple(install, ROOT=app, CONFIG=config, UNITS=units, APPARMOR_PROFILE=profile), \
-                        patch.object(install, "Path", side_effect=path), \
                         patch.object(install, "apparmor_loaded", side_effect=[profile_state == "loaded", True]), \
                         patch.multiple(backup, BACKUPS=root / "backups", BLOBS=root / "blobs"), \
-                        patch.object(install, "verify_release"), \
-                        patch.object(install, "settings", return_value=(b"new api", b"new web")), \
+                        patch.object(install, "verify_release"), patch.object(install, "refuse_while_pages_run_here"), \
+                        patch.object(install, "settings", return_value=b"new api"), \
                         patch.object(install.pwd, "getpwnam", return_value=account), \
                         patch.object(backup, "active_services", return_value=list(backup.SERVICES)), \
                         patch.object(backup, "create_backup"), patch.object(backup, "run", side_effect=command), \
@@ -197,7 +195,7 @@ class DeploymentTests(unittest.TestCase):
                     self.assertEqual(profile_events[1][0], ("apparmor_parser", "-R", str(candidate / "deploy/silicon-calc.apparmor")))
                 self.assertEqual(len(profile_events), 2)
                 self.assertEqual((app / "current").resolve(), previous.resolve())
-                for name in ("api.env", "web.env", "backup.env"):
+                for name in ("api.env", "backup.env"):
                     self.assertEqual((config / name).read_bytes(), b"previous configuration")
                 for name in install.UNIT_NAMES:
                     self.assertEqual((units / name).read_bytes(), b"previous unit")

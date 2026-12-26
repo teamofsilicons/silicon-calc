@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/calc-engine", "crates/calc-runner", "crates/calc-ting", "crates/calc-api", "crates/silicon-calc-client", "crates/calc-cli"]
+members = ["crates/calc-engine", "crates/confine", "crates/calc-runner", "crates/calc-ting", "crates/calc-api", "crates/silicon-calc-client", "crates/calc-cli"]
 
 [workspace.package]
 version = "0.2.0"
@@ -11,10 +11,12 @@ rust-version = "1.90"
 
 [workspace.dependencies]
 calc-engine = { path = "crates/calc-engine" }
+confine = { path = "crates/confine" }
 calc-runner = { path = "crates/calc-runner" }
 calc-ting = { path = "crates/calc-ting" }
 silicon-calc-client = { path = "crates/silicon-calc-client" }
-silicon-accounts-client = "0.9.1"
+# 0.10.0 before it is published. A normal version again before anything goes to crates.io.
+silicon-accounts-client = { git = "https://github.com/teamofsilicons/silicon-accounts", rev = "595da90ad98bf89e1e59ab2104083524ed0bb684" }
 axum = { version = "0.8", features = ["ws", "macros", "multipart"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "time", "json", "macros", "migrate"] }
 tokio = { version = "1", features = ["full"] }
@@ -28,6 +30,9 @@ clap = { version = "4", features = ["derive", "env"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
 rand = "0.9"
+ring = "0.17"
+aws-config = { version = "1", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
+aws-sdk-s3 = { version = "1", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
 base64 = "0.22"
 thiserror = "2"
 anyhow = "1"
@@ -47,6 +52,7 @@ zstd = "0.13"
 ahash = "0.8"
 duckdb = { version = "1.10506", features = ["bundled"] }
 libc = "0.2"
+tempfile = "3"
 bytes = "1"
 secrecy = "0.10"
 sha2 = "0.10"
@@ -59,3 +65,9 @@ debug = 0
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# Small and fast: the image runs on many small servers.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

@@ -16,7 +16,7 @@ pub fn guard(access: &SheetAccess, path: &[&str], method: &axum::http::Method) -
         [] => read,
         ["tabs"] | ["download"] | ["events"] | ["functions"] => read,
         ["tabs", _, "cells"] | ["tabs", _, "cells", _] => read,
-        ["edits"] | ["presence"] => *method == axum::http::Method::POST,
+        ["edits"] | ["presence"] | ["events", "pass"] => *method == axum::http::Method::POST,
         ["comments"] => read || *method == axum::http::Method::POST,
         ["visits"] => *method == axum::http::Method::POST,
         _ => false,

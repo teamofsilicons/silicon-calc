@@ -14,7 +14,7 @@ import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import { appConfig } from "@/lib/app.config";
-import { publicOrigin } from "@/lib/server/site";
+import { backendAddress, publicOrigin } from "@/lib/server/site";
 import { ImportProgress } from "@/components/import/import-progress";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 
@@ -44,8 +44,10 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  // lib/client/direct.ts opens live streams and uploads there.
+  const backend = backendAddress();
   return (
-    <html lang="en" data-theme="light" suppressHydrationWarning>
+    <html lang="en" data-theme="light" data-backend={backend} suppressHydrationWarning>
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         {/* The same variable face serves headings, controls, code and the spreadsheet canvas. */}

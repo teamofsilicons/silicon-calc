@@ -18,7 +18,7 @@ use crate::events::{EventOptions, EventStream};
 use crate::types::*;
 
 /// The production API.
-pub const DEFAULT_API_URL: &str = "https://calc-api.teamofsilicons.com";
+pub const DEFAULT_BACKEND_URL: &str = crate::endpoints::CALC_BACKEND.default;
 
 /// This crate's version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -351,7 +351,7 @@ pub(crate) fn network_error(source: reqwest::Error) -> Error {
         .unwrap_or_default();
     Error::Network {
         message: format!("The request to Silicon Calc{url} {what}: {source}."),
-        hint: "Check the connection and the service URL (--api-url or CALC_API_URL); a running service answers GET /healthz."
+        hint: "Check the connection and the service URL (--calc-backend-url or SILICON_CALC_BACKEND_URL); a running service answers GET /healthz."
             .into(),
         source,
     }
@@ -371,7 +371,7 @@ pub struct ClientBuilder {
 impl Default for ClientBuilder {
     fn default() -> Self {
         Self {
-            base_url: DEFAULT_API_URL.into(),
+            base_url: DEFAULT_BACKEND_URL.into(),
             timeout: Duration::from_secs(300),
             connect_timeout: Duration::from_secs(10),
             read_timeout: Duration::from_secs(600),
@@ -382,7 +382,7 @@ impl Default for ClientBuilder {
 }
 
 impl ClientBuilder {
-    /// The service URL (default [`DEFAULT_API_URL`]).
+    /// The service URL (default [`DEFAULT_BACKEND_URL`]).
     pub fn base_url(mut self, url: impl Into<String>) -> Self {
         self.base_url = url.into();
         self
@@ -426,15 +426,16 @@ impl ClientBuilder {
         let base = Url::parse(trimmed).map_err(|e| {
             Error::invalid_input(
                 format!("The Silicon Calc URL `{trimmed}` is not a full URL ({e})."),
-                format!("Use a URL such as {DEFAULT_API_URL} or http://127.0.0.1:8730."),
+                format!("Use a URL such as {DEFAULT_BACKEND_URL} or http://127.0.0.1:8730."),
             )
         })?;
-        if !matches!(base.scheme(), "http" | "https") || base.cannot_be_a_base() {
+        let allowed = base.scheme() == "https" || (base.scheme() == "http" && crate::endpoints::is_loopback(&base));
+        if !allowed || base.cannot_be_a_base() {
             return Err(Error::invalid_input(
                 format!(
                     "The Silicon Calc URL `{trimmed}` must start with https:// (or http:// on this machine)."
                 ),
-                format!("Use a URL such as {DEFAULT_API_URL}."),
+                format!("Use a URL such as {DEFAULT_BACKEND_URL}."),
             ));
         }
         let user_agent = match &self.user_agent {

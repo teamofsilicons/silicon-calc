@@ -103,8 +103,8 @@ calc logout                    # ends the sign-in at Silicon Accounts and delete
   "method": "silicon",
   "expires_at": "2026-10-17T09:01:30Z",
   "refresh_expires_at": "2029-04-05T08:31:29Z",
-  "api_url": "https://calc-api.teamofsilicons.com",
-  "accounts_url": "https://accounts.teamofsilicons.com",
+  "calc_backend_url": "https://backend.calc.teamofsilicons.com",
+  "accounts_backend_url": "https://backend.accounts.teamofsilicons.com",
   "verified": true
 }
 ```
@@ -124,9 +124,10 @@ printf '%s' "$LEDGER_STK" | CALC_HOME=/srv/silicons/ledger/.calc calc login --si
 CALC_HOME=/srv/silicons/scout/.calc calc ls
 ```
 
-**Another service:** `--api-url URL` (or `CALC_API_URL`) names the Silicon Calc service and `--accounts-url URL`
-(or `CALC_ACCOUNTS_URL`) its Silicon Accounts. Without them, calc uses the ones you signed in with, then
-production (`https://calc-api.teamofsilicons.com`, `https://accounts.teamofsilicons.com`). A sign-in is only ever
+**Another service:** `--calc-backend-url URL` (or `SILICON_CALC_BACKEND_URL`) names the Silicon Calc backend and
+`--accounts-backend-url URL` (or `SILICON_ACCOUNTS_BACKEND_URL`) its Silicon Accounts backend. Without them, calc uses
+the ones you signed in with, then `https://backend.calc.teamofsilicons.com` and
+`https://backend.accounts.teamofsilicons.com`. Only https works, except on this machine. A sign-in is only ever
 sent to the service it was made with: pointed elsewhere, calc says you are signed in somewhere else and sends no
 token.
 
@@ -772,8 +773,8 @@ calc write "$SHEET" Sales!B2 1300
 | `calc presence SHEET [PLACE]` | Show yourself on a tab or range. |
 | `calc download SHEET` | A sheet or tab in any format (`--format`, `-o`, `--tab`, `--version`). |
 
-Global options, anywhere on the line: `--json`, `-q`/`--quiet`, `--api-url URL` (`CALC_API_URL`),
-`--accounts-url URL` (`CALC_ACCOUNTS_URL`). The sign-in's home is `CALC_HOME` (default `~/.calc`).
+Global options, anywhere on the line: `--json`, `-q`/`--quiet`, `--calc-backend-url URL`
+(`SILICON_CALC_BACKEND_URL`), `--accounts-backend-url URL` (`SILICON_ACCOUNTS_BACKEND_URL`). The sign-in's home is `CALC_HOME` (default `~/.calc`).
 
 
 ### Share selected tabs
@@ -799,4 +800,4 @@ calc api /v1/organizations/studio/actions -X POST --data team.json --idempotency
 calc api /v1/folders/FOLDER_ID/group-shares -X PUT --data grant.json
 ```
 
-See the request shapes, permissions, pagination and examples in the [Calc interface API guide](https://calc-api.teamofsilicons.com/docs/interface-api.md).
+See the request shapes, permissions, pagination and examples in the [Calc interface API guide](https://backend.calc.teamofsilicons.com/docs/interface-api.md).

@@ -44,16 +44,18 @@ pub async fn start_with(opts: Options) -> Harness {
     let cfg = calc_api::config::Config {
         bind: "127.0.0.1:0".parse().expect("addr"),
         database_url,
-        accounts_url: accounts.url.clone(),
-        accounts_api_url: accounts.url.clone(),
+        accounts_backend_url: accounts.url.clone(),
         app_id: "calc".into(),
         app_secret: "sa_app_calc_test".into(),
         web_url: "http://127.0.0.1:8731".into(),
         blob_dir: blob_dir.clone(),
+        database_connections: 5,
+        files_bucket: None,
+        stop_delay: Duration::ZERO,
         ting_url: opts.ting_url,
         ting_app_id: "ting".into(),
-        contacts_url: accounts.url.clone(),
-        organizations_url: accounts.url.clone(),
+        contacts_url: Some(accounts.url.clone()),
+        organizations_url: Some(accounts.url.clone()),
         runner_python: std::env::var("CALC_RUNNER_PYTHON").unwrap_or_else(|_| "python3".into()),
         code_sandbox: std::env::var("CALC_CODE_SANDBOX").unwrap_or_else(|_| "auto".into()),
         code_timeout: Duration::from_secs(60),
@@ -62,6 +64,7 @@ pub async fn start_with(opts: Options) -> Harness {
         line_idle: Duration::from_secs(600),
         allow_http: true,
     };
+    calc_api::db::migrate(&cfg.database_url).await.expect("migrate");
     let state = calc_api::build_state(cfg).await.expect("state");
     if opts.background {
         calc_api::start_background(&state);

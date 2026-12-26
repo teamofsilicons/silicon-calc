@@ -30,6 +30,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 const KID: &str = "test-key-1";
+/// What the stand-in calls itself in its tokens: not its address, as with the real one.
+pub const ISSUER: &str = "https://accounts.example";
 
 /// One account the stand-in knows.
 #[derive(Clone, Debug)]
@@ -56,6 +58,7 @@ struct MockState {
 }
 
 /// The stand-in Silicon Accounts.
+#[derive(Clone)]
 pub struct MockAccounts {
     pub url: String,
     state: MockState,
@@ -88,6 +91,7 @@ impl MockAccounts {
         };
         let app = Router::new()
             .route("/.well-known/jwks.json", get(jwks))
+            .route("/.well-known/openid-configuration", get(discovery))
             .route("/v1/accounts/by-id/{id}", get(by_id))
             .route("/v1/accounts/{uuid}", get(by_uuid))
             .route("/v1/userinfo", get(userinfo))
@@ -122,7 +126,7 @@ impl MockAccounts {
     ) -> String {
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let header = json!({"alg": "EdDSA", "typ": "JWT", "kid": KID});
-        let claims = json!({"iss": self.url, "sub": uuid.to_string(), "aud": aud, "exp": exp, "iat": now,
+        let claims = json!({"iss": ISSUER, "sub": uuid.to_string(), "aud": aud, "exp": exp, "iat": now,
                             "nbf": now, "jti": "test-token", "mid": format!("{aud}:{uuid}"), "fid": Uuid::nil().to_string(),
                             "kind": kind, "id": id, "scope": "profile email"});
         let signing_input = format!(
@@ -138,7 +142,7 @@ impl MockAccounts {
     pub fn mint_id_token(&self, uuid: Uuid) -> String {
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let header = json!({"alg":"EdDSA", "typ":"JWT", "kid":KID});
-        let claims = json!({"iss":self.url, "sub":uuid.to_string(), "aud":"calc", "exp":now+1800, "iat":now});
+        let claims = json!({"iss":ISSUER, "sub":uuid.to_string(), "aud":"calc", "exp":now+1800, "iat":now});
         let input = format!("{}.{}", b64(header.to_string().as_bytes()), b64(claims.to_string().as_bytes()));
         let signature = self.state.key.sign(input.as_bytes());
         format!("{input}.{}", b64(&signature.to_bytes()))
@@ -261,6 +265,12 @@ async fn org_context(State(s): State<MockState>, headers: HeaderMap) -> Json<Val
     Json(json!({"account_uuid":uuid,"organizations":[],"groups":[],"share_targets":[]}))
 }
 
+async fn discovery() -> Json<Value> {
+    Json(json!({"issuer": ISSUER, "authorization_endpoint": format!("{ISSUER}/authorize"),
+        "token_endpoint": "https://backend.accounts.example/v1/oauth/token",
+        "jwks_uri": "https://backend.accounts.example/.well-known/jwks.json"}))
+}
+
 async fn jwks(State(s): State<MockState>) -> impl IntoResponse {
     let x = b64(s.key.verifying_key().as_bytes());
     Json(
@@ -359,16 +369,18 @@ impl Harness {
         let cfg = calc_api::config::Config {
             bind: "127.0.0.1:0".parse().expect("addr"),
             database_url,
-            accounts_url: accounts.url.clone(),
-            accounts_api_url: accounts.url.clone(),
+            accounts_backend_url: accounts.url.clone(),
             app_id: "calc".into(),
             app_secret: "sa_app_calc_test".into(),
             web_url: "http://127.0.0.1:8731".into(),
             blob_dir: blob_dir.clone(),
+            database_connections: 5,
+            files_bucket: None,
+            stop_delay: Duration::ZERO,
             ting_url,
             ting_app_id: "ting".into(),
-            contacts_url: services.clone().unwrap_or_else(|| accounts.url.clone()),
-            organizations_url: services.unwrap_or_else(|| accounts.url.clone()),
+            contacts_url: Some(services.clone().unwrap_or_else(|| accounts.url.clone())),
+            organizations_url: Some(services.unwrap_or_else(|| accounts.url.clone())),
             runner_python: std::env::var("CALC_RUNNER_PYTHON").unwrap_or_else(|_| "python3".into()),
             code_sandbox: std::env::var("CALC_CODE_SANDBOX").unwrap_or_else(|_| "auto".into()),
             code_timeout: Duration::from_secs(60),
@@ -377,8 +389,22 @@ impl Harness {
             line_idle: Duration::from_secs(600),
             allow_http: true,
         };
+        calc_api::db::migrate(&cfg.database_url).await.expect("migrate");
+        Self::copy_of_service(accounts, cfg, true).await
+    }
+
+    /// A second copy of the same service: the same database and files, nothing in memory. Without `background` it never
+    /// hears from the others, as if every live message got lost.
+    pub async fn another_copy(&self, background: bool) -> Self {
+        Self::copy_of_service(self.accounts.clone(), (*self.state.cfg).clone(), background).await
+    }
+
+    async fn copy_of_service(accounts: MockAccounts, cfg: calc_api::config::Config, background: bool) -> Self {
+        let blob_dir = cfg.blob_dir.clone();
         let state = calc_api::build_state(cfg).await.expect("state");
-        calc_api::start_background(&state);
+        if background {
+            calc_api::start_background(&state);
+        }
         let app = calc_api::router(state.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await

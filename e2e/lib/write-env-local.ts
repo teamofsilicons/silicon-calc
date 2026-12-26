@@ -3,7 +3,7 @@
 // Keys the file already has that aren't set here are kept, so settings added by hand to a file this wrote survive.
 //
 //   node e2e/lib/write-env-local.ts --out web/.env.local --stack e2e/stack.json --session-secret-file .dev/web-session-secret \
-//        --public-url http://127.0.0.1:8731 --api-url http://127.0.0.1:8730
+//        --url http://127.0.0.1:8731 --backend-url http://127.0.0.1:8730
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -13,13 +13,13 @@ const { values: a } = parseArgs({
     out: { type: 'string' },
     stack: { type: 'string' },
     'session-secret-file': { type: 'string' },
-    'public-url': { type: 'string' },
-    'api-url': { type: 'string' },
+    'url': { type: 'string' },
+    'backend-url': { type: 'string' },
     'ting-url': { type: 'string' },
   },
 });
 
-for (const k of ['out', 'stack', 'session-secret-file', 'public-url', 'api-url'] as const) {
+for (const k of ['out', 'stack', 'session-secret-file', 'url', 'backend-url'] as const) {
   if (!a[k]) {
     console.error(`error: --${k} is required`);
     process.exit(2);
@@ -32,11 +32,10 @@ const secret = readFileSync(a['session-secret-file']!, 'utf8').trim();
 const values: Record<string, string> = {
   APP_ID: stack.apps.calc.app_id,
   APP_SECRET: stack.apps.calc.app_secret,
-  ACCOUNTS_URL: stack.accounts.public_url,
-  ACCOUNTS_API_URL: stack.accounts.api_url,
-  APP_API_URL: a['api-url']!,
+  SILICON_ACCOUNTS_BACKEND_URL: stack.accounts.api_url,
+  SILICON_CALC_BACKEND_URL: a['backend-url']!,
   SESSION_SECRET: secret,
-  PUBLIC_URL: a['public-url']!,
+  SILICON_CALC_URL: a['url']!,
   EXTRA_IMG_ORIGINS: stack.accounts.mock_iris_url,
   MOCK_MESSAGING_URL: stack.accounts.mock_messaging_url,
   MOCK_TING_URL: a['ting-url'] ?? stack.ting.url,

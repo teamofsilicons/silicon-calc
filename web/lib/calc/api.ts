@@ -3,7 +3,8 @@
  * One function per route the web app uses. A line is the main sheet or one of its copies: every route under
  * `{line}` exists as `/v1/sheets/{sheet}/…` and `/v1/sheets/{sheet}/copies/{copy}/…`.
  */
-import { api, queryString, seg, type RequestOptions } from "../client/api";
+import { api, queryString, seg } from "../client/api";
+import { openStream } from "../client/direct";
 import type {
   Account, CellDetail, CellsAnswer, Comment, Copy, CopyCompare, DownloadFormat, Edit, EditAnswer, Folder, FolderPage, MergeAnswer,
   MergeRequest, Meta, PublicAccess, Role, RunAnswer, RunRequest, SearchResult, Sharing, Sheet, SheetList, Tab, TabRef, Thread, Transfer,
@@ -39,16 +40,6 @@ export function listSheets(params: { scope: "all" | "mine" | "shared" | "trash";
 }
 
 export const createSheet = (body: { title?: string; folder_id?: string | null }) => api.post<Sheet>("/v1/sheets", body, { idempotencyKey: true });
-
-/** Opens a file as a new sheet (the file streams as the raw body). */
-export function importSheet(file: File, options: { title?: string; folder_id?: string | null; onUploadProgress?: RequestOptions["onUploadProgress"] } = {}) {
-  return api.post<Sheet>(`/v1/sheets/import${queryString({ filename: file.name, title: options.title, folder_id: options.folder_id ?? undefined })}`, undefined, {
-    raw: file,
-    contentType: file.type || "application/octet-stream",
-    idempotencyKey: true,
-    onUploadProgress: options.onUploadProgress,
-  });
-}
 
 export const getSheet = (sheet: string, signal?: AbortSignal) => api.get<Sheet>(`/v1/sheets/${seg(sheet)}`, { signal });
 export const updateSheet = (sheet: string, body: { title?: string; folder_id?: string | null }) => api.patch<Sheet>(`/v1/sheets/${seg(sheet)}`, body);
@@ -103,22 +94,14 @@ export const postEdits = (line: LineRef, body: { base_version: number; edits: Ed
 
 export const postPresence = (line: LineRef, body: { tab: number; range: string; client_id: string }) => api.post<null>(`${linePath(line)}/presence`, body);
 
-/** The address of the live event stream (EventSource connects to it directly; the proxy adds the bearer). */
-export const eventsUrl = (line: LineRef, since: number) => `/api${linePath(line)}/events?since=${since}`;
+/** Opens the live event stream, from the version `since` gives, straight to the backend. */
+export const openEvents = (line: LineRef, since: () => number) => openStream(`${linePath(line)}/events`, () => ({ since: since() }));
 
 /* ---- code -------------------------------------------------------------------------------------------------------- */
 
 export const runCode = (line: LineRef, body: RunRequest, signal?: AbortSignal) => api.post<RunAnswer>(`${linePath(line)}/run`, body, { signal });
 
 /* ---- files ------------------------------------------------------------------------------------------------------- */
-
-export function importTabs(line: LineRef, file: File, mode: "new_tab" | "replace" = "new_tab", tab?: TabRef, onUploadProgress?: RequestOptions["onUploadProgress"]) {
-  return api.post<{ version: number; tabs: Tab[] }>(`${linePath(line)}/tabs/import${queryString({ filename: file.name, mode, tab: tab === undefined ? undefined : String(tab) })}`, undefined, {
-    raw: file,
-    contentType: file.type || "application/octet-stream",
-    onUploadProgress,
-  });
-}
 
 /** A download link (a plain link to the proxy; the answer streams with its Content-Disposition). */
 export function downloadUrl(line: LineRef, format: DownloadFormat, options: { tab?: TabRef; version?: number | null } = {}): string {

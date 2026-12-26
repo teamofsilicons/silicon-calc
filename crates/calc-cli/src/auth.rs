@@ -10,7 +10,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use silicon_accounts_client::{DevicePoll, TokenResponse};
 
-use crate::ctx::{Ctx, WEB_URL};
+use crate::ctx::Ctx;
+use silicon_calc_client::endpoints::CALC_PAGES;
 use crate::error::{CliError, CliResult, SIGN_IN_HINT};
 use crate::session::{APP_ID, Session, accounts_client, revoke, rfc3339};
 
@@ -25,7 +26,7 @@ pub struct LoginArgs {
     pub open: bool,
 }
 
-fn session_json(session: &Session, api_url: &str, verified: Option<bool>) -> Value {
+fn session_json(session: &Session, calc_backend_url: &str, verified: Option<bool>) -> Value {
     let mut v = json!({
         "authenticated": true,
         "app_id": session.app_id,
@@ -35,8 +36,8 @@ fn session_json(session: &Session, api_url: &str, verified: Option<bool>) -> Val
         "display_name": session.account.display_name,
         "method": session.method,
         "expires_at": rfc3339(session.expires_at),
-        "api_url": api_url,
-        "accounts_url": session.accounts_url,
+        "calc_backend_url": calc_backend_url,
+        "accounts_backend_url": session.accounts_backend_url,
     });
     if let Some(at) = session.refresh_expires_at {
         v["refresh_expires_at"] = json!(rfc3339(at));
@@ -189,16 +190,18 @@ pub async fn login(ctx: &Ctx, args: LoginArgs) -> CliResult<()> {
         Err(_) if args.force => None,
         Err(e) => return Err(e),
     };
+    // One made before the addresses changed can't be used here, so it doesn't stand in the way of a new one.
     if let Some(old) = &existing
+        && old.knows_its_backends()
         && !args.force
     {
-        let here = crate::ctx::session_matches(old, &ctx.api_url, &ctx.accounts_url);
+        let here = crate::ctx::session_matches(old, &ctx.calc_backend_url, &ctx.accounts_backend_url);
         if let Way::Silicon { id, .. } = &way
             && here
             && old.account.id.eq_ignore_ascii_case(id)
             && !old.ended()
         {
-            let value = session_json(old, &ctx.api_url, None);
+            let value = session_json(old, &ctx.calc_backend_url, None);
             ctx.emit(&value, || format!("Already signed in to Silicon Calc as {id}."));
             return Ok(());
         }
@@ -207,7 +210,7 @@ pub async fn login(ctx: &Ctx, args: LoginArgs) -> CliResult<()> {
         } else {
             format!(
                 "You are already signed in as {} to the Silicon Calc at {}; this CALC_HOME holds one sign-in.",
-                old.account.id, old.api_url
+                old.account.id, old.calc_backend_url
             )
         };
         return Err(CliError::new(
@@ -216,7 +219,7 @@ pub async fn login(ctx: &Ctx, args: LoginArgs) -> CliResult<()> {
             "Sign out first (calc logout), pass --force to sign in again here (that ends the other sign-in), or use another CALC_HOME.",
         ));
     }
-    let accounts = accounts_client(&ctx.accounts_url)?;
+    let accounts = accounts_client(&ctx.accounts_backend_url)?;
     let label = args.label.clone().unwrap_or_else(machine_label);
     let (tokens, method): (TokenResponse, &str) = match way {
         Way::Slt(slt) => (exchange(&accounts, &slt).await?, "slt"),
@@ -239,7 +242,7 @@ pub async fn login(ctx: &Ctx, args: LoginArgs) -> CliResult<()> {
         }
         Way::Device => (device_flow(ctx, &accounts, &label, args.open).await?, "device"),
     };
-    let mut session = Session::from_tokens(&tokens, &ctx.accounts_url, &ctx.api_url, method);
+    let mut session = Session::from_tokens(&tokens, &ctx.accounts_backend_url, &ctx.calc_backend_url, method);
     if session.account.uuid.is_empty() || session.account.id.is_empty() {
         // The token answer had no account: ask Silicon Calc who this is.
         let me = ctx.client.clone().with_token(session.access_token.clone()).me().await?;
@@ -252,13 +255,13 @@ pub async fn login(ctx: &Ctx, args: LoginArgs) -> CliResult<()> {
         let _lock = ctx.store.lock().await?;
         ctx.store.save(&session)?;
     }
-    let mut value = session_json(&session, &ctx.api_url, None);
+    let mut value = session_json(&session, &ctx.calc_backend_url, None);
     if let Some(old) = existing
         && old.refresh_token != session.refresh_token
     {
         // The replaced sign-in can't be used from here again: end it.
         let token = old.refresh_token.clone().unwrap_or(old.access_token.clone());
-        let revoked = revoke(&old.accounts_url, &old.app_id, &token).await.is_ok();
+        let revoked = old.knows_its_backends() && revoke(&old.accounts_backend_url, &old.app_id, &token).await.is_ok();
         value["replaced"] = json!({"id": old.account.id, "uuid": old.account.uuid, "revoked": revoked});
     }
     ctx.emit(&value, || {
@@ -284,7 +287,7 @@ async fn exchange(accounts: &silicon_accounts_client::AccountsClient, slt: &str)
             );
         }
         if err.code == "unauthorized_client" || err.code == "invalid_client" {
-            err.hint = Some("Silicon Accounts doesn't let the calc app take short-lived tokens without a secret here; check --accounts-url points at the Silicon Accounts Silicon Calc uses.".into());
+            err.hint = Some("Silicon Accounts doesn't let the calc app take short-lived tokens without a secret here; check --accounts-backend-url points at the Silicon Accounts Silicon Calc uses.".into());
         }
         err
     })
@@ -393,7 +396,7 @@ pub async fn status(ctx: &Ctx, offline: bool) -> CliResult<()> {
         return signed_out(ctx, Some(("sign_in_ended".into(), format!("The sign-in as {} reached its end.", session.account.id))));
     }
     if offline {
-        let value = session_json(&session, &ctx.api_url, Some(false));
+        let value = session_json(&session, &ctx.calc_backend_url, Some(false));
         ctx.emit(&value, || readable_status(&session, ctx, false, None));
         return Ok(());
     }
@@ -402,7 +405,7 @@ pub async fn status(ctx: &Ctx, offline: bool) -> CliResult<()> {
         Ok(_) => {}
         Err(e) if e.code == "signed_out" => return signed_out(ctx, Some((e.code, e.message))),
         Err(e) => {
-            let mut value = session_json(&session, &ctx.api_url, Some(false));
+            let mut value = session_json(&session, &ctx.calc_backend_url, Some(false));
             value["warning"] = json!(format!("Couldn't check the sign-in: {} Showing the stored one.", e.message));
             ctx.emit(&value, || readable_status(&session, ctx, false, Some(&e.message)));
             return Ok(());
@@ -411,7 +414,7 @@ pub async fn status(ctx: &Ctx, offline: bool) -> CliResult<()> {
     let session = ctx.provider.session().await.unwrap_or(session);
     match tokio::time::timeout(Duration::from_secs(15), ctx.client.me()).await {
         Ok(Ok(me)) => {
-            let mut value = session_json(&session, &ctx.api_url, Some(true));
+            let mut value = session_json(&session, &ctx.calc_backend_url, Some(true));
             if !me.id.is_empty() {
                 value["id"] = json!(me.id);
             }
@@ -423,13 +426,13 @@ pub async fn status(ctx: &Ctx, offline: bool) -> CliResult<()> {
         }
         Ok(Err(e)) if e.is_signed_out() => signed_out(ctx, Some((e.code().to_owned(), e.message().to_owned()))),
         Ok(Err(e)) => {
-            let mut value = session_json(&session, &ctx.api_url, Some(false));
+            let mut value = session_json(&session, &ctx.calc_backend_url, Some(false));
             value["warning"] = json!(format!("Silicon Calc couldn't confirm the sign-in: {}", e.message()));
             ctx.emit(&value, || readable_status(&session, ctx, false, Some(e.message())));
             Ok(())
         }
         Err(_) => {
-            let mut value = session_json(&session, &ctx.api_url, Some(false));
+            let mut value = session_json(&session, &ctx.calc_backend_url, Some(false));
             value["warning"] = json!("Silicon Calc didn't answer within 15 seconds; showing the stored sign-in.");
             ctx.emit(&value, || readable_status(&session, ctx, false, Some("no answer within 15 seconds")));
             Ok(())
@@ -453,8 +456,8 @@ fn readable_status(session: &Session, ctx: &Ctx, verified: bool, problem: Option
     if let Some(at) = session.refresh_expires_at {
         out.push_str(&format!("sign-in ends  {}\n", crate::output::when(&rfc3339(at))));
     }
-    out.push_str(&format!("service       {} ({})\n", ctx.api_url, ctx.api_url_source));
-    out.push_str(&format!("accounts      {} ({})\n", session.accounts_url, ctx.accounts_url_source));
+    out.push_str(&format!("service       {} ({})\n", ctx.calc_backend_url, ctx.calc_backend_source));
+    out.push_str(&format!("accounts      {} ({})\n", session.accounts_backend_url, ctx.accounts_backend_source));
     out.push_str(&format!("session file  {}\n", ctx.store.path().display()));
     match (verified, problem) {
         (true, _) => out.push_str("checked       just now with Silicon Calc\n"),
@@ -499,7 +502,15 @@ pub async fn logout(ctx: &Ctx) -> CliResult<()> {
         return Ok(());
     };
     let token = session.refresh_token.clone().unwrap_or_else(|| session.access_token.clone());
-    let revoked = revoke(&session.accounts_url, &session.app_id, &token).await;
+    let revoked = if session.knows_its_backends() {
+        revoke(&session.accounts_backend_url, &session.app_id, &token).await
+    } else {
+        Err(CliError::new(
+            "revoke_failed",
+            "It was made before Silicon Calc's addresses changed, so it wasn't ended at Silicon Accounts; it can be ended on the account site under Apps.",
+            "",
+        ))
+    };
     ctx.store.delete()?;
     let mut value = json!({"signed_out": true, "id": session.account.id, "uuid": session.account.uuid, "revoked": revoked.is_ok()});
     if let Err(e) = &revoked {
@@ -521,31 +532,28 @@ pub async fn whoami(ctx: &Ctx) -> CliResult<()> {
             me.label(),
             me.display_name,
             kind_word(&me.kind).trim_start_matches("a "),
-            ctx.api_url
+            ctx.calc_backend_url
         )
     });
     Ok(())
 }
 
-/// `accounts --json`: how Silicon Calc signs in. Offline: no network, nothing written, never fails.
-pub fn accounts(api_url: Option<String>, accounts_url: Option<String>) -> Value {
+/// `accounts --json`: how Silicon Calc signs in. Offline: no network, nothing written; only a malformed address fails.
+pub fn accounts(calc_backend_url: Option<String>, accounts_backend_url: Option<String>) -> CliResult<Value> {
     let stored = crate::session::home().ok().and_then(|(dir, _)| crate::session::Store::new(dir).load().ok().flatten());
-    let pick = |flag: Option<String>, from: Option<String>, default: &str| {
-        flag.map(|u| u.trim().trim_end_matches('/').to_owned())
-            .filter(|u| !u.is_empty())
-            .or(from.filter(|u| !u.is_empty()))
-            .unwrap_or_else(|| default.to_owned())
-    };
-    let api = pick(api_url, stored.as_ref().map(|s| s.api_url.clone()), crate::ctx::DEFAULT_API_URL);
-    let acc = pick(accounts_url, stored.as_ref().map(|s| s.accounts_url.clone()), crate::ctx::DEFAULT_ACCOUNTS_URL);
-    json!({
+    let (calc, _) = crate::ctx::pick_calc(calc_backend_url, stored.as_ref())?;
+    let (accounts, _) = crate::ctx::pick_accounts(accounts_backend_url, stored.as_ref())?;
+    let pages = CALC_PAGES
+        .or_default(|name| std::env::var(name).ok())
+        .map_err(|e| CliError::usage(e, format!("Use an address such as {}.", CALC_PAGES.default)))?;
+    Ok(json!({
         "app_id": APP_ID,
         "client_id": APP_ID,
         "name": "Silicon Calc",
         "version": env!("CARGO_PKG_VERSION"),
-        "accounts_url": acc,
-        "api_url": api,
-        "web_url": WEB_URL,
+        "accounts_backend_url": accounts,
+        "calc_backend_url": calc,
+        "calc_url": pages,
         "device_flow": true,
         "public_client": true,
         "sign_in": {
@@ -559,7 +567,7 @@ pub fn accounts(api_url: Option<String>, accounts_url: Option<String>) -> Value 
         "install": "silicon-apps install calc",
         "guide_command": "calc docs",
         "telemetry": false,
-    })
+    }))
 }
 
 /// `accounts` without `--json`: the same, readable.
@@ -568,9 +576,9 @@ pub fn accounts_text(v: &Value) -> String {
     let sign_in = |key: &str| v.pointer(&format!("/sign_in/{key}")).and_then(Value::as_str).unwrap_or("").to_owned();
     let mut out = format!("{} (app id {}), calc {}\n", s("name"), s("app_id"), s("version"));
     let mut row = |k: &str, val: String| out.push_str(&format!("{k:<15}{val}\n"));
-    row("service", s("api_url"));
-    row("accounts", s("accounts_url"));
-    row("web app", s("web_url"));
+    row("service", s("calc_backend_url"));
+    row("accounts", s("accounts_backend_url"));
+    row("web app", s("calc_url"));
     row("Carbons", format!("{}  (approve a code in the browser)", sign_in("carbon")));
     row("Silicons", format!("{}  (si:id and STK)", sign_in("silicon")));
     row("", format!("{}  (a short-lived token)", sign_in("silicon_with_token")));
@@ -599,10 +607,10 @@ mod tests {
 
     #[test]
     fn accounts_json_names_the_app() {
-        let v = accounts(Some("http://127.0.0.1:8730/".into()), Some("http://127.0.0.1:9989".into()));
+        let v = accounts(Some("http://127.0.0.1:8730/".into()), Some("http://127.0.0.1:9989".into())).unwrap();
         assert_eq!(v["app_id"], "calc");
-        assert_eq!(v["api_url"], "http://127.0.0.1:8730");
-        assert_eq!(v["accounts_url"], "http://127.0.0.1:9989");
+        assert_eq!(v["calc_backend_url"], "http://127.0.0.1:8730");
+        assert_eq!(v["accounts_backend_url"], "http://127.0.0.1:9989");
         assert_eq!(v["public_client"], true);
         assert_eq!(v["telemetry"], false);
         let text = accounts_text(&v);

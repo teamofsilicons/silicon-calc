@@ -125,12 +125,14 @@ export function sameOrigin(extra: Record<string, string> = {}): Record<string, s
   return { Origin: BASE, "Sec-Fetch-Site": "same-origin", ...extra };
 }
 
+/** The kit seals a session for the Accounts backend that issued it. */
+const SESSION_PURPOSE = `session@${process.env.E2E_ACCOUNTS_BACKEND_URL}`;
 const SESSION_COOKIE = `${appConfig.appId.replace(/-/g, "_")}_session`;
 
 /** The session the browser's cookie holds (opened with the server's secret, as only a test may). */
 export async function storedSession(context: BrowserContext): Promise<{ session: StoredSession; raw: string }> {
   const cookie = (await context.cookies(BASE)).find(entry => entry.name === SESSION_COOKIE);
-  const session = unseal<StoredSession>(cookie?.value, "session", process.env.E2E_SESSION_SECRET!);
+  const session = unseal<StoredSession>(cookie?.value, SESSION_PURPOSE, process.env.E2E_SESSION_SECRET!);
   if (!cookie || !session) throw new Error(`no ${SESSION_COOKIE} cookie this test can open`);
   return { session, raw: cookie.value };
 }
@@ -143,7 +145,7 @@ export async function storedSession(context: BrowserContext): Promise<{ session:
 export async function putSession(context: BrowserContext, session: StoredSession, expiresInMs?: number): Promise<void> {
   const cookie = (await context.cookies(BASE)).find(entry => entry.name === SESSION_COOKIE)!;
   const value = expiresInMs === undefined ? session : { ...session, sid: undefined, ae: Date.now() + expiresInMs };
-  await context.addCookies([{ ...cookie, value: seal(value, "session", process.env.E2E_SESSION_SECRET!) }]);
+  await context.addCookies([{ ...cookie, value: seal(value, SESSION_PURPOSE, process.env.E2E_SESSION_SECRET!) }]);
 }
 
 /**

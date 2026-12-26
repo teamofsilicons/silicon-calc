@@ -4,7 +4,7 @@
  * Words made of several pieces go in as one string (`Back to ${name}`): each piece would get its own gap.
  *
  *   <ButtonLink href={paths.signIn} size="lg">Sign in</ButtonLink>
- *   <ButtonLink href="https://apps.teamofsilicons.com" variant="secondary" external>Make an app</ButtonLink>
+ *   <ButtonLink href="https://example.com" variant="secondary" external>Make an app</ButtonLink>
  */
 import Link from "next/link";
 import { ButtonLink as SiliconButtonLink, type ButtonLinkProps as SiliconButtonLinkProps } from "@teamofsilicons/silicon-ui/button-link";

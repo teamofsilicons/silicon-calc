@@ -16,7 +16,6 @@ use std::{
 
 use calc_engine::{Rect, Tab, TabId, Workbook};
 use serde_json::Value;
-use time::OffsetDateTime;
 use tokio::sync::{RwLock, broadcast, mpsc, oneshot, watch};
 use uuid::Uuid;
 
@@ -130,17 +129,6 @@ impl LineState {
     }
 }
 
-/// Someone looking at a line.
-#[derive(Clone, Debug)]
-pub(crate) struct Presence {
-    pub account: Uuid,
-    pub tab: Option<u32>,
-    pub range: Option<String>,
-    pub client_id: String,
-    pub seen_at: OffsetDateTime,
-    pub seen: Instant,
-}
-
 /// How long presence lasts without being sent again.
 pub(crate) const PRESENCE_TTL: Duration = Duration::from_secs(45);
 
@@ -155,7 +143,8 @@ pub(crate) struct Shared {
     /// Becomes true when the line's task has stopped (unloaded, dropped, shut down): live streams end then, and
     /// viewers reconnect to the line as it is loaded again.
     pub(crate) closed: watch::Sender<bool>,
-    pub(crate) presence: Mutex<HashMap<String, Presence>>,
+    /// Held while the viewers are told who is looking, so that the newest answer is told last.
+    pub(crate) telling_presence: tokio::sync::Mutex<()>,
     /// Recent change events (version, event), oldest first, and their total size, for viewers who reconnect.
     pub(crate) recent: Mutex<(VecDeque<(i64, Arc<Value>, usize)>, usize)>,
     /// The latest saved version.
@@ -185,7 +174,7 @@ impl Shared {
             state: Arc::new(RwLock::new(state)),
             events,
             closed,
-            presence: Mutex::new(HashMap::new()),
+            telling_presence: tokio::sync::Mutex::new(()),
             recent: Mutex::new((VecDeque::new(), 0)),
             version: AtomicI64::new(version),
             touched: AtomicU64::new(0),
@@ -278,23 +267,6 @@ impl Shared {
         // Every version must be there (a change that failed to save is never published).
         (out.len() as i64 == head - since).then_some(out)
     }
-
-    /// Who is looking at the line now (expired entries dropped).
-    pub(crate) fn viewers(&self) -> Vec<Presence> {
-        let mut p = self.presence.lock().expect("presence lock");
-        p.retain(|_, v| v.seen.elapsed() < PRESENCE_TTL);
-        let mut list: Vec<Presence> = p.values().cloned().collect();
-        list.sort_by(|a, b| a.seen_at.cmp(&b.seen_at).then_with(|| a.client_id.cmp(&b.client_id)));
-        list
-    }
-
-    /// Drops expired presence; answers whether anything expired.
-    pub(crate) fn prune_presence(&self) -> bool {
-        let mut p = self.presence.lock().expect("presence lock");
-        let before = p.len();
-        p.retain(|_, v| v.seen.elapsed() < PRESENCE_TTL);
-        p.len() != before
-    }
 }
 
 fn closed() -> ApiError {
@@ -304,7 +276,29 @@ fn closed() -> ApiError {
     )
 }
 
+/// The line, at its newest saved version: another copy of the service may have changed it since it was used here.
 pub(crate) async fn open(reg: &Registry, state: &AppState, line_id: &str) -> ApiResult<LineHandle> {
+    for _ in 0..3 {
+        let handle = open_here(reg, state, line_id).await?;
+        let Some(head) = sqlx::query_scalar::<_, i64>("select head from lines where id = $1").bind(line_id).fetch_optional(&state.db).await? else {
+            return Err(ApiError::not_found(if line_id.starts_with("main:") { "This sheet" } else { "This copy" }));
+        };
+        if head <= handle.version() {
+            return Ok(handle);
+        }
+        let (tx, rx) = oneshot::channel();
+        if handle.shared.cmds.send(task::Cmd::CatchUp(head, Some(tx))).is_ok()
+            && let Ok(caught_up) = rx.await
+        {
+            caught_up?;
+            return Ok(handle);
+        }
+        // The line was closed in memory meanwhile: open it again.
+    }
+    Err(closed())
+}
+
+async fn open_here(reg: &Registry, state: &AppState, line_id: &str) -> ApiResult<LineHandle> {
     loop {
         let mut waiter = {
             let mut slots = reg.inner.slots.lock().expect("slots lock");
@@ -382,7 +376,7 @@ pub(crate) fn open_lines(reg: &Registry) -> Vec<String> {
     ids
 }
 
-pub(crate) async fn shutdown(reg: &Registry, _state: &AppState) {
+pub(crate) async fn shutdown(reg: &Registry) {
     let mut waits = Vec::new();
     for (id, tx) in open_senders(reg) {
         let (rtx, rrx) = oneshot::channel();
@@ -428,16 +422,29 @@ pub(crate) async fn discard(reg: &Registry, line_id: &str) {
     }
 }
 
-/// Every 15 seconds, each open line checks whether it is idle (and unloads), whether a snapshot is due, and drops
-/// expired presence.
+/// Every 5 seconds, the lines somebody watches here check that they have every saved change, in case a message between the
+/// copies got lost. Every 15 seconds, each open line checks whether it is idle (and unloads) and whether a snapshot is due.
 pub(crate) fn spawn_maintenance(state: AppState) {
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_secs(15));
+        let mut tick = tokio::time::interval(Duration::from_secs(5));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
+        for round in 0u64.. {
             tick.tick().await;
-            for (_, tx) in open_senders(&state.lines) {
-                let _ = tx.send(task::Cmd::Tick);
+            if round % 3 == 0 {
+                for (_, tx) in open_senders(&state.lines) {
+                    let _ = tx.send(task::Cmd::Tick);
+                }
+                if let Err(e) = crate::live::clean_up(&state).await {
+                    tracing::warn!(error = %e.message, "cleaning up failed; the next round tries again");
+                }
+            }
+            let watched: Vec<String> = open_lines(&state.lines).into_iter().filter(|id| super::watched(&state, id).is_some()).collect();
+            if watched.is_empty() {
+                continue;
+            }
+            match sqlx::query_as::<_, (String, i64)>("select id, head from lines where id = any($1)").bind(&watched).fetch_all(&state.db).await {
+                Ok(heads) => heads.iter().for_each(|(id, head)| super::catch_up_watched(&state, id, *head)),
+                Err(e) => tracing::warn!(error = %e, "checking the open lines failed; the next round tries again"),
             }
         }
     });

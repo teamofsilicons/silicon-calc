@@ -39,7 +39,7 @@ use crate::{
     auth::{Caller, MaybeCaller},
     db::{rfc3339, rfc3339_opt},
     error::{ApiError, ApiResult, JsonBody, QueryParams},
-    lines::{self, LineEvent, LineHandle, LineRow},
+    lines::{self, LineHandle, LineRow},
     notify,
     perms::{self, Role, SheetAccess},
     sheets,
@@ -697,8 +697,8 @@ async fn one_thread(state: &AppState, ctx: &Ctx, handle: &LineHandle, id: Uuid) 
 }
 
 /// Tells everyone watching the line about the thread.
-fn tell_viewers(handle: &LineHandle, thread: &Value) {
-    handle.publish(LineEvent::Comment(json!({"thread": thread})));
+async fn tell_viewers(state: &AppState, handle: &LineHandle, thread: &Value) {
+    crate::live::tell(state, &handle.line_id, "comment", json!({"thread": thread})).await;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1016,7 +1016,7 @@ async fn create(state: AppState, caller: Caller, sheet: String, copy: Option<Str
     tx.commit().await?;
     state.notify.wake();
     let thread = one_thread(&state, &ctx, &handle, thread_id).await?;
-    tell_viewers(&handle, &thread);
+    tell_viewers(&state, &handle, &thread).await;
     Ok((StatusCode::CREATED, Json(with_unnotified(thread, &without))))
 }
 
@@ -1097,7 +1097,7 @@ async fn reply(State(state): State<AppState>, caller: Caller, Path(id): Path<Str
     tx.commit().await?;
     state.notify.wake();
     let thread = one_thread(&state, &ctx, &handle, thread_id).await?;
-    tell_viewers(&handle, &thread);
+    tell_viewers(&state, &handle, &thread).await;
     let reply = thread["comments"].as_array().and_then(|cs| cs.iter().find(|c| c["id"] == json!(comment.id)).cloned());
     let reply = reply.unwrap_or_else(|| comment_json(&comment, &[], &|u| if u == author.uuid { author.clone() } else { Account::unknown(u) }));
     Ok((StatusCode::CREATED, Json(with_unnotified(reply, &without))))
@@ -1161,7 +1161,7 @@ async fn edit_comment(State(state): State<AppState>, caller: Caller, Path(id): P
     tx.commit().await?;
     state.notify.wake();
     let (comment, thread) = comment_answer(&state, &ctx, &handle, t.id, c.id).await?;
-    tell_viewers(&handle, &thread);
+    tell_viewers(&state, &handle, &thread).await;
     Ok(Json(with_unnotified(comment, &without)))
 }
 
@@ -1180,7 +1180,7 @@ async fn delete_comment(State(state): State<AppState>, caller: Caller, Path(id):
         .await?;
     if let Ok(handle) = state.lines.open(&state, &ctx.line.id).await {
         match one_thread(&state, &ctx, &handle, t.id).await {
-            Ok(thread) => tell_viewers(&handle, &thread),
+            Ok(thread) => tell_viewers(&state, &handle, &thread).await,
             Err(e) => tracing::warn!(error = %e.message, "telling viewers about a deleted comment failed"),
         }
     }
@@ -1194,27 +1194,9 @@ async fn set_status(state: AppState, caller: Caller, id: String, resolve: bool) 
     let handle = state.lines.open(&state, &ctx.line.id).await?;
     let want = if resolve { "resolved" } else { "open" };
     if t.status != want {
-        let mut tx = state.db.begin().await?;
-        let changed: Option<(Option<OffsetDateTime>,)> = if resolve {
-            sqlx::query_as(
-                "update threads set status = 'resolved', resolved_by = $2, resolved_at = now()
-                 where id = $1 and status = 'open' returning resolved_at",
-            )
-            .bind(t.id)
-            .bind(caller.uuid)
-            .fetch_optional(&mut *tx)
-            .await?
-        } else {
-            sqlx::query_as(
-                "update threads set status = 'open', resolved_by = null, resolved_at = null
-                 where id = $1 and status = 'resolved' returning resolved_at",
-            )
-            .bind(t.id)
-            .fetch_optional(&mut *tx)
-            .await?
-        };
+        // Who hears of it, worked out before the transaction, which then waits for nobody.
+        let mut ting = None;
         if resolve
-            && let Some((Some(at),)) = changed
             && t.created_by != caller.uuid
             && let Some(detail) = notification_access(&state, &caller, t.created_by, &ctx.access.sheet, t.tab_id as u32).await?
         {
@@ -1222,7 +1204,7 @@ async fn set_status(state: AppState, caller: Caller, id: String, resolve: bool) 
                 "select {COMMENT_COLUMNS} from comments where thread_id = $1 and deleted_at is null order by created_at, id limit 1"
             )))
             .bind(t.id)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&state.db)
             .await?;
             let place = locate_all(&handle, std::slice::from_ref(&t)).await?.pop().ok_or_else(|| ApiError::internal("no place for a thread"))?;
             let tc = TingCtx::new(&state, &ctx, &t, &place);
@@ -1250,15 +1232,39 @@ async fn set_status(state: AppState, caller: Caller, id: String, resolve: bool) 
                 }
             };
             data["resolved_by"] = json!(resolver);
+            ting = Some(detail.payload(&data));
+        }
+        let mut tx = state.db.begin().await?;
+        let changed: Option<(Option<OffsetDateTime>,)> = if resolve {
+            sqlx::query_as(
+                "update threads set status = 'resolved', resolved_by = $2, resolved_at = now()
+                 where id = $1 and status = 'open' returning resolved_at",
+            )
+            .bind(t.id)
+            .bind(caller.uuid)
+            .fetch_optional(&mut *tx)
+            .await?
+        } else {
+            sqlx::query_as(
+                "update threads set status = 'open', resolved_by = null, resolved_at = null
+                 where id = $1 and status = 'resolved' returning resolved_at",
+            )
+            .bind(t.id)
+            .fetch_optional(&mut *tx)
+            .await?
+        };
+        if let Some((Some(at),)) = changed
+            && let Some(data) = ting
+        {
             let key = format!("calc.threadResolved:{}:{}", t.id, at.unix_timestamp_nanos() / 1000);
-            notify::enqueue_from(&mut tx, "calc.threadResolved", t.created_by, &key, detail.payload(&data), Some(caller.uuid)).await?;
+            notify::enqueue_from(&mut tx, "calc.threadResolved", t.created_by, &key, data, Some(caller.uuid)).await?;
         }
         tx.commit().await?;
         state.notify.wake();
     }
     let thread = one_thread(&state, &ctx, &handle, t.id).await?;
     if t.status != want {
-        tell_viewers(&handle, &thread);
+        tell_viewers(&state, &handle, &thread).await;
     }
     Ok(Json(thread))
 }
@@ -1296,7 +1302,7 @@ async fn react(State(state): State<AppState>, caller: Caller, Path(id): Path<Str
         .execute(&state.db)
         .await?;
     let (comment, thread) = comment_answer(&state, &ctx, &handle, t.id, c.id).await?;
-    tell_viewers(&handle, &thread);
+    tell_viewers(&state, &handle, &thread).await;
     Ok(Json(comment))
 }
 
@@ -1311,7 +1317,7 @@ async fn unreact(State(state): State<AppState>, caller: Caller, Path((id, emoji)
         .execute(&state.db)
         .await?;
     let (comment, thread) = comment_answer(&state, &ctx, &handle, t.id, c.id).await?;
-    tell_viewers(&handle, &thread);
+    tell_viewers(&state, &handle, &thread).await;
     Ok(Json(comment))
 }
 

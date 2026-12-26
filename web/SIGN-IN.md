@@ -6,17 +6,18 @@ How the website keeps a Carbon signed in without giving the browser a token. The
 [README.md](README.md).
 
 ```
-browser ──── this site only ────▶ this Next server ──── Basic app_id:app_secret ────▶ Silicon Accounts
+browser ──── cookie ────────────▶ this Next server ──── Basic app_id:app_secret ────▶ Silicon Accounts
    │  sealed httpOnly cookie        │  /auth/*: PKCE, exchange, refresh, revoke
-   │                                └── Authorization: Bearer <access token> ─────────▶ calc-api (APP_API_URL)
-   └── /auth/sign-in ──▶ {ACCOUNTS_URL}/authorize (the hosted pages) ──▶ /auth/callback
+   │                                └── Authorization: Bearer <access token> ─────────▶ calc-api
+   ├── live streams and uploads, with a short-lived pass ──────────────────────────────▶ calc-api
+   └── /auth/sign-in ──▶ the sign-in page of Accounts ──▶ /auth/callback
 ```
 
 ## Addresses
 
 | Path | What it does |
 | --- | --- |
-| `/auth/sign-in?return_to=/x` | Seals a fresh `state` and PKCE verifier into a 10-minute cookie (up to three at once, for three tabs) and sends the browser to Accounts. A request on another host than `PUBLIC_URL`'s goes there first, so the cookie is where the callback lands. `prompt` and `intent=signup` pass through. |
+| `/auth/sign-in?return_to=/x` | Seals a fresh `state` and PKCE verifier into a 10-minute cookie (up to three at once, for three tabs) and sends the browser to the sign-in page that Accounts names in its discovery document (`lib/server/accounts.ts`). A request on another host than `SILICON_CALC_URL`'s goes there first, so the cookie is where the callback lands. `prompt` and `intent=signup` pass through. |
 | `/auth/callback` | Checks the `state`, exchanges the code on the server, saves the session and writes the cookie. A sign-in it replaces is revoked. Failures land on `/sign-in?error=<code>` with fixed words, never the address's own `error_description`. |
 | `/auth/sign-out` (POST) | Saves the sign-out, revokes the sign-in at Accounts and clears the cookie. |
 | `/auth/session` | Says who is signed in and until when. Never a token. |
@@ -54,7 +55,7 @@ sessions are in use.
 
 ## The API proxy
 
-`/api/v1/x?q=y` reaches `{APP_API_URL}/v1/x?q=y` with the same method, query and body, streamed. `lib/server/forward.ts`
+`/api/v1/x?q=y` reaches `{SILICON_CALC_BACKEND_URL}/v1/x?q=y` with the same method, query and body, streamed. `lib/server/forward.ts`
 lists the headers that pass in each direction. Cookies and the browser's own `Authorization` never pass, and neither does
 a `Set-Cookie` from the backend. Answers are marked `private, no-store`. Paths with an empty, dot or encoded-slash part are
 refused with `invalid_path`. A call may take up to 5 minutes.
@@ -62,12 +63,20 @@ refused with `invalid_path`. A call may take up to 5 minutes.
 Without a session, only reads of public sheets pass, without a token. When calc-api answers 401, the cookie is cleared
 and the browser goes to sign in again.
 
+## Straight to the backend
+
+Vercel ends long requests and refuses bodies over 4.5 MB, so live streams and the parts of an imported file go from the
+browser to calc-api (`lib/client/direct.ts`). The browser asks this site for a pass, which this site gets from calc-api with
+the account's token. A stream's pass opens that one stream once, within a minute. An upload's pass works for the parts of
+that one file for ten minutes. Both work only from this site's own address. [docs/API.md](../docs/API.md) describes them
+under "Passes".
+
 ## Protections
 
 - **Other sites can't act for a visitor.** Calls that change something must carry this site's `Origin` (or one from
   `EXTRA_ORIGINS`), otherwise the answer is 403 `cross_site_request`.
 - **Page headers** (`proxy.ts`): a content security policy with a new nonce for each page, no framing by other sites, no
-  camera, microphone or location, and HSTS over https.
+  camera, microphone or location, and HSTS over https. Pages may connect only to this site and to Calc's backend.
 - **Errors** have one shape everywhere: `{"error": {"code", "message", "hint", "details"?}}`. In code they are `ApiError`
   (`lib/errors.ts`).
 

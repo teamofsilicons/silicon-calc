@@ -6,12 +6,14 @@ import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
 import { Button } from "@teamofsilicons/silicon-ui/button";
 import { Input } from "@teamofsilicons/silicon-ui/input";
 import { contacts, saveContact } from "@/lib/calc/collaboration";
+import { usePageLinks } from "@/lib/client/page-links";
 import { ApiError } from "@/lib/errors";
 import { notify } from "@/lib/notify";
 import { PeoplePicker, PersonLabel } from "./people";
 import styles from "./people.module.css";
 
 export function ContactsDialog({ accountId, open, onOpenChange }: { accountId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const links = usePageLinks();
   const cache = useQueryClient();
   const [id, setId] = useState("");
   const [name, setName] = useState("");
@@ -47,7 +49,7 @@ export function ContactsDialog({ accountId, open, onOpenChange }: { accountId: s
         <div className={styles.actions}>
           {offset > 0 && <Button variant="secondary" onClick={() => setOffset(Math.max(0,offset-25))}>Previous</Button>}
           {offset+saved.data.items.length < saved.data.total && <Button variant="secondary" onClick={() => setOffset(offset+25)}>Next</Button>}
-          <a href="https://contacts.teamofsilicons.com/" target="_blank" rel="noreferrer">Open Silicon Contacts</a>
+          <a href={`${links.contacts}/`} target="_blank" rel="noreferrer">Open Silicon Contacts</a>
         </div></>}
     </div>
   </DialogContent></Dialog>;

@@ -51,11 +51,13 @@ pub struct Session {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_expires_at: Option<i64>,
     pub account: SessionAccount,
-    /// The Silicon Accounts the tokens came from (refreshes and sign-outs go there).
-    pub accounts_url: String,
-    /// The Silicon Calc service used when signing in.
+    /// The Silicon Accounts backend the tokens came from: refreshes and sign-outs go there and nowhere else. Empty in
+    /// a file written before the addresses changed; such a sign-in is never sent anywhere.
     #[serde(default)]
-    pub api_url: String,
+    pub accounts_backend_url: String,
+    /// The Silicon Calc backend used when signing in.
+    #[serde(default)]
+    pub calc_backend_url: String,
     /// `device` (a Carbon's browser approval), `slt` (a short-lived token) or `silicon` (si:id and STK).
     pub method: String,
     /// Unix seconds.
@@ -89,7 +91,7 @@ pub fn rfc3339(unix: i64) -> String {
 
 impl Session {
     /// A session from a token response.
-    pub fn from_tokens(tokens: &TokenResponse, accounts_url: &str, api_url: &str, method: &str) -> Self {
+    pub fn from_tokens(tokens: &TokenResponse, accounts_backend_url: &str, calc_backend_url: &str, method: &str) -> Self {
         let account = tokens
             .account
             .as_ref()
@@ -108,8 +110,8 @@ impl Session {
             expires_at: now() + i64::try_from(tokens.expires_in).unwrap_or(1800),
             refresh_expires_at: tokens.refresh_token_expires_at.map(|t| t.unix_timestamp()),
             account,
-            accounts_url: accounts_url.to_owned(),
-            api_url: api_url.to_owned(),
+            accounts_backend_url: accounts_backend_url.to_owned(),
+            calc_backend_url: calc_backend_url.to_owned(),
             method: method.to_owned(),
             signed_in_at: now(),
         }
@@ -136,6 +138,11 @@ impl Session {
                 self.account.email = a.email.clone();
             }
         }
+    }
+
+    /// False for a file written before the addresses changed.
+    pub fn knows_its_backends(&self) -> bool {
+        !self.accounts_backend_url.is_empty() && !self.calc_backend_url.is_empty()
     }
 
     pub fn needs_refresh(&self) -> bool {
@@ -257,12 +264,10 @@ impl Store {
     }
 }
 
-/// A Silicon Accounts client for `url`.
+/// A Silicon Accounts client for the backend at `url` (https, or http on this machine).
 pub fn accounts_client(url: &str) -> CliResult<AccountsClient> {
-    let allow_http = std::env::var("ACCOUNTS_ALLOW_INSECURE_HTTP").is_ok_and(|v| v == "1" || v == "true");
     AccountsClient::builder()
         .base_url(url)
-        .allow_insecure_http(allow_http)
         .user_agent(format!("calc/{}", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(CliError::from)
@@ -319,6 +324,16 @@ impl SessionProvider {
     async fn refresh_locked(&self, current: &mut Option<Session>, rejected: &str) -> CliResult<Session> {
         let _lock = self.store.lock().await?;
         let on_disk = self.store.load()?.ok_or_else(signed_out_error)?;
+        // Another process may have signed in to other backends since: those tokens are not for this command.
+        if let Some(mine) = current.as_ref()
+            && !crate::ctx::session_matches(&on_disk, &mine.calc_backend_url, &mine.accounts_backend_url)
+        {
+            return Err(CliError::new(
+                "signed_out",
+                format!("The saved sign-in was replaced by one for {} while this command ran.", on_disk.calc_backend_url),
+                "Run the command again to use the new sign-in.",
+            ));
+        }
         if on_disk.access_token != rejected && !on_disk.needs_refresh() {
             *current = Some(on_disk.clone());
             return Ok(on_disk);
@@ -326,7 +341,7 @@ impl SessionProvider {
         let Some(refresh_token) = on_disk.refresh_token.clone() else {
             return Err(ended_error(&on_disk.account.id, "the access token expired and the sign-in has no refresh token."));
         };
-        let accounts = accounts_client(&on_disk.accounts_url)?;
+        let accounts = accounts_client(&on_disk.accounts_backend_url)?;
         match accounts.refresh_app_public_client(&on_disk.app_id, &refresh_token).await {
             Ok(tokens) => {
                 let mut session = on_disk;
@@ -376,10 +391,17 @@ impl TokenSource for SessionProvider {
 ///
 /// `silicon-accounts-client` 0.6's `revoke_public_client` only takes Silicon Accounts' own client ids, so the
 /// revoke for the `calc` public client is sent directly.
-pub async fn revoke(accounts_url: &str, app_id: &str, token: &str) -> CliResult<()> {
-    let url = format!("{}/v1/oauth/revoke", accounts_url.trim_end_matches('/'));
+pub async fn revoke(accounts_backend_url: &str, app_id: &str, token: &str) -> CliResult<()> {
+    let base = silicon_calc_client::endpoints::address("The Silicon Accounts address saved with the sign-in", accounts_backend_url)
+        .map_err(|e| CliError::new("revoke_failed", e, "It can be ended on the account site under Apps."))?;
+    let url = format!("{base}/v1/oauth/revoke");
     let hint = if token.starts_with("sar_") { "refresh_token" } else { "access_token" };
-    let response = reqwest::Client::new()
+    // No redirects: the token goes to this backend only.
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| CliError::new("internal", format!("Can't prepare the request to Silicon Accounts: {e}."), "Retry the command."))?;
+    let response = http
         .post(&url)
         .header("user-agent", format!("calc/{}", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(15))
@@ -389,7 +411,7 @@ pub async fn revoke(accounts_url: &str, app_id: &str, token: &str) -> CliResult<
         .map_err(|e| {
             CliError::new(
                 "network",
-                format!("Can't reach Silicon Accounts at {accounts_url} to end the sign-in: {e}."),
+                format!("Can't reach Silicon Accounts at {base} to end the sign-in: {e}."),
                 "Check the connection; the sign-in can also be ended on the account site under Apps.",
             )
         })?;
@@ -424,8 +446,8 @@ mod tests {
             expires_at: now() + 1800,
             refresh_expires_at: None,
             account: SessionAccount { uuid: "u".into(), id: "si:analyst".into(), kind: "silicon".into(), ..Default::default() },
-            accounts_url: "http://127.0.0.1:9989".into(),
-            api_url: "http://127.0.0.1:8730".into(),
+            accounts_backend_url: "http://127.0.0.1:9989".into(),
+            calc_backend_url: "http://127.0.0.1:8730".into(),
             method: "slt".into(),
             signed_in_at: now(),
         }
@@ -452,6 +474,22 @@ mod tests {
         assert!(!debug.contains("sar_x"), "Debug must never print tokens");
         assert!(store.delete().unwrap());
         assert!(!store.delete().unwrap());
+    }
+
+    #[test]
+    fn a_sign_in_from_before_the_addresses_changed_is_kept_but_never_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        std::fs::write(
+            store.path(),
+            r#"{"access_token":"t","refresh_token":"sar_x","expires_at":1,"account":{"id":"c:ada"},"accounts_url":"https://accounts.example","api_url":"https://calc-api.example","method":"device","signed_in_at":1}"#,
+        )
+        .unwrap();
+        let old = store.load().unwrap().expect("still readable");
+        assert_eq!(old.account.id, "c:ada");
+        assert!(!old.knows_its_backends());
+        assert!(!crate::ctx::session_matches(&old, "https://calc-api.example", "https://accounts.example"));
+        assert!(sample().knows_its_backends());
     }
 
     #[test]

@@ -1,9 +1,16 @@
-/** Read-only routing/header smoke test; no sign-in code is exchanged and no credentials are required. */
+/**
+ * Read-only routing/header smoke test; no sign-in code is exchanged and no credentials are required. It checks
+ * CALC_WEB_CHECK_URL (default: this machine) as the site SILICON_CALC_URL signing in with SILICON_ACCOUNTS_BACKEND_URL.
+ */
 import assert from "node:assert/strict";
+import { ACCOUNTS_BACKEND, CALC_PAGES } from "../lib/endpoints.ts";
 
 const base = new URL(process.env.CALC_WEB_CHECK_URL || "http://127.0.0.1:8731");
-const publicUrl = new URL(process.env.CALC_WEB_PUBLIC_URL || "https://calc.teamofsilicons.com");
-const accountsUrl = new URL(process.env.CALC_WEB_ACCOUNTS_URL || "https://accounts.teamofsilicons.com");
+const setting = endpoint => process.env[endpoint.env] || endpoint.default;
+const publicUrl = new URL(setting(CALC_PAGES));
+const discovery = await fetch(`${setting(ACCOUNTS_BACKEND).replace(/\/+$/, "")}/.well-known/openid-configuration`, { redirect: "error", signal: AbortSignal.timeout(10_000) });
+assert.equal(discovery.status, 200, "Silicon Accounts' backend should answer its discovery document");
+const signInPage = new URL((await discovery.json()).authorization_endpoint);
 const headers = { Host: publicUrl.host, "X-Forwarded-Host": publicUrl.host, "X-Forwarded-Proto": publicUrl.protocol.slice(0, -1) };
 const request = async (path, options = {}) => {
   const response = await fetch(new URL(path, base), { ...options, headers: { ...headers, ...options.headers }, redirect: "manual", signal: AbortSignal.timeout(10_000) });
@@ -26,7 +33,7 @@ assert.equal(destination.pathname, "/auth/sign-in");
 const signin = await request("/auth/sign-in");
 assert.equal(signin.status, 303);
 const authorization = new URL(signin.headers.get("location"));
-assert.equal(authorization.origin, accountsUrl.origin);
+assert.equal(authorization.origin + authorization.pathname, signInPage.origin + signInPage.pathname);
 assert.equal(authorization.searchParams.get("app_id"), "calc");
 assert.equal(authorization.searchParams.get("redirect_uri"), new URL("/auth/callback", publicUrl).href);
 assert.equal(authorization.searchParams.get("code_challenge_method"), "S256");

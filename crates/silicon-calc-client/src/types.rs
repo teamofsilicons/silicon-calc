@@ -2898,8 +2898,8 @@ pub struct Meta {
     pub app_id: String,
     /// The service's version.
     pub version: String,
-    /// The Silicon Accounts it trusts.
-    pub accounts_url: String,
+    /// The backend of the Silicon Accounts it trusts.
+    pub accounts_backend_url: String,
     /// Its limits.
     pub limits: Limits,
 }

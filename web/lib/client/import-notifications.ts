@@ -1,6 +1,8 @@
-/** One ephemeral Ting session, relayed through Calc's authenticated API. Every
+import { openStream } from "./direct";
+
+/** One ephemeral Ting session, relayed through Calc's backend. Every
  * ready/reconnect and hint reconciles saved imports; events carry no results. */
-export function openImportNotifications(reconcile: () => void, create = (url: string) => new EventSource(url)): () => void {
+export function openImportNotifications(reconcile: () => void, open = () => openStream("/v1/imports/events")): () => void {
   let stopped = false;
   let source: EventSource | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -16,8 +18,8 @@ export function openImportNotifications(reconcile: () => void, create = (url: st
       const delay = Math.min(30_000, 1000 * 2 ** Math.min(failures++, 5) * (0.8 + Math.random() * 0.4));
       timer = setTimeout(connect, delay);
     };
-    try {
-      const current = create("/api/v1/imports/events");
+    open().then(current => {
+      if (stopped) { current.close(); return; }
       source = current;
       current.addEventListener("ready", () => {
         if (stopped || source !== current) return;
@@ -27,7 +29,7 @@ export function openImportNotifications(reconcile: () => void, create = (url: st
         if (!stopped && source === current) reconcile();
       });
       current.onerror = () => { if (source === current) retry(); };
-    } catch { retry(); }
+    }).catch(retry);
   };
   connect();
   return () => {

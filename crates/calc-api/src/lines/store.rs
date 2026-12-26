@@ -5,7 +5,8 @@
 use std::collections::{HashMap, HashSet};
 
 use calc_engine::{Op, TabId, Workbook, snapshot};
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -16,8 +17,10 @@ use super::{
     task::{TxHook, blocking},
 };
 use crate::{
+    accounts::Account,
     error::{ApiError, ApiResult},
     state::AppState,
+    turns::Turn,
 };
 
 /// Operations whose JSON is at least this big are kept in blob storage.
@@ -218,6 +221,23 @@ pub(crate) async fn replay_ops(app: &AppState, line_id: &str, mut wb: Workbook, 
     Ok((wb, last))
 }
 
+/// Why a change was not saved.
+pub(crate) enum NotSaved {
+    /// The line is not where this change was worked out from: another copy of the service was first.
+    Behind,
+    Failed(ApiError),
+}
+impl From<ApiError> for NotSaved {
+    fn from(e: ApiError) -> Self {
+        Self::Failed(e)
+    }
+}
+impl From<sqlx::Error> for NotSaved {
+    fn from(e: sqlx::Error) -> Self {
+        Self::Failed(e.into())
+    }
+}
+
 /// What is saved about a change besides its operation.
 pub(crate) struct OpMeta {
     pub seq: i64,
@@ -228,10 +248,14 @@ pub(crate) struct OpMeta {
     pub undoes: Option<i64>,
     pub redoes: Option<i64>,
     pub staged: bool,
+    pub overwrote: Vec<Overwritten>,
 }
 
 /// Saves one applied change: the operation, its inverse, what it changed, and the line's new head, in one
-/// transaction (with the hook, when given).
+/// transaction (with the hook, when given), which also ends the line's turn. It needs one database connection.
+///
+/// The head moves first, and only from `seq - 1` to `seq` on an open line. So a version is saved once, whatever another
+/// copy does at the same moment.
 pub(crate) async fn persist(
     app: &AppState,
     shared: &Shared,
@@ -240,7 +264,8 @@ pub(crate) async fn persist(
     inverse: Option<Op>,
     info: &Info,
     hook: Option<TxHook>,
-) -> ApiResult<()> {
+    turn: &mut Turn,
+) -> Result<(), NotSaved> {
     let (op_enc, inv_enc) = blocking(move || -> ApiResult<(Encoded, Option<Encoded>)> {
         let a = encode_op(&op)?;
         let b = inverse.as_ref().map(encode_op).transpose()?;
@@ -253,11 +278,24 @@ pub(crate) async fn persist(
         None => (None, None),
     };
     let line = &*shared.line_id;
+    let overwrote = (!meta.overwrote.is_empty())
+        .then(|| serde_json::to_value(&meta.overwrote).map(jsonb_safe))
+        .transpose()
+        .map_err(ApiError::internal)?;
     let mut tx = app.db.begin().await?;
+    let moved = sqlx::query("update lines set head = $2 where id = $1 and head = $3 and status = 'open'")
+        .bind(line)
+        .bind(meta.seq)
+        .bind(meta.seq - 1)
+        .execute(&mut *tx)
+        .await?;
+    if moved.rows_affected() != 1 {
+        return Err(NotSaved::Behind);
+    }
     sqlx::query(
         "insert into ops (line_id, seq, author, at, kind, summary, op, op_blob, inverse, inverse_blob, cells_changed,
-                          client_id, undoes, redoes, changes, facts, staged)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+                          client_id, undoes, redoes, changes, facts, staged, overwrote)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
     )
     .bind(line)
     .bind(meta.seq)
@@ -276,6 +314,7 @@ pub(crate) async fn persist(
     .bind(jsonb_safe(Value::Array(info.changes.clone())))
     .bind(jsonb_safe(info.facts.clone()))
     .bind(meta.staged)
+    .bind(overwrote)
     .execute(&mut *tx)
     .await?;
     if !info.history.is_empty() {
@@ -325,15 +364,6 @@ pub(crate) async fn persist(
         .execute(&mut *tx)
         .await?;
     }
-    let moved = sqlx::query("update lines set head = $2 where id = $1 and head = $3 and status = 'open'")
-        .bind(line)
-        .bind(meta.seq)
-        .bind(meta.seq - 1)
-        .execute(&mut *tx)
-        .await?;
-    if moved.rows_affected() != 1 {
-        return Err(ApiError::internal(format!("line {line} was changed elsewhere while saving version {}", meta.seq)));
-    }
     if shared.is_main {
         sqlx::query("update sheets set updated_at = $2, updated_by = $3 where id = $1")
             .bind(&*shared.sheet_id)
@@ -345,8 +375,23 @@ pub(crate) async fn persist(
     if let Some(h) = hook {
         h(&mut tx, meta.seq).await?;
     }
+    turn.end_in(&mut tx).await?;
     tx.commit().await?;
+    turn.ended();
     Ok(())
+}
+
+/// Whether exactly this change is saved. For when the connection broke while it was being saved, which says neither yes
+/// nor no.
+pub(crate) async fn is_saved(app: &AppState, line_id: &str, meta: &OpMeta) -> ApiResult<bool> {
+    Ok(sqlx::query_scalar("select exists(select 1 from ops where line_id = $1 and seq = $2 and author = $3 and at = $4 and kind = $5)")
+        .bind(line_id)
+        .bind(meta.seq)
+        .bind(meta.author)
+        .bind(meta.at)
+        .bind(meta.kind.as_str())
+        .fetch_one(&app.db)
+        .await?)
 }
 
 /// Writes a snapshot of `wb` (a line at `version`) and, for a main line, refreshes the sheet's search text.
@@ -458,14 +503,23 @@ pub(crate) async fn undo_target(app: &AppState, line_id: &str, author: Uuid, red
     Ok(Some(UndoTarget { seq, summary: core_summary(&summary).to_owned(), inverse }))
 }
 
-/// A cell someone else changed after the version a change was based on, which the change replaced.
+/// A cell someone else changed after the version a change was based on, which the change replaced. Kept with the change.
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub(crate) struct Overwritten {
     pub tab: TabId,
     pub address: String,
     pub by: Uuid,
+    #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
     pub before: Value,
     pub version: i64,
+}
+impl Overwritten {
+    /// docs/API.md `Overwrite`.
+    pub fn json(&self, accounts: &HashMap<Uuid, Account>) -> Value {
+        json!({"tab": self.tab, "a": self.address, "by": super::view::account_json(accounts.get(&self.by), self.by),
+               "at": crate::db::rfc3339(self.at), "before": self.before, "version": self.version})
+    }
 }
 
 /// Of the cells a change replaced, those whose latest change in `(base, head]` was by someone else.
@@ -643,12 +697,13 @@ pub(crate) struct ChangeRow {
     pub summary: String,
     pub changes: Option<Value>,
     pub client_id: Option<String>,
+    pub overwrote: Option<sqlx::types::Json<Vec<Overwritten>>>,
 }
 
 /// The saved changes after `since` (at most `limit`), for viewers who reconnect.
 pub(crate) async fn changes_since(app: &AppState, line_id: &str, since: i64, limit: i64) -> ApiResult<Vec<ChangeRow>> {
     Ok(sqlx::query_as(
-        "select seq, author, at, kind, summary, changes, client_id from ops where line_id = $1 and seq > $2 order by seq limit $3",
+        "select seq, author, at, kind, summary, changes, client_id, overwrote from ops where line_id = $1 and seq > $2 order by seq limit $3",
     )
     .bind(line_id)
     .bind(since)

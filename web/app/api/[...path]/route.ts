@@ -1,9 +1,9 @@
 /**
- * /api/* → {APP_API_URL}/*: the API proxy. The browser calls this origin with its sealed session cookie; this handler
+ * /api/* → {SILICON_CALC_BACKEND_URL}/*: the API proxy. The browser calls this origin with its sealed session cookie; this handler
  * unseals it, refreshes the access token only when it has under 30 seconds left (the browser's session keeper and page
  * loads refresh well before that), and forwards the request to the app's service with `Authorization: Bearer`:
  *
- *   method, path and query exactly as sent (`/api/v1/items?q=x` → `{APP_API_URL}/v1/items?q=x`), the body streamed,
+ *   method, path and query exactly as sent (`/api/v1/items?q=x` → `{SILICON_CALC_BACKEND_URL}/v1/items?q=x`), the body streamed,
  *   and only the headers in lib/server/forward.ts (cookies and the browser's own Authorization never leave this site).
  *
  * The answer comes back streamed with its status and an allowlist of headers, marked private and no-store. A 401 from
@@ -25,8 +25,10 @@ import { viewGrantCookie, viewGrantHeaders } from "@/lib/server/view-grants";
 export const dynamic = "force-dynamic";
 
 const PREFIX = "/api/";
-/** A slow upload or report may take a while; nothing waits forever. */
-const UPSTREAM_TIMEOUT_MS = 300_000;
+/** On Vercel one request runs at most this many seconds (a literal: Next reads it when building). */
+export const maxDuration = 300;
+/** A slow report may take a while; nothing waits forever. Ending first lets this site answer in its own words. */
+const UPSTREAM_TIMEOUT_MS = 290_000;
 
 async function handle(request: NextRequest): Promise<NextResponse> {
   let env;
@@ -56,7 +58,7 @@ async function handle(request: NextRequest): Promise<NextResponse> {
   for (const [name, value] of Object.entries(viewGrantHeaders(request.cookies))) upstreamHeaders.set(name, value);
   let upstream: Response;
   try {
-    upstream = await fetch(`${env.appApiUrl}/${path}${request.nextUrl.search}`, {
+    upstream = await fetch(`${env.backendUrl}/${path}${request.nextUrl.search}`, {
       method,
       headers: upstreamHeaders,
       body: hasBody ? request.body : undefined,

@@ -3,8 +3,8 @@
 **Calc moved on 2026-12-25 to a server that it shares with other apps.** This guide describes the previous host. Read
 [live/README.md](live/README.md) before you release: step 5 below must not be run on the shared server.
 
-The web app is `https://calc.teamofsilicons.com`; the service is
-`https://calc-api.teamofsilicons.com`. JavaScript commands execute in the browser's
+The pages are `https://calc.teamofsilicons.com`, on Vercel ([web/PRODUCTION.md](../web/PRODUCTION.md)); the backend is
+`https://backend.calc.teamofsilicons.com`, on AWS. The backend serves no pages. JavaScript commands execute in the browser's
 isolated worker. The service commits their materialized results and runs only
 trusted file converters.
 
@@ -15,8 +15,7 @@ in `us-east-2`. Use the `silicon-production` profile. The host stack is
 `silicon-calc-production`; `production.json` records verified release details.
 
 Only ports 80 and 443 are public. Administration uses SSM, with no inbound SSH.
-Caddy terminates HTTPS and proxies to web `127.0.0.1:8731` and API
-`127.0.0.1:8730`. One API process owns the in-memory workbook actors. Postgres
+Caddy terminates HTTPS and proxies to the API on `127.0.0.1:8730`. One API process owns the in-memory workbook actors. Postgres
 uses Unix-socket peer authentication for the `calc` account. Sheet data lives in
 the `silicon_calc` database and `/var/lib/silicon-calc/blobs` together.
 
@@ -37,7 +36,7 @@ Check `swapon --show`, `free -m`, and kernel OOM logs when investigating failure
 2. Upload the source under the private bucket's `releases/` prefix. Through SSM,
    download it and verify its archive SHA-256 before extracting or executing it.
 3. On a bootstrapped host, run `bash deploy/build-on-host.sh`. It installs the
-   pinned converter dependencies, builds API/CLI and web, checks the web, and
+   pinned converter dependencies, builds the API and CLI, and
    produces a complete file/symlink manifest. The build uses no runtime secrets.
 4. Run the release's `deploy/install.py` with its absolute release path, runtime
    secret ARN, backup bucket and `--region us-east-2`. Secrets are read with the
@@ -56,7 +55,7 @@ run without network access, with read-only runtime files and private scratch.
 
 ## Backups and recovery
 
-`calc-backup.timer` runs daily at 03:20 UTC. The backup job briefly stops web and
+`calc-backup.timer` runs daily at 03:20 UTC. The backup job briefly stops the
 API, drains open workbooks, captures Postgres and blobs together, restarts the
 services, and uploads an encrypted private archive. It retains two successful
 local backups and 30 days in S3. Archives include private runtime configuration

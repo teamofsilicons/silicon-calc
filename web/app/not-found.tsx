@@ -7,6 +7,7 @@ import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 import { appConfig } from "@/lib/app.config";
 import { getSession } from "@/lib/server/rsc";
+import { docsAndStore } from "@/lib/server/site";
 
 export const metadata: Metadata = { title: { absolute: `Not found · ${appConfig.name}` }, robots: { index: false, follow: true } };
 
@@ -22,7 +23,7 @@ export default async function NotFound() {
           actions={
             <>
               <Action href={signedIn ? appConfig.home : "/"}>{signedIn ? `Open ${appConfig.name}` : "Go to the home page"}</Action>
-              <Action href={appConfig.links.docs} variant="secondary" rel="noopener">Read the docs</Action>
+              <Action href={docsAndStore().docs} variant="secondary" rel="noopener">Read the docs</Action>
             </>
           }
         >

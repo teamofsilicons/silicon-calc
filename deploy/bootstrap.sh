@@ -6,7 +6,6 @@ apt-get update
 apt-get install -y --no-install-recommends build-essential clang pkg-config libssl-dev ca-certificates curl xz-utils unzip python3-venv postgresql postgresql-client apparmor bubblewrap libreoffice-calc-nogui fonts-dejavu-core fonts-liberation caddy
 bash "$(dirname "${BASH_SOURCE[0]}")/ensure-swap.sh"
 getent passwd calc >/dev/null || useradd --system --home-dir /var/lib/silicon-calc --create-home --shell /usr/sbin/nologin calc
-getent passwd calc-web >/dev/null || useradd --system --no-create-home --shell /usr/sbin/nologin calc-web
 install -d -o calc -g calc -m 0750 /var/lib/silicon-calc/blobs
 install -d -m 0755 /opt/silicon-calc/releases /opt/silicon-calc/build
 install -d -m 0700 /etc/silicon-calc
@@ -16,15 +15,7 @@ if [[ ! -x /usr/local/bin/aws ]]; then
   /tmp/calc-awscli/aws/install
   rm -rf /tmp/calc-awscli /tmp/calc-awscli.zip
 fi
-if [[ ! -x /opt/node/bin/node ]]; then
-  curl -fsSL https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz -o /tmp/calc-node.tar.xz
-  echo '6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2  /tmp/calc-node.tar.xz' | sha256sum -c -
-  install -d /opt/node
-  tar -xJf /tmp/calc-node.tar.xz -C /opt/node --strip-components=1
-  rm /tmp/calc-node.tar.xz
-fi
-export PATH=/opt/node/bin:/root/.cargo/bin:$PATH
-npm install --global pnpm@10.33.0
+export PATH=/root/.cargo/bin:$PATH
 if [[ ! -x /root/.cargo/bin/rustup ]]; then
   curl -fsSL https://sh.rustup.rs -o /tmp/calc-rustup.sh
   sh /tmp/calc-rustup.sh -y --profile minimal --default-toolchain 1.98.0
@@ -59,6 +50,5 @@ systemd-run --unit="calc-bootstrap-sandbox-$$" --collect --wait --pipe --uid=cal
   -p ProtectHome=true -p ProtectKernelModules=true -p ProtectControlGroups=true \
   -p RestrictSUIDSGID=true /usr/bin/env -i /usr/bin/bwrap --die-with-parent \
   --unshare-all --ro-bind / / --proc /proc --dev /dev -- /usr/bin/true
-node --version
 rustc --version
 echo 'Calc host bootstrap complete'

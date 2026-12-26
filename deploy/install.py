@@ -23,7 +23,11 @@ CONFIG = Path("/etc/silicon-calc")
 UNITS = Path("/etc/systemd/system")
 APPARMOR_PROFILE = Path("/etc/apparmor.d/silicon-calc")
 APPARMOR_NAME = "silicon-calc-converters"
-UNIT_NAMES = ("calc-api.service", "calc-web.service", "calc-backup.service", "calc-backup.timer")
+UNIT_NAMES = ("calc-api.service", "calc-backup.service", "calc-backup.timer")
+# Setting names that no longer exist. Ignoring one would quietly send sign-ins to the default Accounts.
+RENAMED = {"CALC_ACCOUNTS_URL": "SILICON_ACCOUNTS_BACKEND_URL", "CALC_ACCOUNTS_API_URL": "SILICON_ACCOUNTS_BACKEND_URL",
+           "CALC_WEB_URL": "SILICON_CALC_URL", "CALC_TING_URL": "SILICON_TING_BACKEND_URL",
+           "CALC_CONTACTS_URL": "SILICON_CONTACTS_BACKEND_URL", "CALC_ORGANIZATIONS_URL": "SILICON_ORGANIZATIONS_BACKEND_URL"}
 
 
 def env_bytes(values):
@@ -69,11 +73,8 @@ def verify_release(release):
             if stream.read(4) != b"\x7fELF":
                 raise ValueError(f"{name} must be a Linux ELF executable")
     for name in ("build.txt", "runner/requirements.txt", "deploy/install.py", "deploy/backup.py", "deploy/silicon-calc.apparmor",
-                 "web/server.js", "web/.next/BUILD_ID", *("deploy/" + name for name in UNIT_NAMES)):
+                 *("deploy/" + name for name in UNIT_NAMES)):
         if not (release / name).is_file():
-            raise ValueError(f"Release is missing {name}")
-    for name in ("web/.next/static", "web/public"):
-        if not (release / name).is_dir():
             raise ValueError(f"Release is missing {name}")
     manifest = json.loads((release / "release-manifest.json").read_text())
     if manifest.get("version") != 1 or not isinstance(manifest.get("files"), dict) or not isinstance(manifest.get("symlinks"), dict):
@@ -83,12 +84,6 @@ def verify_release(release):
         for name in directories + files:
             path = Path(parent) / name
             relative = path.relative_to(release).as_posix()
-            if relative == "web/.next/cache":
-                # Installed releases attach this one writable runtime directory.
-                # It is not a build artifact and is never part of the manifest.
-                if not path.is_symlink() or os.readlink(path) != "/var/cache/silicon-calc-web":
-                    raise ValueError("Invalid managed web cache attachment")
-                continue
             if relative in ("release-manifest.json", "SHA256SUMS"):
                 if not path.is_file() or path.is_symlink():
                     raise ValueError("Manifest and checksum inventory must be regular files")
@@ -113,15 +108,13 @@ def settings(secret_id, region):
     raw = backup.run("aws", "secretsmanager", "get-secret-value", "--secret-id", secret_id,
                      "--region", region, "--query", "SecretString", "--output", "text", capture=True).stdout
     parsed = json.loads(raw)
-    api, web = dict(parsed["api"]), dict(parsed["web"])
-    for key in ("CALC_DATABASE_URL", "CALC_ACCOUNTS_URL", "CALC_APP_SECRET", "CALC_WEB_URL"):
+    api = dict(parsed["api"])
+    for old, new in RENAMED.items():
+        if old in api:
+            raise ValueError(f"{old} is now {new}; rename it in the deployment secret")
+    for key in ("CALC_DATABASE_URL", "CALC_APP_SECRET"):
         if not api.get(key):
             raise ValueError(f"Missing {key} in deployment secret")
-    for key in ("APP_ID", "APP_SECRET", "SESSION_SECRET", "PUBLIC_URL", "ACCOUNTS_URL", "APP_API_URL"):
-        if not web.get(key):
-            raise ValueError(f"Missing web {key} in deployment secret")
-    if len(web["SESSION_SECRET"]) < 32:
-        raise ValueError("SESSION_SECRET must contain at least 32 characters")
     required = {"CALC_BIND": "127.0.0.1:8730", "CALC_BLOB_DIR": "/var/lib/silicon-calc/blobs",
                 "CALC_RUNNER_PYTHON": "/opt/silicon-calc/runner-venv/bin/python",
                 "CALC_CODE_SANDBOX": "bwrap", "CALC_RUNNER_NUMBERS_ENABLE": "0"}
@@ -129,10 +122,17 @@ def settings(secret_id, region):
         if key in api and api[key] != value:
             raise ValueError(f"{key} must match the native deployment layout")
         api[key] = value
-    if not api["CALC_ACCOUNTS_URL"].startswith("https://") or api.get("CALC_ALLOW_HTTP_ACCOUNTS") in ("1", "true"):
-        raise ValueError("Deployed Silicon Accounts must use HTTPS")
-    web.update({"NODE_ENV": "production", "HOSTNAME": "127.0.0.1", "PORT": "8731", "NEXT_TELEMETRY_DISABLED": "1"})
-    return env_bytes(api), env_bytes(web)
+    for key, value in api.items():
+        if re.fullmatch(r"SILICON_[A-Z_]+_URL", key) and value and not value.startswith("https://"):
+            raise ValueError(f"{key} must use HTTPS")
+    return env_bytes(api)
+
+
+def refuse_while_pages_run_here():
+    """Releases carry the backend only: switching to one would take down pages still served from `current/web`."""
+    for question in ("is-active", "is-enabled"):
+        if subprocess.run(["systemctl", question, "--quiet", "calc-web.service"], check=False, stderr=subprocess.DEVNULL).returncode == 0:
+            raise ValueError("Calc's pages still run on this server. Move them to Vercel first, then stop and disable calc-web.service")
 
 
 def wait_healthy(url, status, *, attempts=60, headers=None):
@@ -165,29 +165,21 @@ def apparmor_loaded():
 
 def install(release, secret_id, region, bucket):
     verify_release(release)
-    api_env, web_env = settings(secret_id, region)
+    refuse_while_pages_run_here()
+    api_env = settings(secret_id, region)
     previous = (ROOT / "current").resolve() if (ROOT / "current").is_symlink() else None
     if previous == release:
         raise ValueError("This release is already current; use a new immutable release directory")
     profile_was_loaded = apparmor_loaded()
     if profile_was_loaded and not APPARMOR_PROFILE.is_file():
         raise ValueError("Loaded Calc AppArmor profile has no restorable configuration")
-    calc, web = pwd.getpwnam("calc"), pwd.getpwnam("calc-web")
+    calc = pwd.getpwnam("calc")
     CONFIG.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(CONFIG, 0o700)
-    for path, account in ((backup.BLOBS, calc), (Path("/var/cache/silicon-calc-web"), web)):
-        path.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chown(path, account.pw_uid, account.pw_gid)
-        os.chmod(path, 0o700)
-    cache = release / "web/.next/cache"
-    if cache.exists() or cache.is_symlink():
-        if cache.is_symlink():
-            cache.unlink()
-        else:
-            shutil.rmtree(cache)
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.symlink_to("/var/cache/silicon-calc-web")
-    paths = [CONFIG / name for name in ("api.env", "web.env", "backup.env")]
+    backup.BLOBS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chown(backup.BLOBS, calc.pw_uid, calc.pw_gid)
+    os.chmod(backup.BLOBS, 0o700)
+    paths = [CONFIG / name for name in ("api.env", "backup.env")]
     paths.extend(UNITS / name for name in UNIT_NAMES)
     paths.append(APPARMOR_PROFILE)
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
@@ -213,7 +205,6 @@ def install(release, secret_id, region, bucket):
             for service in backup.SERVICES:
                 subprocess.run(["systemctl", "stop", service], check=False, stderr=subprocess.DEVNULL)
         atomic_write(CONFIG / "api.env", api_env)
-        atomic_write(CONFIG / "web.env", web_env)
         atomic_write(CONFIG / "backup.env", env_bytes({"CALC_BACKUP_BUCKET": bucket, "AWS_REGION": region}))
         for name in UNIT_NAMES:
             atomic_write(UNITS / name, (release / "deploy" / name).read_bytes(), 0o644)
@@ -227,10 +218,8 @@ def install(release, secret_id, region, bucket):
         backup.run("systemctl", "daemon-reload")
         # ExecStartPre runs the actual converters with the same account and restrictions as the API.
         backup.run("systemctl", "start", "calc-api.service")
-        wait_healthy("http://127.0.0.1:8730/readyz", 204)
-        backup.run("systemctl", "start", "calc-web.service")
-        wait_healthy("http://127.0.0.1:8731/robots.txt", 200)
-        backup.run("systemctl", "enable", "calc-api.service", "calc-web.service", "calc-backup.timer")
+        wait_healthy("http://127.0.0.1:8730/readyz", 200)
+        backup.run("systemctl", "enable", "calc-api.service", "calc-backup.timer")
         backup.run("systemctl", "start", "calc-backup.timer")
     except BaseException:
         subprocess.run(["systemctl", "stop", "calc-backup.timer"], check=False)

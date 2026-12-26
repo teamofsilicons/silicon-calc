@@ -2,6 +2,9 @@
 //! saved (the operation, its inverse and the new head in one transaction) and announced one at a time. Readers go
 //! straight to the shared state and never wait for this task.
 //!
+//! Other copies of this service may have the same line open. So a change first waits for the line's turn, then catches up
+//! with what is saved, and only then is it worked out. See `turns` and `store::persist`.
+//!
 //! Snapshots are made from a copy of the workbook taken under the read lock and encoded on a blocking thread in
 //! the background, so a big line keeps taking changes while its snapshot is written.
 
@@ -24,7 +27,13 @@ use super::{
 use crate::{
     error::{ApiError, ApiResult},
     state::AppState,
+    turns::Turn,
 };
+
+/// How long a change waits for the other copies of the service to finish theirs on the same line.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(20);
+/// Further behind than this, a line is loaded again from its latest snapshot.
+const CATCH_UP_MOST: i64 = 500;
 
 /// One step of a change: builds an operation from the workbook as the earlier steps left it.
 pub(crate) type Stage = Box<dyn FnOnce(&Workbook) -> ApiResult<Option<Op>> + Send>;
@@ -91,6 +100,8 @@ pub(crate) enum Cmd {
         reply: oneshot::Sender<ApiResult<ApplyOutcome>>,
     },
     Snapshot(oneshot::Sender<ApiResult<i64>>),
+    /// Another copy of the service saved this version.
+    CatchUp(i64, Option<oneshot::Sender<ApiResult<()>>>),
     Tick,
     Unload(oneshot::Sender<bool>),
     Stop {
@@ -106,6 +117,8 @@ struct Line {
     last_snapshot: i64,
     /// A snapshot being written in the background, and its version.
     writing: Option<(i64, tokio::task::JoinHandle<ApiResult<i64>>)>,
+    /// What is in memory is not what is saved, and loading it again failed.
+    broken: bool,
 }
 
 /// Loads a line and starts its task.
@@ -142,6 +155,7 @@ pub(crate) async fn start(app: &AppState, line_id: &str) -> ApiResult<LineHandle
         shared,
         last_snapshot: loaded.snapshot,
         writing: None,
+        broken: false,
     };
     tokio::spawn(line.run(rx));
     Ok(handle)
@@ -183,11 +197,13 @@ impl Line {
                     let res = self.snapshot_now().await;
                     let _ = reply.send(res);
                 }
-                Cmd::Tick => {
-                    if self.shared.prune_presence() {
-                        let ev = events::presence_event(&self.app, &self.shared).await;
-                        self.shared.publish(LineEvent::Presence(ev));
+                Cmd::CatchUp(head, reply) => {
+                    let res = self.catch_up(head).await;
+                    if let Some(reply) = reply {
+                        let _ = reply.send(res);
                     }
+                }
+                Cmd::Tick => {
                     if self.shared.idle_for() >= self.app.cfg.line_idle && self.try_unload().await {
                         break;
                     }
@@ -212,10 +228,24 @@ impl Line {
                     break;
                 }
             }
+            if self.broken {
+                self.leave_registry();
+                break;
+            }
         }
         // Live streams end now; viewers reconnect to the line as it opens again.
         let _ = self.shared.closed.send(true);
         tracing::debug!(line = %self.shared.line_id, "line closed");
+    }
+
+    /// The next request loads the line again.
+    fn leave_registry(&self) {
+        let mut slots = self.app.lines.inner.slots.lock().expect("slots lock");
+        if let Some(Slot::Open(h)) = slots.get(&*self.shared.line_id)
+            && Arc::ptr_eq(&h.shared, &self.shared)
+        {
+            slots.remove(&*self.shared.line_id);
+        }
     }
 
     /// Leaves the registry when nothing holds the line, saving a snapshot first.
@@ -237,16 +267,94 @@ impl Line {
         true
     }
 
-    async fn owner(&self) -> ApiResult<Uuid> {
-        let row: Option<(Uuid,)> = sqlx::query_as("select owner from sheets where id = $1")
-            .bind(&*self.shared.sheet_id)
-            .fetch_optional(&self.app.db)
-            .await?;
-        row.map(|r| r.0)
-            .ok_or_else(|| ApiError::not_found("This sheet"))
+    /// Waits until no other copy of the service is changing this line.
+    async fn turn(&self) -> ApiResult<Turn> {
+        Turn::take(&self.app.db, &format!("line:{}", self.shared.line_id), PATIENCE).await?.ok_or_else(ApiError::changed_elsewhere)
+    }
+
+    /// Applies what other copies of the service saved since, up to `head` at least, and tells the viewers here.
+    async fn catch_up(&mut self, head: i64) -> ApiResult<()> {
+        let from = self.shared.version();
+        if head <= from {
+            return Ok(());
+        }
+        if head - from > CATCH_UP_MOST {
+            return self.reload().await;
+        }
+        while self.shared.version() < head {
+            let after = self.shared.version();
+            let page = store::ops_page(&self.app, &self.shared.line_id, after, None, 100).await?;
+            let complete = !page.is_empty() && page.iter().zip(after + 1..).all(|(op, seq)| op.seq == seq);
+            let last = after + page.len() as i64;
+            let applied = if complete {
+                let guard = self.shared.state.clone().write_owned().await;
+                let replayed = blocking(move || {
+                    let mut g = guard;
+                    let ok = g.version == after
+                        && page.iter().all(|s| apply::replay(&mut g.wb, &s.op, s.staged, &s.author.to_string(), s.at).is_ok());
+                    g.version = last;
+                    g.used.lock().expect("used lock").clear();
+                    ok
+                });
+                replayed.await.unwrap_or(false)
+            } else {
+                false
+            };
+            if !applied {
+                tracing::warn!(line = %self.shared.line_id, after, "the next changes don't fit what is in memory; loading the line again");
+                return self.reload().await;
+            }
+            self.shared.version.store(last, Ordering::SeqCst);
+        }
+        // Whoever starts watching after this reads the new version first, so they miss nothing.
+        if self.shared.events.receiver_count() > 0 {
+            match events::replay_from_log(&self.app, &self.shared.line_id, from).await {
+                Ok(changes) => {
+                    let now = self.shared.version();
+                    for change in changes.into_iter().filter(|c| c["version"].as_i64().is_some_and(|v| v <= now)) {
+                        self.shared.publish(LineEvent::Change(change));
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(line = %self.shared.line_id, error = %e.message, "reading the changes of another copy failed");
+                    self.shared.publish(LineEvent::Reset);
+                }
+            }
+        }
+        Ok(())
     }
 
     async fn job(&mut self, job: Job) -> ApiResult<ApplyOutcome> {
+        let mut turn = self.turn().await?;
+        let res = self.job_in_turn(job, &mut turn).await;
+        turn.end().await;
+        res
+    }
+
+    /// Brings the line to what is saved now, and answers its sheet's owner. Nobody else changes it while the turn lasts.
+    async fn catch_up_in_turn(&mut self) -> ApiResult<Uuid> {
+        let (open, head, owner): (bool, i64, Uuid) = sqlx::query_as(
+            "select l.status = 'open', l.head, s.owner from lines l join sheets s on s.id = l.sheet_id where l.id = $1",
+        )
+        .bind(&*self.shared.line_id)
+        .fetch_optional(&self.app.db)
+        .await?
+        .ok_or_else(|| ApiError::not_found("This sheet"))?;
+        if !open {
+            return Err(ApiError::conflict(
+                "This copy is closed and cannot be changed.",
+                "Make a new copy to keep working.",
+            ));
+        }
+        self.catch_up(head).await?;
+        if self.shared.version() != head {
+            return Err(ApiError::changed_elsewhere());
+        }
+        Ok(owner)
+    }
+
+    async fn job_in_turn(&mut self, job: Job, turn: &mut Turn) -> ApiResult<ApplyOutcome> {
+        let owner = self.catch_up_in_turn().await?;
         let Job {
             author,
             kind,
@@ -262,16 +370,6 @@ impl Line {
             session,
             expected_scope,
         } = job;
-        let open: bool = sqlx::query_scalar("select status='open' from lines where id=$1")
-            .bind(&*self.shared.line_id)
-            .fetch_one(&self.app.db)
-            .await?;
-        if !open {
-            return Err(ApiError::conflict(
-                "This copy is closed and cannot be changed.",
-                "Make a new copy to keep working.",
-            ));
-        }
         if let Some(expected_scope) = expected_scope {
             let sheet = crate::perms::load_sheet(&self.app, &self.shared.sheet_id).await?
                 .ok_or_else(|| ApiError::not_found("This sheet"))?;
@@ -294,7 +392,6 @@ impl Line {
                 "Try again; it is worked out afresh from the latest version.",
             ));
         }
-        let owner = self.owner().await?;
         let at = now();
         let ctx = Ctx {
             author: author.to_string(),
@@ -306,6 +403,14 @@ impl Line {
         let Some(done) = self.apply(stages, ctx).await? else {
             if let Some(hook) = hook {
                 let mut tx = self.app.db.begin().await?;
+                let still: Option<i32> = sqlx::query_scalar("select 1 from lines where id = $1 and head = $2 and status = 'open' for no key update")
+                    .bind(&*self.shared.line_id)
+                    .bind(before)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                if still.is_none() {
+                    return Err(ApiError::changed_elsewhere());
+                }
                 hook(&mut tx, before).await?;
                 tx.commit().await?;
                 self.app.notify.wake();
@@ -322,6 +427,16 @@ impl Line {
             info,
         } = done;
         let seq = before + 1;
+        // Cells someone else changed after the version the caller was looking at.
+        let overwrites = match base_version {
+            Some(b) if b < before && !info.candidates.is_empty() => {
+                store::overwrites(&self.app, &self.shared.line_id, b, before, author, &info.candidates).await.unwrap_or_else(|e| {
+                    tracing::warn!(error = %e.message, "finding overwritten cells failed");
+                    Vec::new()
+                })
+            }
+            _ => Vec::new(),
+        };
         let meta = store::OpMeta {
             seq,
             author,
@@ -331,39 +446,32 @@ impl Line {
             undoes,
             redoes,
             staged,
+            overwrote: overwrites,
         };
-        if let Err(e) =
-            store::persist(&self.app, &self.shared, &meta, op, inverse, &info, hook).await
-        {
-            tracing::error!(line = %self.shared.line_id, error = %e.message, "saving a change failed; rebuilding the line");
-            self.reload().await;
-            return Err(e);
-        }
-        self.shared.version.store(seq, Ordering::SeqCst);
-        self.app.notify.wake();
-
-        // Cells someone else changed after the version the caller was looking at.
-        let overwrites = match base_version {
-            Some(b) if b < before && !info.candidates.is_empty() => {
-                match store::overwrites(
-                    &self.app,
-                    &self.shared.line_id,
-                    b,
-                    before,
-                    author,
-                    &info.candidates,
-                )
-                .await
-                {
-                    Ok(o) => o,
-                    Err(e) => {
-                        tracing::warn!(error = %e.message, "finding overwritten cells failed");
-                        Vec::new()
-                    }
+        if let Err(e) = store::persist(&self.app, &self.shared, &meta, op, inverse, &info, hook, turn).await {
+            // What is in memory is not what is saved. If it can't be loaded again, the line is not usable: it stays behind and
+            // the next request tries once more.
+            let error = match e {
+                store::NotSaved::Behind => {
+                    tracing::info!(line = %self.shared.line_id, seq, "another copy changed the line first");
+                    ApiError::changed_elsewhere()
                 }
+                store::NotSaved::Failed(e) => {
+                    tracing::error!(line = %self.shared.line_id, error = %e.message, "saving a change failed; rebuilding the line");
+                    e
+                }
+            };
+            self.reload().await?;
+            // The answer to a commit can get lost on its way. Then the change is there, and saying it failed would invite
+            // the caller to make it twice.
+            if self.shared.version() < seq || !store::is_saved(&self.app, &self.shared.line_id, &meta).await? {
+                return Err(error);
             }
-            _ => Vec::new(),
-        };
+        }
+        let store::OpMeta { overwrote: overwrites, .. } = meta;
+        self.shared.version.fetch_max(seq, Ordering::SeqCst);
+        crate::live::line_changed(&self.app, &self.shared.line_id, seq);
+        self.app.notify.wake();
         let mut uuids: Vec<Uuid> = vec![author];
         uuids.extend(overwrites.iter().map(|o| o.by));
         if let Some(ec) = &info.event_cells {
@@ -371,13 +479,7 @@ impl Line {
         }
         let accounts = self.app.accounts.get_map(uuids).await;
         let account = |u: &Uuid| view::account_json(accounts.get(u), *u);
-        let overwrote: Vec<Value> = overwrites
-            .iter()
-            .map(|o| {
-                json!({"tab": o.tab, "a": o.address, "by": account(&o.by), "at": crate::db::rfc3339(o.at),
-                       "before": o.before, "version": o.version})
-            })
-            .collect();
+        let overwrote: Vec<Value> = overwrites.iter().map(|o| o.json(&accounts)).collect();
 
         let mut event = json!({
             "version": seq, "by": account(&author), "at": crate::db::rfc3339(at),
@@ -441,12 +543,12 @@ impl Line {
                         Ok(Ok(done)) => Ok(Some(done)),
                         Ok(Err(fail)) => {
                             if fail.mutated {
-                                self.reload().await;
+                                self.reload().await?;
                             }
                             Err(fail.error)
                         }
                         Err(e) => {
-                            self.reload().await;
+                            self.reload().await?;
                             Err(e)
                         }
                     }
@@ -486,23 +588,26 @@ impl Line {
         done
     }
 
-    /// Rebuilds the line from what is saved (after a change failed half way, or failed to save).
-    async fn reload(&mut self) {
-        match store::load(&self.app, &self.shared.line_id).await {
-            Ok(loaded) => {
-                let old = {
-                    let mut g = self.shared.state.write().await;
-                    std::mem::replace(&mut *g, LineState::new(loaded.wb, loaded.version))
-                };
-                drop_later(old);
-                self.shared.version.store(loaded.version, Ordering::SeqCst);
-                self.last_snapshot = self.last_snapshot.max(loaded.snapshot);
-                self.shared.publish(LineEvent::Reset);
-            }
+    /// Rebuilds the line from what is saved (after a change failed half way, or failed to save, or far behind).
+    async fn reload(&mut self) -> ApiResult<()> {
+        let loaded = match store::load(&self.app, &self.shared.line_id).await {
+            Ok(loaded) => loaded,
             Err(e) => {
-                tracing::error!(line = %self.shared.line_id, error = %e.message, "rebuilding a line failed")
+                // Nobody may read or build on what is in memory now: the line closes, and the next request loads it.
+                tracing::error!(line = %self.shared.line_id, error = %e.message, "rebuilding a line failed; closing it");
+                self.broken = true;
+                return Err(e);
             }
-        }
+        };
+        let old = {
+            let mut g = self.shared.state.write().await;
+            std::mem::replace(&mut *g, LineState::new(loaded.wb, loaded.version))
+        };
+        drop_later(old);
+        self.shared.version.store(loaded.version, Ordering::SeqCst);
+        self.last_snapshot = self.last_snapshot.max(loaded.snapshot);
+        self.shared.publish(LineEvent::Reset);
+        Ok(())
     }
 
     async fn undo(
@@ -511,6 +616,20 @@ impl Line {
         redo: bool,
         base_version: Option<i64>,
         client_id: Option<String>,
+    ) -> ApiResult<ApplyOutcome> {
+        let mut turn = self.turn().await?;
+        let res = self.undo_in_turn(author, redo, base_version, client_id, &mut turn).await;
+        turn.end().await;
+        res
+    }
+
+    async fn undo_in_turn(
+        &mut self,
+        author: Uuid,
+        redo: bool,
+        base_version: Option<i64>,
+        client_id: Option<String>,
+        turn: &mut Turn,
     ) -> ApiResult<ApplyOutcome> {
         let Some(target) =
             store::undo_target(&self.app, &self.shared.line_id, author, redo).await?
@@ -546,7 +665,7 @@ impl Line {
         } else {
             job.undoes = Some(target.seq);
         }
-        self.job(job).await
+        self.job_in_turn(job, turn).await
     }
 
     /// Notes a background snapshot that finished.
@@ -590,6 +709,7 @@ impl Line {
     /// Writes a snapshot now (when the line moved on since the last one) and waits for it.
     async fn snapshot_now(&mut self) -> ApiResult<i64> {
         self.collect(true).await;
+        self.see_snapshots().await?;
         if self.shared.version() > self.last_snapshot {
             self.start_snapshot().await?;
             let (_, h) = self.writing.take().expect("just started");
@@ -606,11 +726,27 @@ impl Line {
         if self.writing.is_some() {
             return;
         }
-        if self.shared.version() - self.last_snapshot >= self.app.cfg.snapshot_every.max(1) as i64
-            && let Err(e) = self.start_snapshot().await
-        {
+        let every = self.app.cfg.snapshot_every.max(1) as i64;
+        if self.shared.version() - self.last_snapshot < every {
+            return;
+        }
+        let started = match self.see_snapshots().await {
+            Ok(()) if self.shared.version() - self.last_snapshot < every => return,
+            Ok(()) => self.start_snapshot().await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = started {
             tracing::warn!(line = %self.shared.line_id, error = %e.message, "starting a snapshot failed");
         }
+    }
+
+    /// Another copy of the service may have written a newer snapshot of this line.
+    async fn see_snapshots(&mut self) -> ApiResult<()> {
+        if self.shared.version() > self.last_snapshot {
+            let newest = store::snapshot_version_at_most(&self.app, &self.shared.line_id, self.shared.version()).await?;
+            self.last_snapshot = self.last_snapshot.max(newest.unwrap_or(0));
+        }
+        Ok(())
     }
 
     /// Saves everything before the line closes.

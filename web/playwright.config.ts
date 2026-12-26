@@ -38,16 +38,17 @@ const production = process.env.E2E_PRODUCTION === "1";
 const env = {
   APP_ID: pick("APP_ID", "calc")!,
   APP_SECRET: appSecret(),
-  ACCOUNTS_URL: pick("ACCOUNTS_URL", "http://localhost:9990")!,
-  ACCOUNTS_API_URL: pick("ACCOUNTS_API_URL", "http://127.0.0.1:9989")!,
-  APP_API_URL: useMock ? `http://127.0.0.1:${MOCK_PORT}` : pick("CALC_API_URL", pick("APP_API_URL", "http://127.0.0.1:8730"))!,
+  SILICON_ACCOUNTS_BACKEND_URL: pick("SILICON_ACCOUNTS_BACKEND_URL", "http://127.0.0.1:9989")!,
+  SILICON_CALC_BACKEND_URL: useMock ? `http://127.0.0.1:${MOCK_PORT}` : pick("SILICON_CALC_BACKEND_URL", "http://127.0.0.1:8730")!,
   SESSION_SECRET: sessionSecret,
-  PUBLIC_URL: `http://127.0.0.1:${PORT}`,
+  SILICON_CALC_URL: `http://127.0.0.1:${PORT}`,
   EXTRA_IMG_ORIGINS: pick("EXTRA_IMG_ORIGINS", "http://127.0.0.1:9994")!,
 };
 // The tests read these too (e2e/support.ts).
-process.env.E2E_BASE_URL = env.PUBLIC_URL;
-process.env.E2E_ACCOUNTS_URL = env.ACCOUNTS_URL;
+process.env.E2E_BASE_URL = env.SILICON_CALC_URL;
+process.env.E2E_BACKEND_URL = env.SILICON_CALC_BACKEND_URL;
+process.env.E2E_ACCOUNTS_BACKEND_URL = env.SILICON_ACCOUNTS_BACKEND_URL;
+process.env.E2E_ACCOUNTS_URL = pick("E2E_ACCOUNTS_URL", "http://localhost:9990");
 process.env.E2E_MESSAGING_URL = pick("MOCK_MESSAGING_URL", "http://127.0.0.1:9992");
 
 export default defineConfig({
@@ -57,7 +58,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: [["list"]],
-  use: { baseURL: env.PUBLIC_URL, headless: true, viewport: { width: 1440, height: 900 }, trace: "retain-on-failure", locale: "en-US", timezoneId: "Asia/Kolkata" },
+  use: { baseURL: env.SILICON_CALC_URL, headless: true, viewport: { width: 1440, height: 900 }, trace: "retain-on-failure", locale: "en-US", timezoneId: "Asia/Kolkata" },
   projects: [
     // Two Carbons sign in with an email code once per run; the specs continue as them (e2e/accounts.setup.ts).
     { name: "setup", testMatch: /accounts\.setup\.ts/, use: { browserName: "chromium" } },

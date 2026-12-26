@@ -95,6 +95,8 @@ export class SheetSession {
   private retryView: ReturnType<typeof setTimeout> | null = null;
   private log: LoggedChange[] = [];
   private source: EventSource | null = null;
+  /** Counts the streams asked for, so one that opens after another was asked for is dropped. */
+  private streams = 0;
   private retry = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
@@ -352,8 +354,18 @@ export class SheetSession {
       return;
     }
     this.source?.close();
+    this.source = null;
     this.live = this.retry ? "reconnecting" : "connecting";
-    const source = new EventSource(calc.eventsUrl(this.line, this.version), { withCredentials: true });
+    const stream = ++this.streams;
+    calc.openEvents(this.line, () => this.version).then(source => {
+      if (this.closed || stream !== this.streams) source.close();
+      else this.listen(source);
+    }, () => {
+      if (!this.closed && stream === this.streams) this.reconnect();
+    });
+  }
+
+  private listen(source: EventSource): void {
     this.source = source;
     source.onopen = () => {
       this.retry = 0;
@@ -361,28 +373,14 @@ export class SheetSession {
       this.notify();
     };
     source.onerror = () => {
-      if (this.source !== source) return;
-      source.close();
-      this.source = null;
-      if (this.closed) return;
-      this.live = "reconnecting";
-      this.notify();
-      // An EventSource does not expose a rejected reconnect's HTTP status.
-      void calc.getSheet(this.line.sheet).catch(failure => {
-        if (this.closed) return;
-        const error = ApiError.from(failure);
-        if (error.code === "email_required" || [401, 403, 404].includes(error.status)) {
-          this.close();
-          window.location.reload();
-        }
-      });
-      // 1 s, 2 s, 4 s … at most 15 s; the next stream starts from the last version seen.
-      const wait = Math.min(15_000, 1000 * 2 ** Math.min(this.retry, 4));
-      this.retry++;
-      if (this.retryTimer) clearTimeout(this.retryTimer);
-      this.retryTimer = setTimeout(() => this.connect(), wait);
+      if (this.source === source) this.reconnect();
     };
-    source.addEventListener("access", () => {
+    source.addEventListener("access", event => {
+      // The access token behind the stream ran out, or Accounts could not check it: a new stream has a new one.
+      if (["signed_out", "unavailable"].includes(parse<{ code: string }>(event)?.code ?? "")) {
+        if (this.source === source) this.reconnect();
+        return;
+      }
       this.close();
       window.location.reload();
     });
@@ -405,6 +403,29 @@ export class SheetSession {
     source.addEventListener("reset", () => {
       void this.resetAll();
     });
+  }
+
+  private reconnect(): void {
+    this.source?.close();
+    this.source = null;
+    if (this.closed) return;
+    this.live = "reconnecting";
+    this.notify();
+    // An EventSource does not expose a rejected reconnect's HTTP status.
+    void calc.getSheet(this.line.sheet).catch(failure => {
+      if (this.closed) return;
+      const error = ApiError.from(failure);
+      if (error.code === "email_required" || [401, 403, 404].includes(error.status)) {
+        this.close();
+        window.location.reload();
+      }
+    });
+    // 1 s, 2 s, 4 s … at most 15 s, a little different for everyone, so that a stopping server's viewers don't all come back
+    // at once. The next stream starts from the last version seen.
+    const wait = Math.min(15_000, 1000 * 2 ** Math.min(this.retry, 4)) * (0.6 + Math.random() * 0.8);
+    this.retry++;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => this.connect(), wait);
   }
 
   /** Reloads everything (the stream said too much changed to describe). */

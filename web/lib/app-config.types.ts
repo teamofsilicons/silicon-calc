@@ -52,11 +52,8 @@ export interface AppConfig {
   home: string;
   /** The primary navigation: the sidebar on wide screens, the menu sheet on phones, the ⌘K palette everywhere. */
   nav: NavItem[];
+  /** The docs and the store page are built from lib/endpoints.ts (lib/server/site.ts). */
   links: {
-    /** The app's documentation. */
-    docs: string;
-    /** The app's page in the Silicon Apps store. */
-    store: string;
     /** Where to report problems or read the source (optional). */
     source?: string;
   };

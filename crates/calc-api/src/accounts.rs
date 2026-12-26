@@ -10,7 +10,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use silicon_accounts_client::{AccountKind, AccountsClient, Jwks};
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{Mutex, OnceCell, RwLock};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ApiResult};
@@ -47,7 +47,7 @@ pub struct Accounts {
     client: Arc<AccountsClient>,
     app_id: String,
     app_secret: Arc<str>,
-    issuer: String,
+    issuer: Arc<OnceCell<String>>,
     jwks: Arc<RwLock<Jw>>,
     cache: Arc<Mutex<lru::LruCache<Uuid, (Account, Instant)>>>,
     by_id: Arc<Mutex<lru::LruCache<String, (Uuid, Instant)>>>,
@@ -61,10 +61,17 @@ pub struct TokenAccount {
     pub kind: String,
 }
 
+fn accounts_unreachable() -> ApiError {
+    ApiError::unavailable(
+        "Silicon Calc can't reach Silicon Accounts to check sign-ins right now.",
+        "Try again in a moment.",
+    )
+}
+
 impl Accounts {
-    pub fn new(api_url: &str, issuer: &str, app_id: &str, app_secret: &str, allow_http: bool) -> anyhow::Result<Self> {
+    pub fn new(backend_url: &str, app_id: &str, app_secret: &str, allow_http: bool) -> anyhow::Result<Self> {
         let client = AccountsClient::builder()
-            .base_url(api_url)
+            .base_url(backend_url)
             .allow_insecure_http(allow_http)
             .user_agent("silicon-calc")
             .timeout(Duration::from_secs(15))
@@ -73,7 +80,7 @@ impl Accounts {
             client: Arc::new(client),
             app_id: app_id.to_owned(),
             app_secret: Arc::from(app_secret),
-            issuer: issuer.to_owned(),
+            issuer: Arc::default(),
             jwks: Arc::new(RwLock::new(Jw { jwks: None, fetched: None })),
             cache: Arc::new(Mutex::new(lru::LruCache::new(NonZeroUsize::new(20_000).expect("non-zero")))),
             by_id: Arc::new(Mutex::new(lru::LruCache::new(NonZeroUsize::new(20_000).expect("non-zero")))),
@@ -92,6 +99,26 @@ impl Accounts {
         &self.app_secret
     }
 
+    /// Who the tokens must say they come from (`iss`): a name Accounts gives itself, never made from its address. Read
+    /// from its discovery document once; a failure is tried again on the next request.
+    async fn issuer(&self) -> ApiResult<&str> {
+        let issuer = self
+            .issuer
+            .get_or_try_init(|| async {
+                let found = self.client.oidc_discovery().await.map_err(|e| {
+                    tracing::warn!(error = %e, "fetching the Silicon Accounts discovery document failed");
+                    accounts_unreachable()
+                })?;
+                if found.issuer.trim().is_empty() {
+                    tracing::warn!("the Silicon Accounts discovery document names no issuer");
+                    return Err(accounts_unreachable());
+                }
+                Ok(found.issuer)
+            })
+            .await?;
+        Ok(issuer)
+    }
+
     async fn jwks(&self, force: bool) -> ApiResult<Jwks> {
         {
             let j = self.jwks.read().await;
@@ -106,10 +133,7 @@ impl Accounts {
         }
         let fresh = self.client.jwks().await.map_err(|e| {
             tracing::warn!(error = %e, "fetching the Silicon Accounts JWKS failed");
-            ApiError::unavailable(
-                "Silicon Calc can't reach Silicon Accounts to check sign-ins right now.",
-                "Try again in a moment.",
-            )
+            accounts_unreachable()
         })?;
         let mut j = self.jwks.write().await;
         j.jwks = Some(fresh.clone());
@@ -121,7 +145,7 @@ impl Accounts {
     pub async fn verify(&self, token: &str) -> ApiResult<TokenAccount> {
         let app = self.client.as_app(self.app_id.clone(), self.app_secret.to_string());
         let mut jwks = self.jwks(false).await?;
-        let mut options = silicon_accounts_client::VerifyOptions::for_app(&self.app_id).with_issuer(&self.issuer);
+        let mut options = silicon_accounts_client::VerifyOptions::for_app(&self.app_id).with_issuer(self.issuer().await?);
         options.leeway_seconds = 0;
         let claims = match silicon_accounts_client::verify_access_token(&jwks, token, &options) {
             Ok(c) => c,

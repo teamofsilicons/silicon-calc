@@ -1,3 +1,4 @@
+import { forgetAccountsPages } from "../lib/server/accounts";
 import { setRefreshStoreForTests, type Entry, type RefreshStore } from "../lib/server/refresh-store";
 
 export function memoryRefreshStore(): RefreshStore {
@@ -20,23 +21,32 @@ export const TEST_ENV: Record<string, string> = {
   NODE_ENV: "test",
   APP_ID: "calc",
   APP_SECRET: "sa_app_calc_testtesttesttesttesttest",
-  ACCOUNTS_URL: "http://localhost:9590",
-  ACCOUNTS_API_URL: "http://127.0.0.1:9589",
-  APP_API_URL: "http://127.0.0.1:8730",
+  SILICON_ACCOUNTS_BACKEND_URL: "http://127.0.0.1:9589",
+  SILICON_CALC_BACKEND_URL: "http://127.0.0.1:8730",
   SESSION_SECRET: SECRET,
-  PUBLIC_URL: "http://127.0.0.1:8731",
+  SILICON_CALC_URL: "http://127.0.0.1:8731",
 };
 
 /** Puts the test environment in place (call before the code under test reads it). */
 export function applyTestEnv(overrides: Record<string, string | undefined> = {}): void {
   const env = process.env as Record<string, string | undefined>;
-  for (const key of ["APP_ID", "APP_SECRET", "ACCOUNTS_URL", "ACCOUNTS_API_URL", "APP_API_URL", "SESSION_SECRET", "PUBLIC_URL", "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS"]) delete env[key];
+  for (const key of Object.keys(env)) if (key.startsWith("SILICON_") || ["APP_ID", "APP_SECRET", "SESSION_SECRET", "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS"].includes(key)) delete env[key];
+  forgetAccountsPages();
   Object.assign(env, TEST_ENV);
   setRefreshStoreForTests(memoryRefreshStore());
   for (const [key, value] of Object.entries(overrides)) {
     if (value === undefined) delete env[key];
     else env[key] = value;
   }
+}
+
+/** Where the stand-in Accounts' pages are: another address than its backend, as with the real one. */
+export const ACCOUNTS_PAGES = "http://localhost:9590";
+
+/** The discovery document of the stand-in Accounts, or null when `url` asks for something else. */
+export function discovery(url: string): Response | null {
+  if (!url.endsWith("/.well-known/openid-configuration")) return null;
+  return json(200, { issuer: ACCOUNTS_PAGES, authorization_endpoint: `${ACCOUNTS_PAGES}/authorize` });
 }
 
 /** Replaces global fetch for one test; returns the calls it saw and a restore function. */

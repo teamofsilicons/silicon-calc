@@ -36,7 +36,14 @@ const CELLS_VISITED_MAX: usize = 5_000_000;
 const MATCHES_PER_SHEET: i64 = 20;
 
 fn one_line(s: &str, max: usize) -> String {
-    s.chars().take(max).map(|c| if c == '\t' || c == '\n' || c == '\r' { ' ' } else { c }).collect()
+    s.chars()
+        .take(max)
+        .map(|c| match c {
+            '\t' | '\n' | '\r' => ' ',
+            '\0' => '\u{FFFD}', // Postgres' text can't hold one
+            c => c,
+        })
+        .collect()
 }
 
 /// The search text of a workbook: for each tab, each distinct piece of text a cell holds (or a formula shows), with

@@ -82,7 +82,7 @@ async fn meta(State(state): State<AppState>) -> Json<Value> {
     Json(json!({
         "app_id": state.cfg.app_id,
         "version": env!("CARGO_PKG_VERSION"),
-        "accounts_url": state.cfg.accounts_url,
+        "accounts_backend_url": state.cfg.accounts_backend_url,
         "limits": {
             "max_rows": calc_engine::addr::MAX_ROWS,
             "max_cols": calc_engine::addr::MAX_COLS,
@@ -533,6 +533,7 @@ pub async fn create_sheet(
     let title = clean_title(title)?;
     let (folder, owner) = placement(state, caller, folder_id).await?;
     let search_text = crate::search::search_text_of(wb);
+    let first = lines::store_first_snapshot(state, wb).await?;
     for _ in 0..8 {
         let id = ids::sheet();
         let mut tx = state.db.begin().await?;
@@ -552,7 +553,7 @@ pub async fn create_sheet(
         if inserted.rows_affected() == 0 {
             continue;
         }
-        lines::create_main_line(state, &mut tx, &id, caller.uuid, wb).await?;
+        lines::create_main_line(&mut tx, &id, caller.uuid, &first).await?;
         tx.commit().await?;
         return perms::sheet_access(state, Some(caller), &id).await;
     }
@@ -822,11 +823,7 @@ pub const BLOB_GRACE: Duration = Duration::from_secs(600);
 pub async fn collect_blobs(state: &AppState, keys: &[String], grace: Duration) -> Vec<(String, Removal)> {
     let mut out = Vec::new();
     for key in keys {
-        let in_use = || async {
-            let used = db::blob_keys_in_use(&state.db, std::slice::from_ref(key)).await?;
-            Ok(used.contains(key))
-        };
-        match state.blobs.remove_unused(key, grace, in_use).await {
+        match state.blobs.remove_unused(key, grace).await {
             Ok(r) => out.push((key.clone(), r)),
             Err(e) => tracing::warn!(key = %key, error = %e.message, "removing a blob failed"),
         }

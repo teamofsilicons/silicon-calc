@@ -1,0 +1,142 @@
+# The Rust tests, on ARM as in production: for every pull request and every push to main. Nothing is uploaded.
+# The image and its tests: backend.yml. Here only by hand, because of the test with two copies.
+name: Pod
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request ends its older run. On main every commit is tested.
+concurrency:
+  group: pod-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  rust:
+    name: Rust tests
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # for a pull request this is the merge, and the commit before it is what it would change
+      # A pull request that touches nothing the Rust code is built from ends here, green, so that nothing waits for it.
+      - name: Does this change the backend?
+        id: changed
+        run: |
+          backend=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            echo "$files"
+            others=$(grep -cvP '^(web|e2e|understanding|deploy)/|^docs/(?!(API|CLI)\.md$)' <<<"$files" || true)
+            if [ "$others" = 0 ]; then backend=false; fi # in any doubt the tests run
+          fi
+          echo "backend=$backend" | tee -a "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        if: steps.changed.outputs.backend == 'true'
+        with:
+          toolchain: "1.101.0" # the same as in the Dockerfile
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.changed.outputs.backend == 'true'
+        with:
+          cache-on-failure: true
+      # Writer is only for the tests of crates/confine, which open text documents. The image has just the spreadsheet part.
+      - name: Install LibreOffice, a sandbox and the pinned Python, for the tests of the converters
+        if: steps.changed.outputs.backend == 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends bubblewrap libreoffice-calc-nogui libreoffice-writer-nogui fonts-dejavu-core fonts-liberation
+          # Ubuntu blocks the namespaces of this sandbox. Only on this machine, which is thrown away after the test.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          pipx install uv==0.9.28
+          scripts/setup-runner.sh
+      - name: Start Postgres
+        if: steps.changed.outputs.backend == 'true'
+        run: |
+          docker run -d --name pg -p 127.0.0.1:5482:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18-alpine -c max_connections=300
+          for n in $(seq 60); do docker exec pg pg_isready -q -h 127.0.0.1 -U postgres && break; sleep 1; done
+      - name: Compile
+        if: steps.changed.outputs.backend == 'true'
+        run: |
+          set -o pipefail
+          cargo test --workspace --locked --no-run 2>&1 | tee compile.log
+      - name: Tests
+        if: steps.changed.outputs.backend == 'true'
+        env:
+          CALC_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5482/postgres
+        run: |
+          set -o pipefail
+          cargo test --workspace --locked --no-fail-fast 2>&1 | tee tests.log
+          # The converters once more, in the box they get in a pod.
+          CALC_CODE_SANDBOX=landlock cargo test -p calc-runner --locked --no-fail-fast 2>&1 | tee -a tests.log
+      # Only what clippy calls an error fails. Its other remarks (138 on 26 December) are in the log.
+      - name: Lint
+        if: steps.changed.outputs.backend == 'true'
+        run: |
+          set -o pipefail
+          cargo clippy --workspace --all-targets --locked 2>&1 | tee lint.log
+      - name: What failed
+        if: failure()
+        run: |
+          # The reasons as messages of this run, so that nobody has to read the whole log.
+          cat compile.log tests.log lint.log 2>/dev/null >all.log || true
+          { grep -A4 -E '^error(\[E[0-9]+\])?:' all.log | head -60; grep -A3 -E "^test .* FAILED|panicked at" all.log | head -120; } >why.log || true
+          cat why.log
+          echo "::error title=Rust tests::$(python3 -c 'print(open("why.log",errors="replace").read()[:3500].replace("%","%25").replace("\r","").replace("\n","%0A"))')"
+
+  image:
+    name: Image and its tests
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Apart, so that these 15 minutes are kept when Calc's own code doesn't compile.
+      - name: Build the packages Calc needs
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: packages
+          push: false
+          cache-from: type=gha,scope=packages
+          cache-to: type=gha,scope=packages,mode=max
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          tags: calc-server
+          cache-from: |
+            type=gha,scope=packages
+            type=gha,scope=image
+          cache-to: type=gha,scope=image,mode=max
+      - name: Test it
+        run: |
+          set -o pipefail
+          deploy/pods/test.sh calc-server 2>&1 | tee test.log
+      - name: What failed
+        if: failure()
+        run: |
+          grep -vE '^ *[0-9]+ passed|^\{' test.log | tail -c 3500 >why.log || echo "The image was not built: see the step before." >why.log
+          cat why.log
+          echo "::error title=The image::$(python3 -c 'print(open("why.log",errors="replace").read().replace("%","%25").replace("\r","").replace("\n","%0A"))')"
+      # Not needed to go live with one copy. When this passes, deploy/pod.yaml may ask for more.
+      - name: Two copies at once
+        continue-on-error: true
+        run: deploy/pods/two-copies.sh calc-server

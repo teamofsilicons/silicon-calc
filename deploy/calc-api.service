@@ -12,6 +12,7 @@ Group=calc
 EnvironmentFile=/etc/silicon-calc/api.env
 WorkingDirectory=/var/lib/silicon-calc
 ExecStartPre=/opt/silicon-calc/current/bin/calc-preflight
+ExecStartPre=/opt/silicon-calc/current/bin/calc-api migrate
 ExecStart=/opt/silicon-calc/current/bin/calc-api
 Restart=on-failure
 RestartSec=5

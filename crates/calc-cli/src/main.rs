@@ -23,6 +23,7 @@ use silicon_calc_client::{ClearWhat, Item, ThreadFilter, TransferAction};
 
 use crate::cmd_cells::Axis;
 use crate::ctx::{Ctx, Options};
+use silicon_calc_client::endpoints::{ACCOUNTS_BACKEND, CALC_BACKEND};
 use crate::error::{CliError, CliResult};
 
 /// The whole guide (docs/CLI.md), shipped inside the command so it always matches it.
@@ -85,12 +86,10 @@ struct Global {
     /// Results and errors only: no notices or suggested next steps on stderr
     #[arg(short, long, global = true)]
     quiet: bool,
-    /// The Silicon Calc service [default: the one you signed in with, then https://calc-api.teamofsilicons.com]
-    #[arg(long, global = true, env = "CALC_API_URL", value_name = "URL")]
-    api_url: Option<String>,
-    /// Silicon Accounts [default: the one you signed in with, then https://accounts.teamofsilicons.com]
-    #[arg(long, global = true, env = "CALC_ACCOUNTS_URL", value_name = "URL")]
-    accounts_url: Option<String>,
+    #[arg(long, global = true, env = CALC_BACKEND.env, value_name = "URL", help = format!("Silicon Calc's backend [default: the one you signed in with, then {}]", CALC_BACKEND.default))]
+    calc_backend_url: Option<String>,
+    #[arg(long, global = true, env = ACCOUNTS_BACKEND.env, value_name = "URL", help = format!("Silicon Accounts' backend [default: the one you signed in with, then {}]", ACCOUNTS_BACKEND.default))]
+    accounts_backend_url: Option<String>,
 }
 
 /// A sheet, and the line to act on: the main sheet, or one of its copies.
@@ -1877,7 +1876,7 @@ async fn run(ctx: &Ctx, command: Command) -> CliResult<()> {
         Command::Logout => auth::logout(ctx).await,
         Command::Whoami => auth::whoami(ctx).await,
         Command::Accounts => {
-            let value = auth::accounts(Some(ctx.api_url.clone()), Some(ctx.accounts_url.clone()));
+            let value = auth::accounts(Some(ctx.calc_backend_url.clone()), Some(ctx.accounts_backend_url.clone()))?;
             ctx.emit(&value, || auth::accounts_text(&value));
             Ok(())
         }
@@ -2659,7 +2658,10 @@ fn main() -> ExitCode {
     let json = cli.global.json;
     // `accounts` works anywhere: no home, no network, nothing written.
     if matches!(command, Command::Accounts) && crate::session::home().is_err() {
-        let value = auth::accounts(cli.global.api_url.clone(), cli.global.accounts_url.clone());
+        let value = match auth::accounts(cli.global.calc_backend_url, cli.global.accounts_backend_url) {
+            Ok(value) => value,
+            Err(e) => return report(json, &e),
+        };
         if json {
             println!(
                 "{}",
@@ -2696,8 +2698,8 @@ fn main() -> ExitCode {
     let options = Options {
         json,
         quiet: cli.global.quiet,
-        api_url: cli.global.api_url,
-        accounts_url: cli.global.accounts_url,
+        calc_backend_url: cli.global.calc_backend_url,
+        accounts_backend_url: cli.global.accounts_backend_url,
     };
     runtime.block_on(async move {
         let ctx = match Ctx::new(options) {
@@ -2776,12 +2778,12 @@ mod tests {
             "Q3",
             "A1:B2",
             "--json",
-            "--api-url",
+            "--calc-backend-url",
             "http://127.0.0.1:8770",
         ])
         .unwrap();
         assert!(cli.global.json);
-        assert_eq!(cli.global.api_url.as_deref(), Some("http://127.0.0.1:8770"));
+        assert_eq!(cli.global.calc_backend_url.as_deref(), Some("http://127.0.0.1:8770"));
         let cli = parse(&["--json", "login", "status"]).unwrap();
         assert!(cli.global.json);
         assert!(matches!(

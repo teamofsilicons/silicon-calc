@@ -88,8 +88,7 @@ trap cleanup EXIT
 # --- the stack ------------------------------------------------------------------------------------------------
 ensure_postgres
 "$ROOT/scripts/accounts-stack.sh" start
-PUBLIC_URL="$(json_get "$STACK_JSON" accounts.public_url)"
-API_URL="$(json_get "$STACK_JSON" accounts.api_url)"
+ACCOUNTS_BACKEND="$(json_get "$STACK_JSON" accounts.api_url)"
 CALC_SECRET="$(json_get "$STACK_JSON" apps.calc.app_secret)"
 
 # --- build (or pick what is built) ------------------------------------------------------------------------------
@@ -162,13 +161,15 @@ if [ -n "$API_BIN" ] && [ -x "$API_BIN" ] && { [ "$DO_JOURNEYS" = 1 ] || [ "$DO_
   mkdir -p "$BLOBS"
   runner_python=()
   if [ -x "$CALC_DEV/runner-venv/bin/python" ]; then runner_python=(CALC_RUNNER_PYTHON="$CALC_DEV/runner-venv/bin/python"); fi
+  CALC_DATABASE_URL="postgres://postgres@127.0.0.1:$CALC_PGPORT/$DB" "$API_BIN" migrate >"$LOG_DIR/migrate.log" 2>&1 \
+    || record calc-api fail "calc-api could not prepare its database (log $(rel "$LOG_DIR")/migrate.log)"
   launch calc-api "$API_BIN" env \
     CALC_BIND="127.0.0.1:$CALC_PORT" \
     CALC_DATABASE_URL="postgres://postgres@127.0.0.1:$CALC_PGPORT/$DB" \
-    CALC_ACCOUNTS_URL="$PUBLIC_URL" CALC_ACCOUNTS_API_URL="$API_URL" \
+    SILICON_ACCOUNTS_BACKEND_URL="$ACCOUNTS_BACKEND" \
     CALC_APP_ID=calc CALC_APP_SECRET="$CALC_SECRET" \
-    CALC_TING_URL="http://127.0.0.1:$TING_PORT" CALC_TING_APP_ID=ting \
-    CALC_WEB_URL="http://127.0.0.1:$WEB_PORT" CALC_BLOB_DIR="$BLOBS" \
+    SILICON_TING_BACKEND_URL="http://127.0.0.1:$TING_PORT" CALC_TING_APP_ID=ting \
+    SILICON_CALC_URL="http://127.0.0.1:$WEB_PORT" CALC_BLOB_DIR="$BLOBS" \
     CALC_LOG="${CALC_LOG:-info,sqlx=warn}" \
     ${runner_python[@]+"${runner_python[@]}"} \
     "$API_BIN"
@@ -197,7 +198,7 @@ if [ "$DO_JOURNEYS" = 1 ]; then
     say "the journeys (log: $(rel "$LOG_DIR")/journeys.log)"
     status=0
     rm -f "$RESULTS"
-    CALC_API_URL="http://127.0.0.1:$CALC_PORT" CALC_WEB_URL="http://127.0.0.1:$WEB_PORT" MOCK_TING_URL="http://127.0.0.1:$TING_PORT" \
+    SILICON_CALC_BACKEND_URL="http://127.0.0.1:$CALC_PORT" SILICON_CALC_URL="http://127.0.0.1:$WEB_PORT" MOCK_TING_URL="http://127.0.0.1:$TING_PORT" \
       CALC_CLI="$CLI_BIN" STACK_JSON="$STACK_JSON" JOURNEY_RESULTS="$RESULTS" E2E_DIR="$OUT_DIR" \
       perl -e 'alarm shift; exec @ARGV' "${E2E_TIMEOUT_SECONDS:-3600}" node "$ROOT/e2e/journeys/run.ts" ${JOURNEYS[@]+"${JOURNEYS[@]}"} 2>&1 | tee "$LOG_DIR/journeys.log" || status=$?
     if [ -f "$RESULTS" ]; then
@@ -225,13 +226,13 @@ fi
 
 # --- 3. the web app's browser specs -------------------------------------------------------------------------------
 if [ "$DO_WEB" = 1 ]; then
-  if [ -f "$ROOT/web/playwright.config.ts" ] && grep -q '"test:e2e"' "$ROOT/web/package.json" && grep -qiE 'calc|CALC_API_URL' "$ROOT/web/playwright.config.ts"; then
+  if [ -f "$ROOT/web/playwright.config.ts" ] && grep -q '"test:e2e"' "$ROOT/web/package.json" && grep -qi 'calc' "$ROOT/web/playwright.config.ts"; then
     if [ "$services_up" = 1 ]; then
       say "the web app's browser specs (log: $(rel "$LOG_DIR")/web-e2e.log)"
       secret_file="$CALC_DEV/web-session-secret"
       [ -s "$secret_file" ] || { openssl rand -base64 48 | tr -d '\n' >"$secret_file"; chmod 600 "$secret_file"; }
-      if (cd "$ROOT/web" && env TEST_STACK_JSON="$STACK_JSON" APP_ID=calc APP_SECRET="$CALC_SECRET" ACCOUNTS_URL="$PUBLIC_URL" ACCOUNTS_API_URL="$API_URL" \
-          APP_API_URL="http://127.0.0.1:$CALC_PORT" CALC_API_URL="http://127.0.0.1:$CALC_PORT" E2E_PORT="$WEB_PORT" PUBLIC_URL="http://127.0.0.1:$WEB_PORT" \
+      if (cd "$ROOT/web" && env TEST_STACK_JSON="$STACK_JSON" APP_ID=calc APP_SECRET="$CALC_SECRET" SILICON_ACCOUNTS_BACKEND_URL="$ACCOUNTS_BACKEND" \
+          E2E_ACCOUNTS_URL="$(json_get "$STACK_JSON" accounts.public_url)" SILICON_CALC_BACKEND_URL="http://127.0.0.1:$CALC_PORT" E2E_PORT="$WEB_PORT" SILICON_CALC_URL="http://127.0.0.1:$WEB_PORT" \
           SESSION_SECRET="$(cat "$secret_file")" MOCK_MESSAGING_URL="$(json_get "$STACK_JSON" accounts.mock_messaging_url)" \
           MOCK_TING_URL="http://127.0.0.1:$TING_PORT" EXTRA_IMG_ORIGINS="$(json_get "$STACK_JSON" accounts.mock_iris_url)" NEXT_TELEMETRY_DISABLED=1 \
           perl -e 'alarm shift; exec @ARGV' 1800 pnpm test:e2e) >"$LOG_DIR/web-e2e.log" 2>&1; then

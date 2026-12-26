@@ -7,8 +7,8 @@
 //   await ada.api.post('/v1/sheets', { json: { title: 'Q3' } });
 //   await analyst.cli.loginSilicon(analyst.id, analyst.stk);
 //
-// Settings: CALC_API_URL (default e2e/stack.json calc.api_url), MOCK_TING_URL (stack.json ting.url), CALC_CLI (the
-// calc binary; default target/e2e/debug/calc), CALC_WEB_URL, STACK_JSON, E2E_DIR (where journeys keep files;
+// Settings: SILICON_CALC_BACKEND_URL (default e2e/stack.json calc.api_url), MOCK_TING_URL (stack.json ting.url), CALC_CLI (the
+// calc binary; default target/e2e/debug/calc), SILICON_CALC_URL, STACK_JSON, E2E_DIR (where journeys keep files;
 // default .dev/e2e).
 
 import { mkdirSync } from 'node:fs';
@@ -76,8 +76,8 @@ export class World {
   constructor() {
     this.env = new Env();
     const s = this.env.stack;
-    this.apiUrl = (process.env.CALC_API_URL ?? s.calc.api_url).replace(/\/+$/, '');
-    this.webUrl = (process.env.CALC_WEB_URL ?? s.calc.web_url).replace(/\/+$/, '');
+    this.apiUrl = (process.env.SILICON_CALC_BACKEND_URL ?? s.calc.api_url).replace(/\/+$/, '');
+    this.webUrl = (process.env.SILICON_CALC_URL ?? s.calc.web_url).replace(/\/+$/, '');
     this.ting = new MockTing(process.env.MOCK_TING_URL ?? s.ting.url);
     this.cliBin = process.env.CALC_CLI ?? join(ROOT, 'target', 'e2e', 'debug', 'calc');
     this.dir = process.env.E2E_DIR ?? join(ROOT, '.dev', 'e2e');
@@ -101,7 +101,7 @@ export class World {
       bin: this.cliBin,
       home: join(this.dir, 'cli-homes', id.replace(/[^a-z0-9]+/gi, '-')),
       apiUrl: this.apiUrl,
-      accountsUrl: this.env.stack.accounts.public_url,
+      accountsUrl: this.env.stack.accounts.api_url,
       who: id,
     });
   }
