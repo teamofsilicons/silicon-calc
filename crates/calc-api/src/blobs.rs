@@ -60,7 +60,9 @@ pub fn is_key(key: &str) -> bool {
 /// S3 with the SDK's normal sign-in chain and region. `AWS_ENDPOINT_URL_S3` names a stand-in, which then gets the bucket
 /// in the path instead of in the host name.
 pub async fn client() -> Client {
-    let shared = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
+    // The SDK waits forever for an answer by default.
+    let timeouts = aws_config::timeout::TimeoutConfig::builder().read_timeout(Duration::from_secs(60)).build();
+    let shared = aws_config::defaults(aws_config::BehaviorVersion::latest()).timeout_config(timeouts).load().await;
     let stand_in = ["AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL"].iter().any(|v| std::env::var_os(v).is_some());
     Client::from_conf(aws_sdk_s3::config::Builder::from(&shared).force_path_style(stand_in).build())
 }
