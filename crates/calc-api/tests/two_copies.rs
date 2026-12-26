@@ -296,10 +296,18 @@ async fn an_import_waits_for_storage_however_often_it_fails() {
     let allow = |mode: u32| std::fs::set_permissions(&one.blob_dir, std::fs::Permissions::from_mode(mode)).unwrap();
     allow(0);
     worker.end().await;
-    for _ in 0..8 {
-        sqlx::query("update import_jobs set next_attempt_at = now()").execute(&one.state.db).await.unwrap();
-        calc_api::imports::work_once(&one.state).await.unwrap();
-        assert_ne!(expect(&one.get(&ada, &path).await, 200)["state"], "failed");
+    for time in 0..8 {
+        sqlx::query("update import_jobs set next_attempt_at = now() - interval '1 second'").execute(&one.state.db).await.unwrap();
+        let mut tried = false;
+        for _ in 0..200 {
+            calc_api::imports::work_once(&one.state).await.unwrap();
+            tried = sqlx::query_scalar("select state = 'queued' and next_attempt_at > now() from import_jobs").fetch_one(&one.state.db).await.unwrap();
+            if tried {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(tried, "try {time}: {}", expect(&one.get(&ada, &path).await, 200));
     }
     let tried: String = sqlx::query_scalar("select error->>'message' from import_jobs").fetch_one(&one.state.db).await.unwrap();
     assert!(tried.contains("can't reach its files"), "{tried}");
