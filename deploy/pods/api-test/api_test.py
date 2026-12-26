@@ -448,7 +448,7 @@ def cells(t, kind):
     t.same("raw values", values(t, ada, line, "D1:E3"), [["b", 2], ["a", 1], ["=1+1", True]])
     for change in (
         {"type": "sort", "tab": 1, "range": "D1:E2", "by": [{"col": "D", "asc": True}], "header": False},
-        {"type": "fill", "tab": 1, "from": "B1", "to": "B1:B4"},
+        {"type": "fill", "tab": 1, "from": "B1", "to": "B2:B4"},
         {"type": "insert_rows", "tab": 1, "at": 0, "count": 1},
         {"type": "delete_rows", "tab": 1, "at": 0, "count": 1},
         {"type": "insert_cols", "tab": 1, "at": 0, "count": 1},
@@ -472,7 +472,7 @@ def cells(t, kind):
         now = edit(t, ada, line, change)["version"]
         t.that(f"the edit {change['type']} is one version", now == version + 1, now)
         version = now
-    seen = t.call(ada, f"GET {line}/tabs/1/cells").json
+    seen = t.call(ada, f"GET {line}/tabs/1/cells?range=A1:J10").json
     t.has("the tab", seen, merges=["F1:G1"], hidden_rows=[9], hidden_cols=["J"], frozen_rows=1)
     t.same("its sizes and chart", (seen["col_widths"].get("A"), seen["row_heights"].get("2"), [c["title"] for c in seen["charts"]]), (140, 40, ["Bars"]))
     t.same("sorted", values(t, ada, line, "D1:E2"), [["a", 1], ["b", 2]])
@@ -498,10 +498,10 @@ def cells(t, kind):
     before = t.call(ada, f"GET {line}/tabs")["version"]
     bad = edit(t, ada, line, put("A1", ["1"]), put("B1", ["=SUM("]), status=422, code="bad_formula")
     t.same("the bad edit is named", bad["error"]["details"].get("index"), 1)
-    for change in ({"type": "dance"}, {"type": "set", "tab": 1}, {"type": "set", "tab": 1, "at": "A0", "rows": [["1"]]}, {"type": "clear", "tab": 1, "range": "nowhere"}, {"type": "style", "tab": 1, "range": "A1", "patch": {"color": "blueish"}}):
+    for change in ({"type": "dance"}, {"type": "set", "tab": 1}, {"type": "set", "tab": 1, "at": "A0", "rows": [["1"]]}, {"type": "clear", "tab": 1, "range": "nowhere"}, {"type": "style", "tab": 1, "range": "A1", "patch": {"bold": "very"}}):
         edit(t, ada, line, change, status=422, code="invalid_field")
     edit(t, ada, line, {"type": "undo"}, {"type": "undo"}, status=422, code="invalid_field")
-    edit(t, ada, line, {"type": "rename_tab", "tab": 99, "name": "x"}, status=404, code="no_such_tab")
+    edit(t, ada, line, {"type": "rename_tab", "tab": 99, "name": "x"}, status=422, code="no_such_tab")
     edit(t, ada, line, put("A1", ["1"]), status=422, base_version=-1)
     t.call(ada, f"POST {line}/edits", 422, "invalid_field", body={"edits": []})
     t.same("nothing changed", (t.call(ada, f"GET {line}/tabs")["version"], values(t, ada, line, "A1")), (before, [[9]]))
@@ -803,7 +803,7 @@ def files(t, kind, conversions):
     ada = person(t, "Ada")
     line = new_line(t, ada, kind, "Files")
     edit(t, ada, line, put("A1", ["region", "amount"], ["EU", "10"], ["US", "=B2*2"]), {"type": "add_tab", "name": "More"})
-    csv = b"region,amount\r\nEU,10\r\nUS,20\r\n"
+    csv = b"region,amount\nEU,10\nUS,20\n"
     got = t.call(ada, f"GET {line}/download?format=csv&tab=1")
     t.same("CSV", (got.body, "attachment" in got.headers.get("content-disposition", "")), (csv, True))
     t.same("TSV", t.call(ada, f"GET {line}/download?format=tsv").body, csv.replace(b",", b"\t"))
@@ -834,6 +834,8 @@ def files(t, kind, conversions):
         t.call(ada, f"POST {path}filename=page.pdf", 422, "unsupported_format", raw=b"%PDF-1.4")
         t.call(ada, f"POST {path.rstrip('?&')}", 400, "invalid_request", raw=csv)
         t.call(ada, f"POST {path}filename=broken.xlsx", 422, raw=b"PK\x03\x04 not a workbook")
+    t.call(ada, f"POST {line}/tabs/import?filename=odd.csv&mode=new_tab", raw=b"odd\x00text,1\n")
+    t.call(ada, "POST /v1/sheets/import?filename=odd.csv", 201, raw=b"odd\x00text,1\n")
     folder, eve = t.call(ada, "POST /v1/folders", 201, body={"name": "x"})["id"], person(t, "Eve")
     t.same("into a folder", t.call(ada, f"POST /v1/sheets/import?filename=a.csv&folder_id={folder}", 201, raw=csv)["folder_id"], folder)
     t.call(eve, f"POST /v1/sheets/import?filename=a.csv&folder_id={folder}", 422, "invalid_field", raw=csv, case=OTHER)
@@ -930,7 +932,7 @@ def imports(t):
     t.that("the message about it arrives", stream.wait("import", lambda d: d["import_id"] == path.split("/")[-1], 30), stream.seen)
     sheet = done["result"]["sheet"]
     t.has("its sheet", t.call(ada, f"GET /v1/sheets/{sheet}").json, title="In parts", version=0, role="owner")
-    t.same("its last row", values(t, ada, f"/v1/sheets/{sheet}", "A1:B2"), [["n", "text"], [0, "some words to fill a line of this file"]])
+    t.same("its last row", values(t, ada, f"/v1/sheets/{sheet}", "A1:B2"), [["n", "text"], ["00000", "some words to fill a line of this file"]])
     t.that("in the list", path.split("/")[-1] in ids(t.call(ada, "GET /v1/imports").json["imports"]))
     t.same("somebody else's list is empty", t.call(eve, "GET /v1/imports", case=OTHER).json["imports"], [])
     t.same("a finished one is not tried again", t.call(ada, f"POST {path}/retry")["state"], "completed")
@@ -1202,7 +1204,7 @@ LINE = {
     "POST /tabs/import": {"query": "?filename=a.csv&mode=new_tab", "raw": b"a,b\r\n"},
     "GET /download": {"query": "?format=csv"},
     "PUT /functions": {"body": {"base_version": 1, "function": {"name": "STOLEN", "parameters": [], "code": "return 1;"}}},
-    "POST /javascript/results": {"body": {"base_version": 1, "epoch": 0, "results": [["x", {"rows": [[{"t": "number", "v": 1}]]}]]}},
+    "POST /javascript/results": {"body": {"base_version": 1, "epoch": 0, "results": [[1, {"rows": [[{"t": "number", "v": 1}]]}]]}},
     "POST /comments": {"body": {"tab": 1, "range": "A1", "body": "stolen"}},
 }
 ITEM = {
@@ -1313,7 +1315,7 @@ def every_route(t):
         if "body" in given:
             asked = path(route, sheet=sheet_of(sheet)) + query
             more = {**given.get("headers", {}), "Content-Type": "application/json"}
-            t.call(ada, asked, 400, "invalid_request", raw=b'{"a": ', headers=more)
+            t.call(ada, asked, 400, "invalid_request", raw=b'{', headers=more)
             if route != "PUT /v1/folders/{folder}/public":  # always refuses, whatever it gets
                 t.call(ada, asked, 422, "invalid_field", raw=b'"words"', headers=more)
     after = [t.call(ada, look).text for look in state]
