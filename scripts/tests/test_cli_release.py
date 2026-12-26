@@ -130,6 +130,11 @@ class CliReleaseTests(unittest.TestCase):
                 else:
                     self.assertEqual(command[:3], ["cargo", "xwin", "build"])
                     self.assertEqual(binary.suffix, ".exe")
+        with patch.object(build.package, "native_target", return_value="windows-x86_64"):
+            command, binary, _ = build.build_command("windows-x86_64", "Windows")
+            self.assertEqual(command[:2], ["cargo", "build"])
+            self.assertEqual(command[-2:], ["--target", "x86_64-pc-windows-msvc"])
+            self.assertEqual(binary, ROOT / "target/x86_64-pc-windows-msvc/release/calc.exe")
 
 
 if __name__ == "__main__":

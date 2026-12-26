@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plan or sequentially cross-build Calc CLI releases from macOS.
+"""Plan or build Calc CLI releases: all targets from macOS, or on Linux and Windows the machine's own (as GitHub does).
 
 Defaults to a read-only plan. Pass --build after source/tests are frozen. Reuses
 the repository's single target directory; never uploads or publishes anything.
@@ -24,13 +24,13 @@ spec.loader.exec_module(package)
 TARGET = ROOT / "target"
 
 
-def build_command(target):
+def build_command(target, system="Darwin"):
     triple = package.TARGETS[target]
     if target.startswith("linux-"):
         command = ["cargo", "zigbuild"]
         cargo_target = triple + ".2.28" if triple.endswith("gnu") else triple
     elif target.startswith("windows-"):
-        command = ["cargo", "xwin", "build"]
+        command = ["cargo", "build"] if system == "Windows" else ["cargo", "xwin", "build"]
         cargo_target = triple
     else:
         command = ["cargo", "build"]
@@ -65,9 +65,12 @@ def native_smoke(binary, target, version):
         package.run([str(binary), "--help"], env=env, stdout=subprocess.DEVNULL)
         package.run([str(binary), "docs", "sharing"], env=env, stdout=subprocess.DEVNULL)
         package.run([str(binary), "accounts", "--json"], env=env, stdout=subprocess.DEVNULL)
+        status = package.run([str(binary), "login", "status", "--json"], env=env, capture_output=True, text=True)
+        if json.loads(status.stdout).get("authenticated") is not False:
+            raise ValueError("A fresh installation must start signed out")
         if list(Path(home).iterdir()):
             raise ValueError("Read-only CLI smoke unexpectedly wrote into the fresh home")
-    return {"status": "passed", "commands": ["--version", "--help", "docs sharing", "accounts --json"]}
+    return {"status": "passed", "commands": ["--version", "--help", "docs sharing", "accounts --json", "login status --json"]}
 
 
 def main():
@@ -89,22 +92,24 @@ def main():
     for target in targets:
         if package.TARGETS[target] not in installed:
             raise ValueError(f"Install Rust target first: {package.TARGETS[target]}")
-    if platform.system() != "Darwin":
-        raise ValueError("This local cross-build workflow requires macOS/Xcode")
+    system = platform.system()
+    if system != "Darwin" and targets != [package.native_target()]:
+        raise ValueError(f"Other systems than this one can only be built on macOS. Here: --target {package.native_target()}")
     tools = []
     zig = None
     if any(t.startswith("linux-") for t in targets):
         tool("cargo-zigbuild")
         zig = shutil.which("zig") or tool("python-zig", Path.home() / ".local/share/uv/tools/cargo-zigbuild/bin/python-zig")
-    if any(t.startswith("windows-") for t in targets):
+    if system != "Windows" and any(t.startswith("windows-") for t in targets):
         tool("cargo-xwin")
         tools += [str(Path(tool(name, f"/opt/homebrew/opt/{family}/bin/{name}")).parent)
                   for name, family in (("clang-cl", "llvm"), ("llvm-lib", "llvm"), ("llvm-ar", "llvm"), ("lld-link", "lld"))]
-    stripper = tool("llvm-strip", "/opt/homebrew/opt/llvm/bin/llvm-strip")
+    # The release profile strips already. This only removes what a cross-build left.
+    stripper = tool("llvm-strip", "/opt/homebrew/opt/llvm/bin/llvm-strip") if targets != [package.native_target()] else None
     plan = {"version": version, "sourceFingerprint": fingerprint, "freeBytes": shutil.disk_usage(ROOT).free,
             "binariesDirectory": str(output), "targetDirectory": str(TARGET), "targets": []}
     for target in targets:
-        command, binary, cache = build_command(target)
+        command, binary, cache = build_command(target, system)
         plan["targets"].append({"target": target, "command": command, "binary": str(binary), "cacheAlreadyExists": cache.exists()})
     print(json.dumps(plan, indent=2), flush=True)
     if not args.build:
@@ -139,8 +144,9 @@ def main():
             shutil.copyfile(source, binary)
             binary.chmod(0o755)
             # Strip only the staged copy, retaining reusable Cargo build outputs.
-            package.run([stripper, "--strip-debug", str(binary)])
-            if target.startswith("macos-"):
+            if stripper:
+                package.run([stripper, "--strip-debug", str(binary)])
+            if stripper and target.startswith("macos-"):
                 # Changing Mach-O bytes invalidates the linker ad-hoc signature.
                 package.run(["codesign", "--force", "--sign", "-", str(binary)])
             package.verify_binary(binary, target)

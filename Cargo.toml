@@ -15,8 +15,7 @@ confine = { path = "crates/confine" }
 calc-runner = { path = "crates/calc-runner" }
 calc-ting = { path = "crates/calc-ting" }
 silicon-calc-client = { path = "crates/silicon-calc-client" }
-# 0.10.0 before it is published. A normal version again before anything goes to crates.io.
-silicon-accounts-client = { git = "https://github.com/teamofsilicons/silicon-accounts", rev = "595da90ad98bf89e1e59ab2104083524ed0bb684" }
+silicon-accounts-client = "0.10.0"
 axum = { version = "0.8", features = ["ws", "macros", "multipart"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "time", "json", "macros", "migrate"] }
 tokio = { version = "1", features = ["full"] }

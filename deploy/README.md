@@ -37,7 +37,12 @@ target host. That server keeps files on its own disk, so run one API process the
 ## Downloadable CLI releases
 
 The CLI has its own version in `crates/calc-cli/Cargo.toml`. A page or API deployment
-does not publish an Apps update. After CLI/client tests pass, run
+does not publish an Apps update. A push to a branch `build/cli-VERSION` builds and tries all four
+programs on GitHub (`.github/workflows/cli.yml`) and publishes nothing. Download the four artifacts
+into one folder with a subfolder for each target, and continue with packaging below. What people
+should know goes to `docs/releases/cli-VERSION.md`.
+
+To build on a Mac instead, after CLI/client tests pass, run
 `python3 scripts/build-cli-release.py --build --binaries-dir OUTPUT` on macOS with
 the listed Rust targets, cargo-zigbuild, cargo-xwin and Xcode installed. The default
 set is macOS ARM64, Windows x64, Linux x64 and Linux ARM64. Builds record a source
