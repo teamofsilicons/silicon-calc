@@ -48,7 +48,8 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends bubblewrap libreoffice-calc-nogui fonts-dejavu-core fonts-liberation
           # Ubuntu 24.04 blocks the sandbox's namespaces. The live server allows them with Calc's own AppArmor profile.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          pipx install uv==0.14.0
+          # The live server's uv (deploy/bootstrap.sh).
+          pipx install uv==0.9.28
           scripts/setup-runner.sh
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast

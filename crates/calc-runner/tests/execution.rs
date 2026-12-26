@@ -6,7 +6,11 @@ use calc_engine::{
 use calc_runner::{Runner, RunnerConfig, SandboxMode};
 use std::path::Path;
 fn runner() -> Runner {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // Without "..": bwrap has only the folders on the way to a mount, so "crates/calc-runner/../.." is not there.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
     let mut cfg = RunnerConfig::new(root.join(".dev/runner-venv/bin/python"), SandboxMode::Auto);
     cfg.limits.threads = 2;
     Runner::new(cfg)
