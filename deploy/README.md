@@ -31,7 +31,8 @@ Things that surprise people:
 - `Caddyfile` is the whole file for a server of Calc's own. On the shared server, change only Calc's part.
 
 The files do not publish DNS, create an Accounts app, or make a release live until the installer is explicitly run on the
-target host. Use one API process: live line actors, event streams and presence are held in that process.
+target host. That server keeps files on its own disk, so run one API process there. For several copies, see
+[pods](pods/README.md).
 
 ## Downloadable CLI releases
 
@@ -145,7 +146,7 @@ SIGTERM saves open lines. Port 8730 remains on loopback behind the TLS proxy.
 
 On a failed readiness check, the installer restores the previous symlink, units, environment and Calc
 AppArmor profile, then restarts previously running services. If no Calc profile was previously loaded,
-rollback unloads only the candidate Calc profile. Database migrations are embedded in the API and run at startup;
+rollback unloads only the candidate Calc profile. Database migrations are embedded in the API and run before it starts (`calc-api migrate`);
 they are not automatically reversed. Binary rollback therefore requires compatible migrations.
 For incompatible changes, plan a separate data restore before accepting writes.
 

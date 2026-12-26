@@ -7,14 +7,42 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use crate::error::{ApiError, ApiResult};
 
-pub async fn connect(url: &str) -> anyhow::Result<PgPool> {
+static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+
+/// Connections to a database that `migrate` has prepared.
+pub async fn connect(url: &str, most: u32) -> anyhow::Result<PgPool> {
     let pool = PgPoolOptions::new()
-        .max_connections(32)
+        .max_connections(most)
         .acquire_timeout(Duration::from_secs(10))
         .connect(url)
         .await?;
-    sqlx::migrate!("../../migrations").run(&pool).await?;
+    check_migrated(&pool).await?;
     Ok(pool)
+}
+
+/// Brings the database to what this version needs. Its own command, once before an update: copies of the service that
+/// start together never race for it, and a copy that starts later never changes the tables under the others.
+pub async fn migrate(url: &str) -> anyhow::Result<()> {
+    let pool = PgPoolOptions::new().max_connections(1).connect(url).await?;
+    MIGRATIONS.run(&pool).await?;
+    pool.close().await;
+    Ok(())
+}
+
+/// Newer migrations than this version knows are fine: they only add things.
+async fn check_migrated(pool: &PgPool) -> anyhow::Result<()> {
+    let done: Vec<i64> = if sqlx::query_scalar::<_, bool>("select to_regclass('_sqlx_migrations') is not null").fetch_one(pool).await? {
+        sqlx::query_scalar("select version from _sqlx_migrations where success").fetch_all(pool).await?
+    } else {
+        Vec::new()
+    };
+    let missing: Vec<String> = MIGRATIONS
+        .iter()
+        .filter(|m| !m.migration_type.is_down_migration() && !done.contains(&m.version))
+        .map(|m| format!("{} ({})", m.version, m.description))
+        .collect();
+    anyhow::ensure!(missing.is_empty(), "the database is not ready for this version: run `calc-api migrate` first. Missing: {}", missing.join(", "));
+    Ok(())
 }
 
 /// A time as every answer shows it: RFC 3339 in UTC.
@@ -127,29 +155,48 @@ fn purge_level<'a>(
 
 /// Which of `keys` some row still points at, in any column named `blob` or ending in `_blob` (the convention for
 /// columns holding blob keys), so a blob is only removed when nothing needs it.
-pub async fn blob_keys_in_use(pool: &PgPool, keys: &[String]) -> ApiResult<HashSet<String>> {
+pub async fn blob_keys_in_use(conn: &mut PgConnection, keys: &[String]) -> ApiResult<HashSet<String>> {
     let mut used = HashSet::new();
     if keys.is_empty() {
         return Ok(used);
     }
-    let columns: Vec<(String, String)> = sqlx::query_as(
+    for (table, column) in blob_columns(conn).await? {
+        let found: Vec<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "select distinct {col} from {table} where {col} = any($1)",
+            col = quote_ident(&column)
+        )))
+        .bind(keys)
+        .fetch_all(&mut *conn)
+        .await?;
+        used.extend(found.into_iter().map(|f| f.0));
+    }
+    Ok(used)
+}
+
+/// Every blob key some row points at, once each.
+pub async fn all_blob_keys(conn: &mut PgConnection) -> ApiResult<Vec<String>> {
+    let mut keys = std::collections::BTreeSet::new();
+    for (table, column) in blob_columns(conn).await? {
+        let found: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "select distinct {col} from {table} where {col} is not null",
+            col = quote_ident(&column)
+        )))
+        .fetch_all(&mut *conn)
+        .await?;
+        keys.extend(found);
+    }
+    Ok(keys.into_iter().collect())
+}
+
+/// The columns holding blob keys, as `(table, column)`.
+async fn blob_columns(conn: &mut PgConnection) -> ApiResult<Vec<(String, String)>> {
+    Ok(sqlx::query_as(
         "select quote_ident(table_schema) || '.' || quote_ident(table_name), column_name::text
          from information_schema.columns
          where table_schema = current_schema()
            and (column_name = 'blob' or column_name like '%\\_blob' escape '\\')
            and data_type in ('text', 'character varying')",
     )
-    .fetch_all(pool)
-    .await?;
-    for (table, column) in columns {
-        let found: Vec<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "select distinct {col} from {table} where {col} = any($1)",
-            col = quote_ident(&column)
-        )))
-        .bind(keys)
-        .fetch_all(pool)
-        .await?;
-        used.extend(found.into_iter().map(|f| f.0));
-    }
-    Ok(used)
+    .fetch_all(conn)
+    .await?)
 }

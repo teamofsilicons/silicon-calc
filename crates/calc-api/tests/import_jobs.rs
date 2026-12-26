@@ -2,6 +2,7 @@ mod support;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use support::{Harness, TestAccount};
+use calc_api::turns::Turn;
 use uuid::Uuid;
 
 async fn new_job(
@@ -45,14 +46,9 @@ async fn wait(h: &Harness, who: &TestAccount, id: &str, state: &str) -> Value {
         h.get(who, &format!("/v1/imports/{id}")).await
     );
 }
-async fn hold_worker(h: &Harness) -> sqlx::PgConnection {
-    let mut conn = h.state.db.acquire().await.unwrap().detach();
-    sqlx::query("select pg_advisory_lock($1)")
-        .bind(0x43414c43494d50_i64)
-        .execute(&mut conn)
-        .await
-        .unwrap();
-    conn
+/// Takes the turn for imports, as another copy of the service would.
+async fn hold_worker(h: &Harness) -> Turn {
+    Turn::take(&h.state.db, calc_api::imports::WORKER, std::time::Duration::from_secs(10)).await.unwrap().expect("the turn")
 }
 #[tokio::test]
 async fn chunks_survive_restart_and_receipts_prevent_duplicate_sheets() {
@@ -107,7 +103,7 @@ async fn chunks_survive_restart_and_receipts_prevent_duplicate_sheets() {
         .execute(&h.state.db)
         .await
         .unwrap();
-    drop(lock);
+    lock.end().await;
     let mut restarted = h.state.clone();
     restarted.lines = calc_api::lines::Registry::new();
     calc_api::imports::work_once(&restarted).await.unwrap();
@@ -159,7 +155,7 @@ async fn completion_receipt_and_tab_changes_roll_back_together() {
     h.post(&a, &format!("/v1/imports/{id}/start"), json!({}))
         .await;
     sqlx::raw_sql("create function fail_import_receipt() returns trigger language plpgsql as $$ begin if new.state='completed' then raise exception 'simulated transaction failure'; end if; return new; end $$; create trigger fail_receipt before update on import_jobs for each row execute function fail_import_receipt();").execute(&h.state.db).await.unwrap();
-    drop(lock);
+    lock.end().await;
     calc_api::imports::work_once(&h.state).await.unwrap();
     let queued = wait(&h, &a, &id, "queued").await;
     assert!(queued["error"].is_object());
@@ -221,7 +217,7 @@ async fn destination_permissions_are_rechecked_before_processing() {
     h.post(&a, &format!("/v1/imports/{id}/start"), json!({}))
         .await;
     h.delete(&a, &format!("/v1/sheets/{sheet}")).await;
-    drop(lock);
+    lock.end().await;
     calc_api::imports::work_once(&h.state).await.unwrap();
     wait(&h, &a, &id, "failed").await;
 }

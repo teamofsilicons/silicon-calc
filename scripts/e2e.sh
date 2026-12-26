@@ -161,6 +161,8 @@ if [ -n "$API_BIN" ] && [ -x "$API_BIN" ] && { [ "$DO_JOURNEYS" = 1 ] || [ "$DO_
   mkdir -p "$BLOBS"
   runner_python=()
   if [ -x "$CALC_DEV/runner-venv/bin/python" ]; then runner_python=(CALC_RUNNER_PYTHON="$CALC_DEV/runner-venv/bin/python"); fi
+  CALC_DATABASE_URL="postgres://postgres@127.0.0.1:$CALC_PGPORT/$DB" "$API_BIN" migrate >"$LOG_DIR/migrate.log" 2>&1 \
+    || record calc-api fail "calc-api could not prepare its database (log $(rel "$LOG_DIR")/migrate.log)"
   launch calc-api "$API_BIN" env \
     CALC_BIND="127.0.0.1:$CALC_PORT" \
     CALC_DATABASE_URL="postgres://postgres@127.0.0.1:$CALC_PGPORT/$DB" \

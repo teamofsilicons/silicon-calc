@@ -1,5 +1,9 @@
 //! Lines: a sheet's main line and its copies. Each open line is one task owning its `Workbook`; it applies
 //! operations in order, writes them to `ops`, snapshots every so often, recalculates and tells viewers.
+//!
+//! Several copies of this service may have the same line open. What is in memory is only a copy of what Postgres has:
+//! opening a line brings it to `lines.head` first, a change waits for the line's turn (`turns`) and catches up before it is
+//! worked out, and saving moves `lines.head` from N to N+1 or fails. `live` tells the other copies.
 //! Routes: tabs, cells, edits, events, presence, versions, compare, restore, copies. See docs/API.md.
 //!
 //! The functions marked "contract" are called by other modules; keep their signatures.
@@ -52,8 +56,8 @@ impl Registry {
     }
 
     /// Saves every open line (on shutdown).
-    pub async fn shutdown(&self, state: &AppState) {
-        registry::shutdown(self, state).await
+    pub async fn shutdown(&self) {
+        registry::shutdown(self).await
     }
 
     /// Unloads an open line now if nothing holds it (no viewers, no handles in use), saving a snapshot first.
@@ -68,8 +72,8 @@ impl Registry {
         registry::discard(self, line_id).await
     }
 
-    /// Recheck every open reader when the sheet's public-link policy changes.
-    pub fn access_changed(&self, sheet: &str) {
+    /// Rechecks the readers this copy holds. `live::access_changed` reaches those of every copy.
+    pub(crate) fn access_changed(&self, sheet: &str) {
         for slot in self.inner.slots.lock().expect("slots lock").values() {
             if let registry::Slot::Open(handle) = slot {
                 if handle.sheet_id.as_ref() == sheet { handle.publish(LineEvent::AccessChanged); }
@@ -194,8 +198,8 @@ impl LineHandle {
         self.shared.run(job).await
     }
 
-    /// Tells everyone watching this line.
-    pub fn publish(&self, event: LineEvent) {
+    /// Tells those who watch this line on this copy. `live::tell` reaches the viewers of every copy.
+    pub(crate) fn publish(&self, event: LineEvent) {
         self.shared.publish(event);
     }
 
@@ -207,6 +211,21 @@ impl LineHandle {
     /// How many viewers are watching this line's events.
     pub fn viewers(&self) -> usize {
         self.shared.events.receiver_count()
+    }
+}
+
+pub(crate) use events::{closing, publish_presence};
+pub(crate) use registry::PRESENCE_TTL;
+
+/// The line, when someone watches it on this copy.
+pub(crate) fn watched(state: &AppState, line_id: &str) -> Option<LineHandle> {
+    registry::get_open(&state.lines, line_id).filter(|h| h.viewers() > 0)
+}
+
+/// Another copy saved `version` of this line: if someone watches it here, it catches up and they are told.
+pub(crate) fn catch_up_watched(state: &AppState, line_id: &str, version: i64) {
+    if let Some(handle) = watched(state, line_id).filter(|h| h.version() < version) {
+        let _ = handle.shared.cmds.send(task::Cmd::CatchUp(version, None));
     }
 }
 
@@ -255,18 +274,23 @@ pub fn spawn_maintenance(state: AppState) {
     registry::spawn_maintenance(state);
 }
 
-/// Contract: creates the main line of a new sheet holding `wb` (version 0), inside the caller's transaction. The
-/// sheet's search text is written with the sheet's row (`sheets::create_sheet`) and refreshed with each snapshot.
-pub async fn create_main_line(
-    state: &AppState,
-    conn: &mut sqlx::PgConnection,
-    sheet_id: &str,
-    author: Uuid,
-    wb: &Workbook,
-) -> ApiResult<()> {
-    let line = crate::ids::main_line(sheet_id);
+/// The stored first snapshot of a sheet about to be created.
+pub struct FirstSnapshot {
+    key: String,
+    bytes: i64,
+}
+
+/// Contract: stores `wb` as the first snapshot of a new sheet. Before its transaction, which then never waits for storage
+/// or for another database connection.
+pub async fn store_first_snapshot(state: &AppState, wb: &Workbook) -> ApiResult<FirstSnapshot> {
     let bytes = store::blocking_ref(|| snapshot::encode(wb));
-    let key = state.blobs.put(&bytes).await?;
+    Ok(FirstSnapshot { key: state.blobs.put(&bytes).await?, bytes: bytes.len() as i64 })
+}
+
+/// Contract: creates the main line of a new sheet (version 0), inside the caller's transaction. The sheet's search text is
+/// written with the sheet's row (`sheets::create_sheet`) and refreshed with each snapshot.
+pub async fn create_main_line(conn: &mut sqlx::PgConnection, sheet_id: &str, author: Uuid, first: &FirstSnapshot) -> ApiResult<()> {
+    let line = crate::ids::main_line(sheet_id);
     sqlx::query("insert into lines (id, sheet_id, is_main, head, created_by) values ($1, $2, true, 0, $3)")
         .bind(&line)
         .bind(sheet_id)
@@ -275,8 +299,8 @@ pub async fn create_main_line(
         .await?;
     sqlx::query("insert into snapshots (line_id, seq, blob, bytes) values ($1, 0, $2, $3)")
         .bind(&line)
-        .bind(&key)
-        .bind(bytes.len() as i64)
+        .bind(&first.key)
+        .bind(first.bytes)
         .execute(&mut *conn)
         .await?;
     Ok(())

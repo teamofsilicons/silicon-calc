@@ -44,6 +44,7 @@ async fn service_drains_on_sigterm() {
         .env("CALC_DATABASE_URL", &cfg.database_url)
         .env("SILICON_ACCOUNTS_BACKEND_URL", &cfg.accounts_backend_url)
         .env("CALC_APP_SECRET", &cfg.app_secret)
+        .env("CALC_STOP_DELAY_SECONDS", "0")
         .env("CALC_BLOB_DIR", cfg.blob_dir.join("signal-probe"))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -35,6 +35,7 @@ use crate::{Limits, RunError, SandboxMode, values::group_digits};
 pub(crate) enum Kind {
     MacOs,
     Bwrap(PathBuf),
+    Landlock,
     Off,
 }
 
@@ -57,6 +58,7 @@ impl Kind {
             }
             SandboxMode::MacOs => Self::MacOs,
             SandboxMode::Bwrap => Self::Bwrap(find_bwrap().ok_or_else(no_bwrap)?),
+            SandboxMode::Landlock => Self::Landlock,
             SandboxMode::Auto => {
                 if cfg!(target_os = "macos") {
                     Self::MacOs
@@ -78,12 +80,16 @@ impl Kind {
         match self {
             Self::MacOs => "macos",
             Self::Bwrap(_) => "bwrap",
+            Self::Landlock => "landlock",
             Self::Off => "off",
         }
     }
 
     /// Starts `/usr/bin/true` (or `/bin/true`) in the sandbox, so a sandbox that can't work here says so at once.
     fn self_test(&self) -> Result<(), RunError> {
+        if *self == Self::Landlock {
+            return Err(no_landlock());
+        }
         let truth = ["/usr/bin/true", "/bin/true"]
             .into_iter()
             .map(Path::new)
@@ -118,7 +124,7 @@ impl Kind {
                 .arg(truth)
                 .env_clear()
                 .output(),
-            Self::Off => return Ok(()),
+            Self::Landlock | Self::Off => return Ok(()),
         };
         match out {
             Ok(o) if o.status.success() => Ok(()),
@@ -153,6 +159,17 @@ fn no_bwrap() -> RunError {
     RunError::unavailable(
         "File converters can't run here: bwrap (bubblewrap), which sandboxes them on Linux, isn't installed.",
         "Install bubblewrap (apt install bubblewrap), then try again.",
+    )
+}
+
+/// The module that locks a converter in with Landlock and seccomp is made once for all our projects and isn't here yet. It
+/// takes what a `Spawn` says: what may be read, the one folder to write in, the environment and the program. LibreOffice
+/// also needs `AF_UNIX` sockets, and no converter may send signals to anything outside its own group. Until it is here,
+/// nothing starts in this mode.
+fn no_landlock() -> RunError {
+    RunError::unavailable(
+        "XLS, ODS, PDF and Numbers files can't be converted here yet: the sandbox their converters need in a container isn't part of this version.",
+        "Use XLSX, CSV, TSV, JSON or Parquet.",
     )
 }
 
@@ -226,6 +243,7 @@ pub(crate) fn run(
                 .args(&spawn.args);
             c
         }
+        Kind::Landlock => return Err(no_landlock()),
         Kind::Off => {
             let mut c = Command::new(&spawn.program);
             c.args(&spawn.args);

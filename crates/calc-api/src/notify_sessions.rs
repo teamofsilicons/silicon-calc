@@ -45,13 +45,16 @@ impl Drop for Lease {
 }
 
 async fn pass(State(state): State<AppState>, caller: Caller, OriginalUri(uri): OriginalUri, headers: HeaderMap) -> ApiResult<Json<serde_json::Value>> {
-    Ok(Json(state.passes.issue(uri.path(), Opens::Stream, Some(caller), &headers)?))
+    Ok(Json(crate::passes::issue(&state, uri.path(), Opens::Stream, Some(&caller), &headers).await?))
 }
 
 async fn events(
     State(state): State<AppState>,
     caller: Caller,
 ) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
+    if state.stopping.begun() {
+        return Err(ApiError::restarting());
+    }
     let url = state.cfg.ting_url.as_deref().ok_or_else(|| {
         ApiError::unavailable(
             "Live import notifications are unavailable.",
@@ -98,8 +101,15 @@ async fn events(
         // Register first, then ask the observer to reconcile: no backlog/live gap.
         yield Ok(Event::default().event("ready").data(json!({"session_id":session}).to_string()));
         let mut renew = tokio::time::interval_at(tokio::time::Instant::now() + Duration::from_secs(15), Duration::from_secs(15));
+        let stop = state.stopping.clone();
+        let stopping = stop.wait_closing();
+        tokio::pin!(stopping);
         loop {
             tokio::select! {
+                _ = &mut stopping => {
+                    yield Ok(crate::lines::closing());
+                    break;
+                }
                 event = receiver.next_import() => {
                     let Ok(id) = event else { break };
                     if state.accounts.verify(&caller.token).await.is_err() { break; }

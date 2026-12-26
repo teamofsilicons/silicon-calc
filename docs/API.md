@@ -261,12 +261,17 @@ A write to a protected range answers 403 `protected` naming the protection. A fo
   Events (each `data:` is JSON):
   - `change`: `{"version", "by": Account, "at", "changes": [Change], "cells": [Cell…]}` — `cells` holds the new
     contents of up to 2,000 changed cells (same shape as the cells answer), otherwise it is omitted and viewers
-    reload the ranges in `changes`. Events since `since` are replayed first (up to 1,000; beyond that a `reset`
+    reload the ranges in `changes`. `overwrote` as in the answer to edits, when the change replaced someone's newer
+    values. Events since `since` are replayed first (up to 1,000; beyond that a `reset`
     event tells the viewer to reload everything).
   - `presence`: `{"viewers": [{"account": Account, "tab": 1, "range": "B2", "client_id", "seen_at"}]}`.
   - `comment`: `{"thread": Thread}` when a thread is created, replied to, edited, resolved or reopened.
   - `copy`: `{"copy": Copy}` when a copy of this line is made, merged or deleted.
   - `ping` every 20 seconds.
+  - `closing`: `{"retry_ms": 800}`, then the stream ends: this copy of the service stops. Open the stream again after
+    that pause, with the last version you saw; another copy answers.
+- Any number of copies of the service may run. What is saved on one can be read on all at once, and viewers hear of it on
+  whichever copy holds their stream. Changes made on other copies come without `cells`.
 - `POST {line}/events/pass` → a pass for this stream (see Passes).
 - `POST {line}/presence` `{"tab": 1, "range": "B2", "client_id": "…"}` → 204 (expires after 45 seconds).
 

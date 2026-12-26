@@ -49,6 +49,9 @@ pub async fn start_with(opts: Options) -> Harness {
         app_secret: "sa_app_calc_test".into(),
         web_url: "http://127.0.0.1:8731".into(),
         blob_dir: blob_dir.clone(),
+        database_connections: 5,
+        files_bucket: None,
+        stop_delay: Duration::ZERO,
         ting_url: opts.ting_url,
         ting_app_id: "ting".into(),
         contacts_url: Some(accounts.url.clone()),
@@ -61,6 +64,7 @@ pub async fn start_with(opts: Options) -> Harness {
         line_idle: Duration::from_secs(600),
         allow_http: true,
     };
+    calc_api::db::migrate(&cfg.database_url).await.expect("migrate");
     let state = calc_api::build_state(cfg).await.expect("state");
     if opts.background {
         calc_api::start_background(&state);

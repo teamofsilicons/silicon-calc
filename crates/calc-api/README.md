@@ -72,30 +72,37 @@ in one file: [endpoints.rs](../silicon-calc-client/src/endpoints.rs).
 | --- | --- |
 | `CALC_DATABASE_URL`, `CALC_APP_SECRET` | Required: Postgres, and Calc's app secret |
 | `SILICON_ACCOUNTS_BACKEND_URL` | Silicon Accounts' backend. The issuer of its tokens is read from there |
-| `CALC_BIND` | Where it listens (`127.0.0.1:8730`) |
+| `CALC_BIND` | Where it listens (`127.0.0.1:8730`; `0.0.0.0:8080` in the image) |
 | `SILICON_CALC_URL` | The website: for links in notifications, and the only site whose pages may use a pass |
 | `SILICON_TING_BACKEND_URL`, `SILICON_CONTACTS_BACKEND_URL`, `SILICON_ORGANIZATIONS_BACKEND_URL` | The other services it calls |
 | `CALC_APP_ID`, `CALC_TING_APP_ID` | App ids at Accounts (`calc`, `ting`) |
-| `CALC_BLOB_DIR` | Where large pieces of sheets are kept |
+| `CALC_FILES_BUCKET` | The S3 bucket where large pieces of sheets are kept |
+| `CALC_BLOB_DIR` | The folder for them without a bucket. Only for one copy of the service |
+| `CALC_DATABASE_CONNECTIONS`, `CALC_THREADS`, `CALC_STOP_DELAY_SECONDS`, `CALC_LOG_FORMAT` | How one copy runs |
 | `CALC_RUNNER_PYTHON`, `CALC_CODE_SANDBOX`, `CALC_CODE_TIMEOUT_SECONDS` | The file converters |
 | `CALC_MAX_UPLOAD_BYTES`, `CALC_SNAPSHOT_EVERY`, `CALC_LINE_IDLE_SECONDS`, `CALC_LOG` | Limits and logging |
 
 ## Where data is kept
 
 - **Postgres:** accounts, folders, sheets, members, comments, every operation and the notification queue. The tables are
-  in [migrations](../../migrations), which run by themselves at start.
-- **`CALC_BLOB_DIR`:** snapshots and large operations, as files named by their content.
+  in [migrations](../../migrations). `calc-api migrate` runs them, once before an update; the service doesn't start
+  without them.
+- **`CALC_FILES_BUCKET` (or `CALC_BLOB_DIR`):** snapshots and large operations, as files named by their content.
+  `calc-api move-data` copies them from the folder to the bucket and checks them.
 
 One without the other is not a backup.
 
 ## Things that surprise people
 
-- **Run one copy of this service.** Open sheets, live viewers, presence and passes are in the memory of one process.
+- **Any number of copies may run, and any may stop at any moment.** Nothing is only in memory. How that works is in
+  [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md), Live editing; how to try it in [deploy/pods](../../deploy/pods/README.md).
+- With a folder instead of a bucket, run one copy: the others don't see its files.
+- RAND, NOW and TODAY are worked out by each copy for itself, so two copies can show different values until the next change.
 - **It never runs anyone's code.** JavaScript commands run in the browser; only their results arrive here.
 - `CALC_CODE_*` settings are about file converters. The names are older than that rule.
 - With another Accounts than the default, Ting, Contacts and Organizations have no default either, so that its tokens
   never go to ours. Without a Ting address, notifications are kept and marked as not sent. Nothing fails.
 - It stops at start if only an old Accounts setting (`CALC_ACCOUNTS_URL`) is there, and says what to rename it to.
 - Addresses must be https, except on this machine.
-- Stopping it with SIGTERM saves open sheets first. Give it time.
+- SIGTERM: it says 503 at `/readyz`, finishes what it is doing and exits within 25 seconds. Every change is saved already.
 - If Accounts can't be reached, signed-in requests fail, because every token is checked there.

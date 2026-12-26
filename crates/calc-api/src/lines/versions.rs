@@ -78,9 +78,11 @@ pub(crate) async fn state_at(
         return Ok(wb);
     }
     if let Some(h) = registry::get_open(&state.lines, line_id) {
+        // Only a saved state: a change being saved is in memory a moment before, and may still lose to another copy.
+        let shared = h.shared.clone();
         let now = h
             .shared
-            .read(move |st| (st.version == version).then(|| st.wb.clone()))
+            .read(move |st| (st.version == version && shared.version() == version).then(|| st.wb.clone()))
             .await?;
         if let Some(wb) = now {
             let wb = Arc::new(wb);

@@ -59,6 +59,23 @@ impl ApiError {
         Self::new(StatusCode::CONFLICT, "conflict", message, hint)
     }
 
+    /// Another copy of this service changed the line at the same moment. Nothing was saved.
+    pub fn changed_elsewhere() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "changed_elsewhere",
+            "The sheet was being changed by others at the same moment, so nothing of this change was saved.",
+            "Send it again.",
+        )
+    }
+
+    /// This copy of the service is stopping; another one answers.
+    pub fn restarting() -> Self {
+        let mut e = Self::unavailable("Silicon Calc is restarting.", "Try again in a moment.");
+        e.retry_after = Some(1);
+        e
+    }
+
     pub fn invalid_field(field: &str, message: impl Into<String>) -> Self {
         let message = message.into();
         Self::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid_field", message.clone(), "Fix the field and try again.")
@@ -75,6 +92,12 @@ impl ApiError {
 
     pub fn unavailable(message: impl Into<String>, hint: impl Into<String>) -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message, hint)
+    }
+
+    /// Files can't be read or stored now: the bucket doesn't answer, or refuses because rights are missing.
+    pub fn storage(err: impl std::fmt::Display) -> Self {
+        tracing::error!(error = %err, "file storage failed");
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "Silicon Calc can't reach its files right now.", "Try again in a moment.")
     }
 
     pub fn internal(err: impl std::fmt::Display) -> Self {

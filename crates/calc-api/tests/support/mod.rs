@@ -58,6 +58,7 @@ struct MockState {
 }
 
 /// The stand-in Silicon Accounts.
+#[derive(Clone)]
 pub struct MockAccounts {
     pub url: String,
     state: MockState,
@@ -373,6 +374,9 @@ impl Harness {
             app_secret: "sa_app_calc_test".into(),
             web_url: "http://127.0.0.1:8731".into(),
             blob_dir: blob_dir.clone(),
+            database_connections: 5,
+            files_bucket: None,
+            stop_delay: Duration::ZERO,
             ting_url,
             ting_app_id: "ting".into(),
             contacts_url: Some(services.clone().unwrap_or_else(|| accounts.url.clone())),
@@ -385,8 +389,22 @@ impl Harness {
             line_idle: Duration::from_secs(600),
             allow_http: true,
         };
+        calc_api::db::migrate(&cfg.database_url).await.expect("migrate");
+        Self::copy_of_service(accounts, cfg, true).await
+    }
+
+    /// A second copy of the same service: the same database and files, nothing in memory. Without `background` it never
+    /// hears from the others, as if every live message got lost.
+    pub async fn another_copy(&self, background: bool) -> Self {
+        Self::copy_of_service(self.accounts.clone(), (*self.state.cfg).clone(), background).await
+    }
+
+    async fn copy_of_service(accounts: MockAccounts, cfg: calc_api::config::Config, background: bool) -> Self {
+        let blob_dir = cfg.blob_dir.clone();
         let state = calc_api::build_state(cfg).await.expect("state");
-        calc_api::start_background(&state);
+        if background {
+            calc_api::start_background(&state);
+        }
         let app = calc_api::router(state.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await

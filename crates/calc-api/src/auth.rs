@@ -34,6 +34,10 @@ impl std::fmt::Debug for Caller {
 }
 
 impl Caller {
+    pub(crate) fn new(account: crate::accounts::TokenAccount, token: &str) -> Self {
+        Self { uuid: account.uuid, id: account.id, kind: account.kind, token: Arc::from(token), directory: Default::default(), organization: Default::default() }
+    }
+
     pub(crate) fn fresh(&self) -> Self { Self { directory: Default::default(), organization: Default::default(), ..self.clone() } }
 
     pub fn is_silicon(&self) -> bool {
@@ -117,7 +121,7 @@ async fn record_seen(state: &AppState, caller: &Caller) {
 async fn caller_from(parts: &Parts, state: &AppState) -> Result<Option<Caller>, ApiError> {
     let Some(token) = bearer(parts).or_else(|| query_token(parts)) else { return Ok(None) };
     let t = state.accounts.verify(&token).await?;
-    let caller = Caller { uuid: t.uuid, id: t.id, kind: t.kind, token: Arc::from(token.as_str()), directory: Default::default(), organization: Default::default() };
+    let caller = Caller::new(t, &token);
     record_seen(state, &caller).await;
     Ok(Some(caller))
 }

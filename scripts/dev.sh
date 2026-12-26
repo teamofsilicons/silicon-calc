@@ -130,6 +130,9 @@ ensure_database "$DB_NAME"
 runner_python=()
 if [ -x "$CALC_DEV/runner-venv/bin/python" ]; then runner_python=(CALC_RUNNER_PYTHON="$CALC_DEV/runner-venv/bin/python"); fi
 say "starting calc-api on http://127.0.0.1:$CALC_PORT (log: $(rel "$LOG_DIR")/calc-api.log)"
+CALC_DATABASE_URL="postgres://postgres@127.0.0.1:$CALC_PGPORT/$DB_NAME" "$API_BIN" migrate >"$LOG_DIR/migrate.log" 2>&1 \
+  || fail "calc-api could not prepare the database $DB_NAME (log: $(rel "$LOG_DIR")/migrate.log)" \
+    "scripts/dev.sh --fresh-db starts on an empty database (the dev sheets are lost)"
 launch calc-api "$API_BIN" env \
   CALC_BIND="127.0.0.1:$CALC_PORT" \
   CALC_DATABASE_URL="postgres://postgres@127.0.0.1:$CALC_PGPORT/$DB_NAME" \
