@@ -160,7 +160,8 @@ pub fn router(state: AppState) -> Router {
         .merge(javascript::router())
         .merge(comments::router())
         .merge(notify_preferences::router())
-        .merge(notify_sessions::router());
+        .merge(notify_sessions::router())
+        .layer(axum::extract::DefaultBodyLimit::max(error::MAX_JSON_BODY));
     Router::new()
         .route("/docs/interface-api.md", get(|| async {
             ([(axum::http::header::CONTENT_TYPE, "text/markdown; charset=utf-8")], include_str!("../../../docs/API.md"))
@@ -169,6 +170,7 @@ pub fn router(state: AppState) -> Router {
         .route("/readyz", get(ready))
         .nest("/v1", v1)
         .layer(RequestBodyLimitLayer::new(max))
+        .layer(axum::middleware::map_response(error::in_our_shape))
         .layer(axum::middleware::map_response_with_state(state.clone(), |axum::extract::State(state): axum::extract::State<AppState>, mut response: axum::response::Response| async move {
             response.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("private, no-store"));
             if state.stopping.begun() {

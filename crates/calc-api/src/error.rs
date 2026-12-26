@@ -170,7 +170,43 @@ impl ApiError {
     }
 }
 
-/// The most a JSON body may hold (files go through the raw upload routes instead).
+impl ApiError {
+    /// A request that never reached Calc's own code: too large, a broken path or query, JSON that doesn't fit, or an
+    /// address or method that doesn't exist.
+    pub fn unread(status: StatusCode, detail: &str) -> Self {
+        let detail = detail.trim().trim_end_matches('.');
+        let because = if detail.is_empty() { String::new() } else { format!(": {detail}") };
+        match status {
+            StatusCode::PAYLOAD_TOO_LARGE => {
+                Self::too_large("This request's body is larger than this call takes.", "Send less at once, or upload files through the import routes.")
+            }
+            StatusCode::NOT_FOUND => Self::new(status, "not_found", "There is nothing at this address.", "Check the address against docs/API.md."),
+            StatusCode::METHOD_NOT_ALLOWED => {
+                Self::new(status, "method_not_allowed", "This address doesn't take this method.", "Check the method against docs/API.md.")
+            }
+            StatusCode::UNPROCESSABLE_ENTITY => Self::invalid_field("body", format!("This request's body doesn't fit{because}.")),
+            _ => Self::new(status, "invalid_request", format!("This request can't be read{because}."), "Check it against docs/API.md."),
+        }
+    }
+}
+
+/// Gives answers of the web framework itself Calc's error shape. Their status stays the same.
+pub async fn in_our_shape(response: Response) -> Response {
+    use axum::http::header::{ALLOW, CONTENT_TYPE};
+    let ours = response.headers().get(CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
+    if !response.status().is_client_error() || ours {
+        return response;
+    }
+    let (parts, body) = response.into_parts();
+    let detail = axum::body::to_bytes(body, 4096).await.unwrap_or_default();
+    let mut answer = ApiError::unread(parts.status, &String::from_utf8_lossy(&detail)).into_response();
+    if let Some(allow) = parts.headers.get(ALLOW) {
+        answer.headers_mut().insert(ALLOW, allow.clone());
+    }
+    answer
+}
+
+/// The most a JSON body may hold when its route sets no limit of its own (files go through the raw upload routes instead).
 pub const MAX_JSON_BODY: usize = 16 << 20;
 
 /// A JSON request body, read leniently: any content type is accepted (so `curl -d` works) and an empty body reads
@@ -184,13 +220,10 @@ where
 {
     type Rejection = ApiError;
 
-    async fn from_request(req: axum::extract::Request, _state: &S) -> Result<Self, Self::Rejection> {
-        let bytes = axum::body::to_bytes(req.into_body(), MAX_JSON_BODY).await.map_err(|_| {
-            ApiError::too_large(
-                format!("This request's body is over {} MB, more than a JSON body may hold.", MAX_JSON_BODY >> 20),
-                "Send less at once, or upload files through the import routes.",
-            )
-        })?;
+    async fn from_request(req: axum::extract::Request, state: &S) -> Result<Self, Self::Rejection> {
+        use axum::extract::FromRequest as _;
+        // `Bytes` keeps to the route's own limit (`DefaultBodyLimit`).
+        let bytes = axum::body::Bytes::from_request(req, state).await.map_err(|e| ApiError::unread(e.status(), &e.body_text()))?;
         let text: &[u8] = if bytes.iter().all(u8::is_ascii_whitespace) { b"{}" } else { &bytes };
         serde_json::from_slice(text).map(JsonBody).map_err(|e| json_problem(&e))
     }
