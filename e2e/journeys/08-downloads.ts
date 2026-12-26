@@ -2,6 +2,9 @@
 // format that can be opened opens again as a new sheet with the same values (formulas, formatting and charts kept
 // in the formats that hold them). A file also opens as new tabs of an existing sheet or replaces a tab; one tab and
 // an old version download on their own; and the Silicon downloads and opens files with the calc command line.
+//
+// Numbers is the exception: Calc keeps formulas in it only through Apple's own app (CALC_RUNNER_NUMBERS_ENABLE=1 on a
+// Mac). Without the app, the sheet is refused as Numbers, and the tab without formulas downloads and opens again.
 
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -19,6 +22,10 @@ const KEEPS_FORMULAS: Format[] = ['xlsx', 'xls', 'ods', 'numbers'];
 const KEEPS_CHARTS: Format[] = ['xlsx', 'ods'];
 /** Formats that hold every tab, not only one. */
 const MANY_TABS: Format[] = ['xlsx', 'xls', 'ods', 'numbers', 'json'];
+/** Whether calc-api, started with the same environment, converts with Apple's Numbers app. */
+const NUMBERS_APP = process.platform === 'darwin' && process.env.CALC_RUNNER_NUMBERS_ENABLE === '1';
+/** Whether a sheet with a formula can be written to the format. */
+const holdsTheSheet = (format: Format) => format !== 'numbers' || NUMBERS_APP;
 
 const TARGETS = [['region', 'target', 'owner'], ['EU', 150000, 'Ada'], ['US', 270000, 'Grace'], ['APAC', 100000, 'Ada']];
 
@@ -92,7 +99,7 @@ export default journey('Downloads in every format, and opening every format', (j
     },
   });
 
-  for (const format of FORMATS) {
+  for (const format of FORMATS.filter(holdsTheSheet)) {
     j.check(`the sheet downloads as ${format}`, async () => {
       const a = await ada.api.raw('GET', `/v1/sheets/${sheet.id}/download`, { query: { format }, accept: '*/*', timeoutMs: 120_000 });
       assert.equal(a.status, 200, `download?format=${format} answered ${a.status}: ${a.text().slice(0, 300)}`);
@@ -116,7 +123,7 @@ export default journey('Downloads in every format, and opening every format', (j
     }, { timeoutMs: 180_000 });
   }
 
-  for (const format of OPENABLE) {
+  for (const format of OPENABLE.filter(holdsTheSheet)) {
     j.check(`a ${format} file opens again as a new sheet with the same values`, async () => {
       const file = files.get(format);
       needs(file, `the ${format} download failed, so there is nothing to open`);
@@ -139,6 +146,25 @@ export default journey('Downloads in every format, and opening every format', (j
       if (MANY_TABS.includes(format)) {
         sameGrid(await ada.api.values(s.id, tabs[1]!.id, 'A1:C4'), TARGETS, `the ${format} file's second tab`);
       }
+    }, { timeoutMs: 180_000 });
+  }
+
+  if (!NUMBERS_APP) {
+    j.check('the sheet is refused as numbers, because the file would lose its formula', async () => {
+      const e = await ada.api.refused('GET', `/v1/sheets/${sheet.id}/download`, { query: { format: 'numbers' }, accept: '*/*', timeoutMs: 120_000 }, 422, 'code_failed');
+      const said = `the refusal says ${JSON.stringify(e).slice(0, 600)}`;
+      assert.match(e.hint ?? '', /XLSX/, said);
+      assert.match(e.details?.stderr ?? '', /^ValueError: Numbers formula writing is unavailable.*download XLSX/m, said);
+    }, { timeoutMs: 180_000 });
+
+    j.check('a tab without formulas downloads as numbers and opens again with the same values', async () => {
+      const a = await ada.api.raw('GET', `/v1/sheets/${sheet.id}/download`, { query: { format: 'numbers', tab: targets }, accept: '*/*', timeoutMs: 120_000 });
+      assert.equal(a.status, 200, `answered ${a.status}: ${a.text().slice(0, 300)}`);
+      j.note(checkFormat('numbers', a.bytes));
+      const s = await ada.api.post<Sheet>('/v1/sheets/import', { query: { filename: 'targets.numbers', title: 'Round trip numbers' }, body: a.bytes, timeoutMs: 120_000 }, 201);
+      const tabs = await tabsOf(ada.api, s.id);
+      assert.equal(tabs.length, 1, `${tabs.length} tab(s): ${tabs.map((t) => t.name).join(', ')}`);
+      sameGrid(await ada.api.values(s.id, tabs[0]!.id, 'A1:C4'), TARGETS, 'the numbers file\'s values');
     }, { timeoutMs: 180_000 });
   }
 
