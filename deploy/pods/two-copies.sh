@@ -69,6 +69,7 @@ check() {
 }
 
 check wait-for-services
+for n in $(seq 60); do docker exec "$P-pg" pg_isready -q -h 127.0.0.1 -U postgres && break; [ "$n" != 60 ] || exit 1; sleep 1; done
 echo "== A copy refuses a database that isn't ready, migrate makes it ready, and can run again"
 if docker run --rm --network "$P" "${locked[@]}" "${settings[@]}" "$image" >/dev/null 2>&1; then echo "it started without migrate"; exit 1; fi
 docker run --rm --network "$P" "${locked[@]}" "${settings[@]}" "$image" migrate
