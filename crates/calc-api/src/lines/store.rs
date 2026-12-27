@@ -395,7 +395,8 @@ pub(crate) async fn is_saved(app: &AppState, line_id: &str, meta: &OpMeta) -> Ap
 }
 
 /// Writes a snapshot of `wb` (a line at `version`) and, for a main line, refreshes the sheet's search text.
-/// Answers the version it holds.
+/// Answers the version it holds, or `not_found` when the sheet was deleted forever while it was open here. Then nothing of
+/// it may be stored again.
 pub(crate) async fn write_snapshot(
     app: &AppState,
     line_id: &str,
@@ -411,14 +412,25 @@ pub(crate) async fn write_snapshot(
         (bytes, text)
     })
     .await?;
+    let there: bool = sqlx::query_scalar("select exists(select 1 from lines where id = $1)").bind(line_id).fetch_one(&app.db).await?;
+    if !there {
+        return Err(ApiError::not_found("This sheet"));
+    }
     let key = app.blobs.put(&bytes).await?;
-    sqlx::query("insert into snapshots (line_id, seq, blob, bytes) values ($1, $2, $3, $4) on conflict (line_id, seq) do nothing")
+    let saved = sqlx::query("insert into snapshots (line_id, seq, blob, bytes) values ($1, $2, $3, $4) on conflict (line_id, seq) do nothing")
         .bind(line_id)
         .bind(version)
         .bind(&key)
         .bind(bytes.len() as i64)
         .execute(&app.db)
-        .await?;
+        .await;
+    if let Err(e) = saved {
+        // No row points at the file, and nothing else would ever remove it.
+        crate::sheets::collect_blobs_later(app.clone(), vec![key]);
+        // The sheet was deleted since the look above.
+        let deleted = e.as_database_error().is_some_and(|d| d.is_foreign_key_violation());
+        return Err(if deleted { ApiError::not_found("This sheet") } else { e.into() });
+    }
     if let Some(text) = text {
         crate::search::set_search_text(app, sheet_id, &text).await?;
     }

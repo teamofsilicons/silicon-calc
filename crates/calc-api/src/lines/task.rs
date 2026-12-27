@@ -680,9 +680,7 @@ impl Line {
         let (v, h) = self.writing.take().expect("checked");
         match h.await {
             Ok(Ok(written)) => self.last_snapshot = self.last_snapshot.max(written),
-            Ok(Err(e)) => {
-                tracing::warn!(line = %self.shared.line_id, version = v, error = %e.message, "writing a snapshot failed")
-            }
+            Ok(Err(e)) => self.not_written(&e),
             Err(e) => {
                 tracing::warn!(line = %self.shared.line_id, version = v, error = %e, "writing a snapshot failed")
             }
@@ -752,7 +750,15 @@ impl Line {
     /// Saves everything before the line closes.
     async fn save(&mut self) {
         if let Err(e) = self.snapshot_now().await {
-            tracing::warn!(line = %self.shared.line_id, error = %e.message, "writing a snapshot failed");
+            self.not_written(&e);
+        }
+    }
+
+    fn not_written(&self, e: &ApiError) {
+        if e.code == "not_found" {
+            tracing::info!(line = %self.shared.line_id, "deleted forever while it was open; nothing to save");
+        } else {
+            tracing::warn!(line = %self.shared.line_id, version = self.shared.version(), error = %e.message, "writing a snapshot failed");
         }
     }
 }
