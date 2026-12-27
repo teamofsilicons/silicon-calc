@@ -4,6 +4,7 @@ name: Pod
 
 on:
   pull_request:
+    branches: [staging]
   push:
     branches: [main]
   workflow_dispatch:
