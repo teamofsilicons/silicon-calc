@@ -74,7 +74,7 @@ async fn edits_on_two_copies_are_neither_lost_nor_doubled() {
     let deaf = one.another_copy(false).await;
     let ada = one.carbon("c:ada", "Ada");
     let id = new_sheet_id(&one, &ada, "Busy", None).await;
-    let line = format!("/v1/sheets/{id}");
+    let line = format!("/sheets/{id}");
 
     // Read on every copy first, so that each has its own state in memory.
     for h in [&one, &two, &deaf] {
@@ -129,7 +129,7 @@ async fn a_copy_that_died_in_the_middle_of_a_change_blocks_nobody_for_long() {
     let two = one.another_copy(true).await;
     let ada = one.carbon("c:ada", "Ada");
     let id = new_sheet_id(&one, &ada, "Left", None).await;
-    let line = format!("/v1/sheets/{id}");
+    let line = format!("/sheets/{id}");
     expect(&set(&one, &ada, &line, "A1", "1").await, 200);
     // Its turn is still written down and nobody renews it.
     let died = sqlx::query("insert into turns (key, holder, until) values ($1, $2, now() + interval '2 seconds')")
@@ -152,7 +152,7 @@ async fn viewers_on_one_copy_see_what_happens_on_the_other_once_and_in_order() {
     let ada = one.carbon("c:ada", "Ada");
     let bob = one.silicon("si:bob", "Bob");
     let id = new_sheet_id(&one, &ada, "Watched", None).await;
-    let line = format!("/v1/sheets/{id}");
+    let line = format!("/sheets/{id}");
     share(&one, &ada, &format!("sheets/{id}"), &["si:bob"], "editor").await;
     expect(&set(&one, &ada, &line, "A1", "1").await, 200);
 
@@ -186,12 +186,12 @@ async fn viewers_on_one_copy_see_what_happens_on_the_other_once_and_in_order() {
 }
 
 async fn ask(h: &Harness, who: &TestAccount, sheet: &str) -> String {
-    let answer = h.post(who, &format!("/v1/sheets/{sheet}/events/pass"), json!({})).await;
+    let answer = h.post(who, &format!("/sheets/{sheet}/events/pass"), json!({})).await;
     expect(&answer, 200)["pass"].as_str().unwrap().to_owned()
 }
 
 async fn open(h: &Harness, sheet: &str, pass: &str) -> reqwest::Response {
-    let url = format!("{}/v1/sheets/{sheet}/events?pass={pass}", h.url);
+    let url = format!("{}/sheets/{sheet}/events?pass={pass}", h.url);
     h.http.get(url).header("origin", h.state.cfg.web_origin()).send().await.unwrap()
 }
 
@@ -230,7 +230,7 @@ async fn stopping_one_copy_sends_its_viewers_to_the_other() {
     let two = one.another_copy(true).await;
     let ada = one.carbon("c:ada", "Ada");
     let id = new_sheet_id(&one, &ada, "Stopping", None).await;
-    let line = format!("/v1/sheets/{id}");
+    let line = format!("/sheets/{id}");
     let mut watching = Viewer::open(&one, &ada, &line, 0).await;
     watching.until("presence").await;
     assert_eq!(one.http.get(format!("{}/readyz", one.url)).send().await.unwrap().status().as_u16(), 200);
@@ -255,7 +255,7 @@ async fn an_import_whose_copy_died_waits_for_its_owner_and_finishes_once() {
     let ada = one.carbon("c:ada", "Ada");
     let worker = Turn::take(&one.state.db, calc_api::imports::WORKER, Duration::from_secs(10)).await.unwrap().unwrap();
     let id = Uuid::new_v4();
-    let path = format!("/v1/imports/{id}");
+    let path = format!("/imports/{id}");
     expect(&one.put(&ada, &path, json!({"filename":"a.csv","size":4,"sheet":null})).await, 200);
     expect(&one.upload(&ada, &format!("{path}/chunks/0"), b"a\n7\n".to_vec()).await, 200);
     expect(&one.post(&ada, &format!("{path}/start"), json!({})).await, 200);
@@ -290,7 +290,7 @@ async fn only_one_file_is_converted_at_a_time_among_all_copies() {
     let two = one.another_copy(true).await;
     let ada = one.carbon("c:ada", "Ada");
     let id = new_sheet_id(&one, &ada, "Files", None).await;
-    let line = format!("/v1/sheets/{id}");
+    let line = format!("/sheets/{id}");
     expect(&set(&one, &ada, &line, "A1", "7").await, 200);
     let get = |h: &Harness, format: &str| h.http.get(format!("{}{line}/download?format={format}", h.url)).bearer_auth(&ada.token).send();
 
@@ -301,7 +301,7 @@ async fn only_one_file_is_converted_at_a_time_among_all_copies() {
         assert_eq!(get(&two, format).await.unwrap().status().as_u16(), 200, "{format} needs no converter and doesn't wait");
     }
     // Background work gives its place to another copy when this one stops, and is not lost.
-    let import = format!("/v1/imports/{}", Uuid::new_v4());
+    let import = format!("/imports/{}", Uuid::new_v4());
     let xls = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 not really a file of Excel".to_vec();
     expect(&one.put(&ada, &import, json!({"filename":"a.xls","size":xls.len(),"sheet":null})).await, 200);
     expect(&one.upload(&ada, &format!("{import}/chunks/0"), xls).await, 200);
@@ -339,7 +339,7 @@ async fn an_import_waits_for_storage_however_often_it_fails() {
     let one = Harness::start().await;
     let ada = one.carbon("c:ada", "Ada");
     let worker = Turn::take(&one.state.db, calc_api::imports::WORKER, Duration::from_secs(10)).await.unwrap().unwrap();
-    let path = format!("/v1/imports/{}", Uuid::new_v4());
+    let path = format!("/imports/{}", Uuid::new_v4());
     expect(&one.put(&ada, &path, json!({"filename":"a.csv","size":4,"sheet":null})).await, 200);
     expect(&one.upload(&ada, &format!("{path}/chunks/0"), b"a\n7\n".to_vec()).await, 200);
     expect(&one.post(&ada, &format!("{path}/start"), json!({})).await, 200);
@@ -407,7 +407,7 @@ async fn moving_the_files_checks_everything_and_can_run_again() {
     let h = Harness::start().await;
     let ada = h.carbon("c:ada", "Ada");
     let id = new_sheet_id(&h, &ada, "Moved", None).await;
-    let line = format!("/v1/sheets/{id}");
+    let line = format!("/sheets/{id}");
     expect(&set(&h, &ada, &line, "A1", "7").await, 200);
     let to = new_place(&h).await;
 

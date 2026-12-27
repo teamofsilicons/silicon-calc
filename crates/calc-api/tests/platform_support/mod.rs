@@ -125,7 +125,7 @@ pub async fn new_sheet(h: &Harness, who: &TestAccount, title: &str, folder: Opti
     if let Some(f) = folder {
         body["folder_id"] = json!(f);
     }
-    expect(&h.post(who, "/v1/sheets", body).await, 201).clone()
+    expect(&h.post(who, "/sheets", body).await, 201).clone()
 }
 
 pub async fn new_sheet_id(
@@ -151,7 +151,7 @@ pub async fn new_folder(
     if let Some(p) = parent {
         body["parent_id"] = json!(p);
     }
-    let r = h.post(who, "/v1/folders", body).await;
+    let r = h.post(who, "/folders", body).await;
     expect(&r, 201)["id"].as_str().expect("id").to_owned()
 }
 
@@ -166,7 +166,7 @@ pub async fn share(
     let r = h
         .post(
             who,
-            &format!("/v1/{item}/sharing"),
+            &format!("/{item}/sharing"),
             json!({"invite": invite, "role": role}),
         )
         .await;
@@ -175,12 +175,12 @@ pub async fn share(
 
 /// Signs in to Calc once (the first request records the account and turns its email invites into memberships).
 pub async fn sign_in(h: &Harness, who: &TestAccount) {
-    expect(&h.get(who, "/v1/me").await, 200);
+    expect(&h.get(who, "/me").await, 200);
 }
 
 /// The role `who` has on a sheet, or the status they get.
 pub async fn role_on(h: &Harness, who: &TestAccount, sheet: &str) -> Result<String, u16> {
-    let r = h.get(who, &format!("/v1/sheets/{sheet}")).await;
+    let r = h.get(who, &format!("/sheets/{sheet}")).await;
     if r.0.as_u16() == 200 {
         Ok(r.1["role"].as_str().unwrap_or("").to_owned())
     } else {

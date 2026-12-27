@@ -38,7 +38,7 @@ def request(method, url, body=None, token=None, headers=None, raw=False, timeout
 
 
 def calc(copy, method, path, body=None, who="ada", want=(200, 201, 204), **more):
-    status, answer = request(method, f"http://{host(copy)}/v1{path}", body, STATE[who]["token"], **more)
+    status, answer = request(method, f"http://{host(copy)}/{path}", body, STATE[who]["token"], **more)
     assert status in want, f"{method} {path} on copy {copy}: {status} {answer}"
     return answer
 
@@ -90,7 +90,7 @@ class Viewer(threading.Thread):
                 pick = next((c for c in self.copies if ready(c)), None)
                 if pick is None:
                     raise OSError("no copy is ready")
-                url = f"http://{host(pick)}/v1/sheets/{self.sheet}/events?since={self.last}"
+                url = f"http://{host(pick)}/sheets/{self.sheet}/events?since={self.last}"
                 req = urllib.request.Request(url, headers={"authorization": f"Bearer {STATE[self.who]['token']}"})
                 with urllib.request.urlopen(req, timeout=40) as stream:
                     self.opened += 1
@@ -184,7 +184,7 @@ def save():
     for n in range(passes):
         a, b = (1, 2) if n % 2 == 0 else (2, 1)
         ticket = calc(a, "POST", f"/sheets/{sheet}/events/pass", {})["pass"]
-        url = f"http://{host(b)}/v1/sheets/{sheet}/events?pass={ticket}"
+        url = f"http://{host(b)}/sheets/{sheet}/events?pass={ticket}"
         page = {"origin": "https://calc.example.com"}
         with urllib.request.urlopen(urllib.request.Request(url, headers=page), timeout=10) as stream:
             assert stream.status == 200 and stream.readline().startswith(b"event:")
@@ -195,7 +195,7 @@ def save():
     # Signing out ends the sign-in on every copy.
     gone = request("POST", f"{STAND_IN}/test/accounts", {"id": "c:gone", "email": "gone@example.com"})[1]
     for copy in (1, 2):
-        assert request("GET", f"http://{host(copy)}/v1/me", token=gone["token"])[0] == 200
+        assert request("GET", f"http://{host(copy)}/me", token=gone["token"])[0] == 200
     print("The same sign-in works on both copies")
 
 
@@ -277,7 +277,7 @@ def load(how, seconds, *copies):
             body = json.dumps({"edits": [{"type": "set", "tab": 1, "cells": [{"a": f"{chr(65 + column)}{row}", "input": str(row)}]}]})
             head = {"authorization": f"Bearer {STATE['ada']['token']}", "content-type": "application/json"}
             try:
-                line.request("POST", f"/v1/sheets/{sheet}/edits", body, head)
+                line.request("POST", f"/sheets/{sheet}/edits", body, head)
                 r = line.getresponse()
                 answer = json.loads(r.read())
                 if r.status != 200:
@@ -347,7 +347,7 @@ def bring_in(copy, title, content):
 
 def download(copy, sheet, kind):
     began = time.time()
-    status, content = request("GET", f"http://{host(copy)}/v1/sheets/{sheet}/download?format={kind}", token=STATE["ada"]["token"], raw=True, timeout=200)
+    status, content = request("GET", f"http://{host(copy)}/sheets/{sheet}/download?format={kind}", token=STATE["ada"]["token"], raw=True, timeout=200)
     assert status == 200, f"{kind} from copy {copy}: {status} {content[:300]}"
     assert kind != "pdf" or content.startswith(b"%PDF"), content[:100]
     return time.time() - began

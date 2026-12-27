@@ -3,8 +3,7 @@
 use std::{convert::Infallible, time::Duration};
 
 use axum::{
-    Router,
-    Json,
+    Json, Router,
     extract::{OriginalUri, State},
     http::HeaderMap,
     response::sse::{Event, KeepAlive, Sse},
@@ -22,7 +21,9 @@ use crate::{
 };
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/imports/events", get(events)).route("/imports/events/pass", post(pass))
+    Router::new()
+        .route("/imports/events", get(events))
+        .route("/imports/events/pass", post(pass))
 }
 
 struct Lease {
@@ -44,8 +45,15 @@ impl Drop for Lease {
     }
 }
 
-async fn pass(State(state): State<AppState>, caller: Caller, OriginalUri(uri): OriginalUri, headers: HeaderMap) -> ApiResult<Json<serde_json::Value>> {
-    Ok(Json(crate::passes::issue(&state, uri.path(), Opens::Stream, Some(&caller), &headers).await?))
+async fn pass(
+    State(state): State<AppState>,
+    caller: Caller,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> ApiResult<Json<serde_json::Value>> {
+    Ok(Json(
+        crate::passes::issue(&state, uri.path(), Opens::Stream, Some(&caller), &headers).await?,
+    ))
 }
 
 async fn events(

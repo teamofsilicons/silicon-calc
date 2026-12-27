@@ -147,7 +147,7 @@ switch (command) {
     let dev = readDev();
     if (dev) {
       // The stack's database may have been reset since: check that the accounts still exist.
-      const lookup = await env.calcApp().request('GET', `/v1/accounts/${encodeURIComponent(dev.carbon.uuid)}`);
+      const lookup = await env.calcApp().request('GET', `/accounts/${encodeURIComponent(dev.carbon.uuid)}`);
       if (lookup.status !== 200) {
         process.stderr.write(`accounts: ${dev.carbon.id} is gone from the stack; making new test accounts\n`);
         dev = null;

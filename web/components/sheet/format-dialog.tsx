@@ -60,7 +60,7 @@ export function FormatDialog({ kind, onClose }: { kind: FormatDialogKind; onClos
     if (!isFormat) return;
     const abort = new AbortController();
     const timer = setTimeout(() => {
-      void api.post<{ text: string; color?: string }>("/v1/formats/preview", { value: JSON.parse(sampleKey), code: format }, { signal: abort.signal })
+      void api.post<{ text: string; color?: string }>("/formats/preview", { value: JSON.parse(sampleKey), code: format }, { signal: abort.signal })
         .then(result => { if (!abort.signal.aborted) { setPreview({ ...result, format, sampleKey }); setPreviewError(""); } })
         .catch(() => { if (!abort.signal.aborted) { setPreview(null); setPreviewError("Could not load the preview. Try again."); } });
     }, 150);

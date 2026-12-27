@@ -55,7 +55,7 @@ export default journey('Downloads in every format, and opening every format', (j
   });
 
   j.step('the Carbon adds a formula and makes the header bold', async () => {
-    vImported = (await ada.api.get(`/v1/sheets/${sheet.id}/tabs`)).version;
+    vImported = (await ada.api.get(`/sheets/${sheet.id}/tabs`)).version;
     await ada.api.edit(sheet.id, [
       { type: 'set', tab, cells: [{ a: 'G1', input: 'total' }, { a: 'G2', input: '=SUM(E2:E37)' }] },
       { type: 'style', tab, range: 'A1:E1', patch: { bold: true } },
@@ -76,7 +76,7 @@ export default journey('Downloads in every format, and opening every format', (j
 
   attempt(j, 'the Carbon adds the targets as a second tab', 'opens targets.csv as a new tab: POST {line}/tabs/import', {
     first: async () => {
-      const answer = await ada.api.post(`/v1/sheets/${sheet.id}/tabs/import`, { query: { filename: 'targets.csv', mode: 'new_tab' }, body: readFileSync(TARGETS_FILE), contentType: 'text/csv' });
+      const answer = await ada.api.post(`/sheets/${sheet.id}/tabs/import`, { query: { filename: 'targets.csv', mode: 'new_tab' }, body: readFileSync(TARGETS_FILE), contentType: 'text/csv' });
       assert.ok(Array.isArray(answer.tabs), 'the answer lists the tabs');
       return null;
     },
@@ -95,13 +95,13 @@ export default journey('Downloads in every format, and opening every format', (j
       targets = tabs[1]!.id;
       targetsName = tabs[1]!.name;
       sameGrid(await ada.api.values(sheet.id, targets, 'A1:C4'), TARGETS, 'the targets tab');
-      await ada.api.post(`/v1/sheets/${sheet.id}/sharing`, { json: { invite: [si.id], role: 'viewer', notify: false } });
+      await ada.api.post(`/sheets/${sheet.id}/sharing`, { json: { invite: [si.id], role: 'viewer', notify: false } });
     },
   });
 
   for (const format of FORMATS.filter(holdsTheSheet)) {
     j.check(`the sheet downloads as ${format}`, async () => {
-      const a = await ada.api.raw('GET', `/v1/sheets/${sheet.id}/download`, { query: { format }, accept: '*/*', timeoutMs: 120_000 });
+      const a = await ada.api.raw('GET', `/sheets/${sheet.id}/download`, { query: { format }, accept: '*/*', timeoutMs: 120_000 });
       assert.equal(a.status, 200, `download?format=${format} answered ${a.status}: ${a.text().slice(0, 300)}`);
       const cd = a.headers.get('content-disposition') ?? '';
       assert.match(cd, /attachment/, `Content-Disposition: ${cd}`);
@@ -127,7 +127,7 @@ export default journey('Downloads in every format, and opening every format', (j
     j.check(`a ${format} file opens again as a new sheet with the same values`, async () => {
       const file = files.get(format);
       needs(file, `the ${format} download failed, so there is nothing to open`);
-      const s = await ada.api.post<Sheet>('/v1/sheets/import', { query: { filename: `round-trip.${format}`, title: `Round trip ${format}` }, body: readFileSync(file!), timeoutMs: 120_000 }, 201);
+      const s = await ada.api.post<Sheet>('/sheets/import', { query: { filename: `round-trip.${format}`, title: `Round trip ${format}` }, body: readFileSync(file!), timeoutMs: 120_000 }, 201);
       const tabs = await tabsOf(ada.api, s.id);
       assert.equal(tabs.length, MANY_TABS.includes(format) ? 2 : 1, `${tabs.length} tab(s): ${tabs.map((t) => t.name).join(', ')}`);
       const values = await ada.api.values(s.id, tabs[0]!.id, 'A1:E37');
@@ -151,17 +151,17 @@ export default journey('Downloads in every format, and opening every format', (j
 
   if (!NUMBERS_APP) {
     j.check('the sheet is refused as numbers, because the file would lose its formula', async () => {
-      const e = await ada.api.refused('GET', `/v1/sheets/${sheet.id}/download`, { query: { format: 'numbers' }, accept: '*/*', timeoutMs: 120_000 }, 422, 'code_failed');
+      const e = await ada.api.refused('GET', `/sheets/${sheet.id}/download`, { query: { format: 'numbers' }, accept: '*/*', timeoutMs: 120_000 }, 422, 'code_failed');
       const said = `the refusal says ${JSON.stringify(e).slice(0, 600)}`;
       assert.match(e.hint ?? '', /XLSX/, said);
       assert.match(e.details?.stderr ?? '', /^ValueError: Numbers formula writing is unavailable.*download XLSX/m, said);
     }, { timeoutMs: 180_000 });
 
     j.check('a tab without formulas downloads as numbers and opens again with the same values', async () => {
-      const a = await ada.api.raw('GET', `/v1/sheets/${sheet.id}/download`, { query: { format: 'numbers', tab: targets }, accept: '*/*', timeoutMs: 120_000 });
+      const a = await ada.api.raw('GET', `/sheets/${sheet.id}/download`, { query: { format: 'numbers', tab: targets }, accept: '*/*', timeoutMs: 120_000 });
       assert.equal(a.status, 200, `answered ${a.status}: ${a.text().slice(0, 300)}`);
       j.note(checkFormat('numbers', a.bytes));
-      const s = await ada.api.post<Sheet>('/v1/sheets/import', { query: { filename: 'targets.numbers', title: 'Round trip numbers' }, body: a.bytes, timeoutMs: 120_000 }, 201);
+      const s = await ada.api.post<Sheet>('/sheets/import', { query: { filename: 'targets.numbers', title: 'Round trip numbers' }, body: a.bytes, timeoutMs: 120_000 }, 201);
       const tabs = await tabsOf(ada.api, s.id);
       assert.equal(tabs.length, 1, `${tabs.length} tab(s): ${tabs.map((t) => t.name).join(', ')}`);
       sameGrid(await ada.api.values(s.id, tabs[0]!.id, 'A1:C4'), TARGETS, 'the numbers file\'s values');
@@ -172,32 +172,32 @@ export default journey('Downloads in every format, and opening every format', (j
     const file = files.get('xlsx');
     needs(file, 'the xlsx download failed');
     const before = (await tabsOf(ada.api, sheet.id)).length;
-    const r = await ada.api.post(`/v1/sheets/${sheet.id}/tabs/import`, { query: { filename: 'more.xlsx', mode: 'new_tab' }, body: readFileSync(file!) });
+    const r = await ada.api.post(`/sheets/${sheet.id}/tabs/import`, { query: { filename: 'more.xlsx', mode: 'new_tab' }, body: readFileSync(file!) });
     assert.equal(r.tabs.length, before + 2, 'both of the file\'s tabs were added');
   });
 
   j.check('a file replaces one tab\'s contents', async () => {
     const csv = 'region,target,owner\nEU,160000,Ada\nUS,280000,Grace\nAPAC,110000,Ada\nLATAM,50000,Grace\n';
-    await ada.api.post(`/v1/sheets/${sheet.id}/tabs/import`, { query: { filename: 'targets-v2.csv', mode: 'replace', tab: targets }, body: Buffer.from(csv), contentType: 'text/csv' });
+    await ada.api.post(`/sheets/${sheet.id}/tabs/import`, { query: { filename: 'targets-v2.csv', mode: 'replace', tab: targets }, body: Buffer.from(csv), contentType: 'text/csv' });
     const values = await ada.api.values(sheet.id, targets, 'A1:C5');
     sameGrid(values, [['region', 'target', 'owner'], ['EU', 160000, 'Ada'], ['US', 280000, 'Grace'], ['APAC', 110000, 'Ada'], ['LATAM', 50000, 'Grace']], 'the replaced tab');
   });
 
   j.check('one tab downloads on its own', async () => {
-    const a = await ada.api.raw('GET', `/v1/sheets/${sheet.id}/download`, { query: { format: 'csv', tab: targets }, accept: '*/*' });
+    const a = await ada.api.raw('GET', `/sheets/${sheet.id}/download`, { query: { format: 'csv', tab: targets }, accept: '*/*' });
     assert.equal(a.status, 200, `answered ${a.status}: ${a.text().slice(0, 200)}`);
     assert.match(a.text(), /^region,target,owner/);
   });
 
   j.check('an old version downloads as it was', async () => {
-    const a = await ada.api.raw('GET', `/v1/sheets/${sheet.id}/download`, { query: { format: 'csv', version: vImported }, accept: '*/*' });
+    const a = await ada.api.raw('GET', `/sheets/${sheet.id}/download`, { query: { format: 'csv', version: vImported }, accept: '*/*' });
     assert.equal(a.status, 200, `answered ${a.status}: ${a.text().slice(0, 200)}`);
     const rows = parseDelimited(a.text());
     assert.equal(rows[0]!.length, 5, 'before the total was added, five columns');
   });
 
   j.check('the JSON download carries formulas when asked', async () => {
-    const a = await ada.api.raw('GET', `/v1/sheets/${sheet.id}/download`, { query: { format: 'json', formulas: true }, accept: '*/*' });
+    const a = await ada.api.raw('GET', `/sheets/${sheet.id}/download`, { query: { format: 'json', formulas: true }, accept: '*/*' });
     assert.equal(a.status, 200, `answered ${a.status}: ${a.text().slice(0, 200)}`);
     const v = JSON.parse(a.text());
     const g2 = v.tabs[0].rows[1][6];
@@ -220,7 +220,7 @@ export default journey('Downloads in every format, and opening every format', (j
     const made = await si.cli.json(['import', SALES_FILE, '--title', 'Opened by the Silicon']);
     const id = made.id ?? made.sheet?.id;
     assert.ok(id, `calc import answered ${JSON.stringify(made).slice(0, 200)}`);
-    const s = await si.api.get<Sheet>(`/v1/sheets/${id}`);
+    const s = await si.api.get<Sheet>(`/sheets/${id}`);
     assert.equal(s.owner.uuid, si.uuid, 'the Silicon owns what it opened');
     sameGrid(await si.api.values(id, s.tabs![0]!.id, 'A1:E37'), salesGrid(), 'the opened file');
   });
@@ -228,7 +228,7 @@ export default journey('Downloads in every format, and opening every format', (j
   j.check('a PDF can\'t be opened (download only)', async () => {
     const file = files.get('pdf');
     needs(file, 'the pdf download failed');
-    const r = await ada.api.raw('POST', '/v1/sheets/import', { query: { filename: 'sales.pdf' }, body: readFileSync(file!) });
+    const r = await ada.api.raw('POST', '/sheets/import', { query: { filename: 'sales.pdf' }, body: readFileSync(file!) });
     assert.ok([400, 415, 422].includes(r.status), `opening a PDF answered ${r.status}`);
     const e = r.json()?.error;
     assert.ok(e?.message && e?.hint, `the refusal says why and what to do (${r.text().slice(0, 200)})`);

@@ -69,7 +69,7 @@ def routes(source):
         if helper:
             body = text.index("{", text.index("->", helper.start()))
             text = text[: helper.start()] + text[body + len(balanced(text, body)) + 2 :]
-        prefix = "" if file == source / "lib.rs" else "/v1"
+        prefix = ""
         for call in re.finditer(r"(\.route|\bboth)\s*\(", text):
             args = arguments(balanced(text, call.end() - 1))
             args = args[1:] if call[1] == "both" else args

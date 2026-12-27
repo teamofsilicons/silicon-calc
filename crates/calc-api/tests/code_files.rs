@@ -11,15 +11,15 @@ async fn browser_results_are_literal_versioned_and_never_executed() {
     let (status, sheet) = h
         .upload(
             &owner,
-            "/v1/sheets/import?filename=Sales.csv",
+            "/sheets/import?filename=Sales.csv",
             b"region,amount\nEU,10\nUS,20\n".to_vec(),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{sheet}");
     let id = sheet["id"].as_str().unwrap();
     let tab = sheet["tabs"][0]["id"].clone();
-    let path = format!("/v1/sheets/{id}");
-    let (status, search) = h.get(&owner, "/v1/search?q=EU").await;
+    let path = format!("/sheets/{id}");
+    let (status, search) = h.get(&owner, "/search?q=EU").await;
     assert_eq!(status, StatusCode::OK, "{search}");
     assert!(
         search["results"]
@@ -117,11 +117,11 @@ async fn browser_result_validation_rejects_legacy_runtimes_and_malformed_cells()
     let (_, sheet) = h
         .upload(
             &owner,
-            "/v1/sheets/import?filename=data.csv",
+            "/sheets/import?filename=data.csv",
             b"a\n1\n".to_vec(),
         )
         .await;
-    let path = format!("/v1/sheets/{}", sheet["id"].as_str().unwrap());
+    let path = format!("/sheets/{}", sheet["id"].as_str().unwrap());
     let body = json!({"code":"return [[1]]", "base_version":sheet["version"],"inputs":[sheet["tabs"][0]["id"]],
         "columns":["a"],"rows":[[1]],"into":{"new_tab":"Result"}});
     for (field, value) in [
@@ -166,11 +166,11 @@ async fn browser_result_commit_respects_protection_for_writes_and_replacement() 
     let (_, sheet) = h
         .upload(
             &owner,
-            "/v1/sheets/import?filename=data.csv",
+            "/sheets/import?filename=data.csv",
             b"a\n1\n".to_vec(),
         )
         .await;
-    let path = format!("/v1/sheets/{}", sheet["id"].as_str().unwrap());
+    let path = format!("/sheets/{}", sheet["id"].as_str().unwrap());
     let tab = sheet["tabs"][0]["id"].clone();
     let (status, share) = h
         .post(
@@ -199,7 +199,7 @@ async fn download_version_and_replace_import_are_versioned() {
     let (_, sheet) = h
         .upload(
             &owner,
-            "/v1/sheets/import?filename=data.csv",
+            "/sheets/import?filename=data.csv",
             b"a,b\n1,2\n".to_vec(),
         )
         .await;
@@ -208,7 +208,7 @@ async fn download_version_and_replace_import_are_versioned() {
     let (status, changed) = h
         .upload(
             &owner,
-            &format!("/v1/sheets/{id}/tabs/import?filename=updated.csv&mode=replace&tab={tab}"),
+            &format!("/sheets/{id}/tabs/import?filename=updated.csv&mode=replace&tab={tab}"),
             b"a,b\n8,9\n".to_vec(),
         )
         .await;
@@ -218,7 +218,7 @@ async fn download_version_and_replace_import_are_versioned() {
         let (status, bytes) = h
             .download(
                 &owner,
-                &format!("/v1/sheets/{id}/download?format=csv{version}"),
+                &format!("/sheets/{id}/download?format=csv{version}"),
             )
             .await;
         assert_eq!(status, StatusCode::OK);
@@ -233,14 +233,14 @@ async fn imported_notes_keep_author_text_and_blank_cell_anchor() {
     let (status, sheet) = h
         .upload(
             &owner,
-            "/v1/sheets/import?filename=notes.xlsx",
+            "/sheets/import?filename=notes.xlsx",
             include_bytes!("files_fixtures/blank-cell-note.xlsx").to_vec(),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{sheet}");
     assert_eq!(sheet["version"], 1);
     let id = sheet["id"].as_str().unwrap();
-    let (status, notes) = h.get(&owner, &format!("/v1/sheets/{id}/comments")).await;
+    let (status, notes) = h.get(&owner, &format!("/sheets/{id}/comments")).await;
     assert_eq!(status, StatusCode::OK, "{notes}");
     let text = notes.to_string();
     assert!(text.contains("Ada: Keep this blank-cell note."), "{notes}");

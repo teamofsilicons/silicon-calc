@@ -151,13 +151,13 @@ async fn detail(State(f): State<Fixture>, headers: HeaderMap) -> ResultBody {
 async fn fixture() -> (Harness, Fixture) {
     let f = Fixture::default();
     let router = Router::new()
-        .route("/v1/contacts", get(contacts).post(save))
-        .route("/v1/contacts/{id}", get(contact))
-        .route("/v1/lookup", get(lookup))
-        .route("/v1/photos/{id}", get(photo))
-        .route("/v1/integrations/calc/orgs/studio", get(detail))
-        .route("/v1/integrations/calc/me", get(me))
-        .route("/v1/integrations/calc/orgs/studio/actions", post(action))
+        .route("/contacts", get(contacts).post(save))
+        .route("/contacts/{id}", get(contact))
+        .route("/lookup", get(lookup))
+        .route("/photos/{id}", get(photo))
+        .route("/integrations/calc/orgs/studio", get(detail))
+        .route("/integrations/calc/me", get(me))
+        .route("/integrations/calc/orgs/studio/actions", post(action))
         .with_state(f.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -187,7 +187,7 @@ async fn contacts_are_ranked_private_and_scoped_to_the_token() {
     let (h, f) = fixture().await;
     let cors = h
         .http
-        .request(reqwest::Method::OPTIONS, format!("{}/v1/contacts", h.url))
+        .request(reqwest::Method::OPTIONS, format!("{}/contacts", h.url))
         .header("Origin", "https://frontend.example")
         .header("Access-Control-Request-Method", "POST")
         .header(
@@ -222,11 +222,11 @@ async fn contacts_are_ranked_private_and_scoped_to_the_token() {
     }
     let new = json!({"id":alex.id,"name":"Research analyst","trust":2});
     assert_eq!(
-        h.post(&ada, "/v1/contacts", new.clone()).await.1["trust"],
+        h.post(&ada, "/contacts", new.clone()).await.1["trust"],
         2
     );
-    assert_eq!(h.post(&ada, "/v1/contacts", new).await.0, 200);
-    let suggestions = h.get(&ada, "/v1/people?q=rsrch").await;
+    assert_eq!(h.post(&ada, "/contacts", new).await.0, 200);
+    let suggestions = h.get(&ada, "/people?q=rsrch").await;
     assert_eq!(suggestions.0, 200, "{}", suggestions.1);
     assert_eq!(suggestions.1["total"], 2);
     assert_eq!(
@@ -235,31 +235,31 @@ async fn contacts_are_ranked_private_and_scoped_to_the_token() {
     );
     assert_eq!(suggestions.1["items"][0]["photo_id"], photo.to_string());
     assert_eq!(
-        h.get(&ada, "/v1/people?q=research%40example.test").await.1["total"],
+        h.get(&ada, "/people?q=research%40example.test").await.1["total"],
         1
     );
     assert_eq!(
-        h.get(&ada, "/v1/contacts?limit=1&offset=1").await.1["items"][0]["id"],
+        h.get(&ada, "/contacts?limit=1&offset=1").await.1["items"][0]["id"],
         alex.id
     );
-    assert_eq!(h.get(&other, "/v1/contacts").await.1["total"], 0);
+    assert_eq!(h.get(&other, "/contacts").await.1["total"], 0);
     assert_eq!(
-        h.download(&ada, &format!("/v1/contacts/photos/{photo}"))
+        h.download(&ada, &format!("/contacts/photos/{photo}"))
             .await
             .1,
         b"fixture PNG"
     );
     assert_eq!(
-        h.download(&other, &format!("/v1/contacts/photos/{photo}"))
+        h.download(&other, &format!("/contacts/photos/{photo}"))
             .await
             .0,
         404
     );
     assert_eq!(
-        h.get(&other, "/v1/people?q=si%3Aresearch").await.1["items"][0]["trust"],
+        h.get(&other, "/people?q=si%3Aresearch").await.1["items"][0]["trust"],
         0
     );
-    assert_eq!(h.get_anon("/v1/contacts").await.0, 401);
+    assert_eq!(h.get_anon("/contacts").await.0, 401);
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     for (aud, expiry) in [("other", now + 120), ("calc", now - 2)] {
         let invalid = h
@@ -267,7 +267,7 @@ async fn contacts_are_ranked_private_and_scoped_to_the_token() {
             .mint_with_claims(ada.uuid, &ada.id, &ada.kind, aud, expiry);
         assert_eq!(
             h.http
-                .get(format!("{}/v1/me", h.url))
+                .get(format!("{}/me", h.url))
                 .bearer_auth(invalid)
                 .send()
                 .await
@@ -282,7 +282,7 @@ async fn contacts_are_ranked_private_and_scoped_to_the_token() {
         json!({"active":true,"token_type":"access_token","client_id":"other","sub":ada.uuid}),
     ] {
         h.accounts.set_introspection(ada.uuid, response);
-        assert_eq!(h.get(&ada, "/v1/me").await.0, 401);
+        assert_eq!(h.get(&ada, "/me").await.0, 401);
     }
 }
 #[tokio::test]
@@ -296,7 +296,7 @@ async fn team_grants_follow_real_membership_on_folders_sheets_edits_and_streams(
     membership(&f, &editor, true, false);
     membership(&f, &viewer, false, true);
     let folder = h
-        .post(&owner, "/v1/folders", json!({"name":"Quarterly"}))
+        .post(&owner, "/folders", json!({"name":"Quarterly"}))
         .await
         .1["id"]
         .as_str()
@@ -305,7 +305,7 @@ async fn team_grants_follow_real_membership_on_folders_sheets_edits_and_streams(
     let sheet = h
         .post(
             &owner,
-            "/v1/sheets",
+            "/sheets",
             json!({"title":"Forecast","folder_id":folder}),
         )
         .await
@@ -313,8 +313,8 @@ async fn team_grants_follow_real_membership_on_folders_sheets_edits_and_streams(
         .as_str()
         .unwrap()
         .to_owned();
-    let base = format!("/v1/sheets/{sheet}");
-    let grant = format!("/v1/folders/{folder}/group-shares");
+    let base = format!("/sheets/{sheet}");
+    let grant = format!("/folders/{folder}/group-shares");
     assert_eq!(
         h.put(
             &owner,
@@ -334,11 +334,11 @@ async fn team_grants_follow_real_membership_on_folders_sheets_edits_and_streams(
     assert_eq!(h.get(&editor, &base).await.1["role"], "editor");
     assert_eq!(h.get(&viewer, &base).await.0, 404); // target visible to an admin who is outside this team
     assert_eq!(
-        h.get(&editor, "/v1/sheets?scope=shared").await.1["folders"][0]["id"],
+        h.get(&editor, "/sheets?scope=shared").await.1["folders"][0]["id"],
         folder
     );
     assert_eq!(
-        h.get(&editor, "/v1/sheets?scope=shared&q=Forecast").await.1["sheets"][0]["id"],
+        h.get(&editor, "/sheets?scope=shared&q=Forecast").await.1["sheets"][0]["id"],
         sheet
     );
     let edit = json!({"base_version":0,"edits":[{"type":"set","tab":1,"at":"A1","rows":[["5"]]}]});
@@ -361,7 +361,7 @@ async fn team_grants_follow_real_membership_on_folders_sheets_edits_and_streams(
     assert_eq!(ting["data"].as_object().unwrap().len(), 1);
     assert!(ting.get("hook").is_none());
     let job = Uuid::new_v4();
-    let import = format!("/v1/imports/{job}");
+    let import = format!("/imports/{job}");
     assert_eq!(
         h.put(
             &editor,
@@ -399,7 +399,7 @@ async fn team_grants_follow_real_membership_on_folders_sheets_edits_and_streams(
     let imported = h
         .get(
             &editor,
-            &format!("/v1/sheets/{}", status["result"]["sheet"].as_str().unwrap()),
+            &format!("/sheets/{}", status["result"]["sheet"].as_str().unwrap()),
         )
         .await;
     assert_eq!(imported.1["owner"]["uuid"], owner.uuid.to_string());
@@ -431,7 +431,7 @@ async fn team_grants_follow_real_membership_on_folders_sheets_edits_and_streams(
     .await
     .unwrap();
     assert!(rest.contains("event: access"), "{rest}");
-    let url = format!("{}/v1/organizations/studio/actions", h.url);
+    let url = format!("{}/organizations/studio/actions", h.url);
     for (a, status) in [(&owner, 200), (&editor, 403)] {
         let res = h
             .http

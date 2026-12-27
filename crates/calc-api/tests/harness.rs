@@ -33,26 +33,26 @@ async fn health_and_sign_in() {
 async fn sizes_and_errors_are_the_same_everywhere() {
     let h = support::Harness::start().await;
     let ada = h.carbon("c:ada", "Ada");
-    let (status, sheet) = h.post(&ada, "/v1/sheets", serde_json::json!({"title":"Sizes"})).await;
+    let (status, sheet) = h.post(&ada, "/sheets", serde_json::json!({"title":"Sizes"})).await;
     assert!(status.is_success(), "{status} {sheet}");
     let sheet = sheet["id"].as_str().expect("id").to_owned();
     let rows = vec![vec!["x".repeat(60); 500]; 100];
     let (status, answer) =
-        h.post(&ada, &format!("/v1/sheets/{sheet}/edits"), serde_json::json!({"edits":[{"type":"values","tab":1,"at":"A1","rows":rows}]})).await;
+        h.post(&ada, &format!("/sheets/{sheet}/edits"), serde_json::json!({"edits":[{"type":"values","tab":1,"at":"A1","rows":rows}]})).await;
     assert_eq!(status.as_u16(), 200, "an edit of 3 MB: {answer}");
     let send = |method: reqwest::Method, path: String, body: String| {
         h.http.request(method, format!("{}{path}", h.url)).bearer_auth(&ada.token).header("content-type", "application/json").body(body).send()
     };
     use reqwest::Method;
     for (method, path, body, status, code) in [
-        (Method::POST, format!("/v1/sheets/{sheet}/visits"), format!("{{\"email\":\"{}\"}}", "x".repeat(2000)), 413, "too_large"),
-        (Method::POST, format!("/v1/sheets/{sheet}/edits"), " ".repeat((16 << 20) + 1), 413, "too_large"),
-        (Method::POST, "/v1/formats/preview".into(), "{\"a\": ".into(), 400, "invalid_request"),
-        (Method::POST, "/v1/formats/preview".into(), "\"words\"".into(), 422, "invalid_field"),
-        (Method::GET, "/v1/imports/not-an-id".into(), String::new(), 400, "invalid_request"),
-        (Method::GET, format!("/v1/sheets/{sheet}/viewers?offset=abc"), String::new(), 400, "invalid_request"),
-        (Method::GET, "/v1/nothing-here".into(), String::new(), 404, "not_found"),
-        (Method::DELETE, "/v1/formats/preview".into(), String::new(), 405, "method_not_allowed"),
+        (Method::POST, format!("/sheets/{sheet}/visits"), format!("{{\"email\":\"{}\"}}", "x".repeat(2000)), 413, "too_large"),
+        (Method::POST, format!("/sheets/{sheet}/edits"), " ".repeat((16 << 20) + 1), 413, "too_large"),
+        (Method::POST, "/formats/preview".into(), "{\"a\": ".into(), 400, "invalid_request"),
+        (Method::POST, "/formats/preview".into(), "\"words\"".into(), 422, "invalid_field"),
+        (Method::GET, "/imports/not-an-id".into(), String::new(), 400, "invalid_request"),
+        (Method::GET, format!("/sheets/{sheet}/viewers?offset=abc"), String::new(), 400, "invalid_request"),
+        (Method::GET, "/nothing-here".into(), String::new(), 404, "not_found"),
+        (Method::DELETE, "/formats/preview".into(), String::new(), 405, "method_not_allowed"),
     ] {
         let r = send(method.clone(), path.clone(), body).await.expect("request");
         assert_eq!(r.status().as_u16(), status, "{method} {path}");

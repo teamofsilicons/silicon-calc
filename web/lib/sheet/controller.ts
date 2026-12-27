@@ -55,7 +55,7 @@ export interface Notice {
 /** A compare overlay: changed cells by tab, as the grid tints them. */
 export type DiffOverlay = Map<number, Map<number, "changed" | "added" | "removed" | "conflict">>;
 
-/** A paste or fill is refused above this many cells (the service's own limit is in GET /v1/meta). */
+/** A paste or fill is refused above this many cells (the service's own limit is in GET /meta). */
 export const MAX_CELLS_PER_EDIT = 200_000;
 
 type Listener = () => void;

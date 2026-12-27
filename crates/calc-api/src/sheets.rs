@@ -1,4 +1,4 @@
-//! Sheets: listing, creating, renaming, moving, the trash, deleting forever, `GET /v1/me`, `/v1/meta`,
+//! Sheets: listing, creating, renaming, moving, the trash, deleting forever, `GET /me`, `/meta`,
 //! account lookups. See docs/API.md.
 //!
 //! Sheets are personal: each belongs to the Carbon or Silicon who made it, except that a sheet made inside someone
@@ -40,7 +40,10 @@ pub fn router() -> Router<AppState> {
         .route("/me", get(me))
         .route("/accounts/lookup", get(lookup))
         .route("/sheets", get(list).post(create))
-        .route("/sheets/{sheet}", get(get_sheet).patch(patch_sheet).delete(trash_sheet))
+        .route(
+            "/sheets/{sheet}",
+            get(get_sheet).patch(patch_sheet).delete(trash_sheet),
+        )
         .route("/sheets/{sheet}/restore", post(restore_sheet))
         .route("/sheets/{sheet}/forever", delete(delete_forever))
 }
@@ -62,12 +65,22 @@ where
 pub fn clean_title(title: Option<&str>) -> ApiResult<String> {
     let t = title.map(str::trim).unwrap_or("");
     if t.chars().count() > MAX_TITLE {
-        return Err(ApiError::invalid_field("title", format!("A title can be at most {MAX_TITLE} characters.")));
+        return Err(ApiError::invalid_field(
+            "title",
+            format!("A title can be at most {MAX_TITLE} characters."),
+        ));
     }
     if t.chars().any(|c| c.is_control()) {
-        return Err(ApiError::invalid_field("title", "A title can't hold line breaks or other control characters."));
+        return Err(ApiError::invalid_field(
+            "title",
+            "A title can't hold line breaks or other control characters.",
+        ));
     }
-    Ok(if t.is_empty() { DEFAULT_TITLE.to_owned() } else { t.to_owned() })
+    Ok(if t.is_empty() {
+        DEFAULT_TITLE.to_owned()
+    } else {
+        t.to_owned()
+    })
 }
 
 fn non_empty(v: Option<&str>) -> Option<&str> {
@@ -100,17 +113,22 @@ pub async fn caller_account(state: &AppState, caller: &Caller) -> Account {
     if !a.id.is_empty() {
         return a;
     }
-    let known: Option<(String, String)> = sqlx::query_as("select display_name, pfp_url from known_accounts where uuid = $1")
-        .bind(caller.uuid)
-        .fetch_optional(&state.db)
-        .await
-        .unwrap_or(None);
+    let known: Option<(String, String)> =
+        sqlx::query_as("select display_name, pfp_url from known_accounts where uuid = $1")
+            .bind(caller.uuid)
+            .fetch_optional(&state.db)
+            .await
+            .unwrap_or(None);
     let (display_name, pfp_url) = known.unwrap_or_default();
     Account {
         uuid: caller.uuid,
         id: caller.id.clone(),
         kind: caller.kind.clone(),
-        display_name: if display_name.is_empty() { caller.id.clone() } else { display_name },
+        display_name: if display_name.is_empty() {
+            caller.id.clone()
+        } else {
+            display_name
+        },
         pfp_url,
     }
 }
@@ -124,9 +142,16 @@ struct LookupQuery {
     id: Option<String>,
 }
 
-async fn lookup(State(state): State<AppState>, _caller: Caller, QueryParams(q): QueryParams<LookupQuery>) -> ApiResult<Json<Account>> {
+async fn lookup(
+    State(state): State<AppState>,
+    _caller: Caller,
+    QueryParams(q): QueryParams<LookupQuery>,
+) -> ApiResult<Json<Account>> {
     let Some(id) = non_empty(q.id.as_deref()) else {
-        return Err(ApiError::invalid_field("id", "Give the account's id, like ?id=c:ada or ?id=si:analyst."));
+        return Err(ApiError::invalid_field(
+            "id",
+            "Give the account's id, like ?id=c:ada or ?id=si:analyst.",
+        ));
     };
     match state.accounts.by_public_id(id).await? {
         Some(a) => Ok(Json(a)),
@@ -154,7 +179,12 @@ fn render(
     tabs: Option<Vec<Value>>,
     accounts: &HashMap<Uuid, Account>,
 ) -> Value {
-    let acct = |u: Uuid| accounts.get(&u).cloned().unwrap_or_else(|| Account::unknown(u));
+    let acct = |u: Uuid| {
+        accounts
+            .get(&u)
+            .cloned()
+            .unwrap_or_else(|| Account::unknown(u))
+    };
     let mut v = json!({
         "id": row.id,
         "title": row.title,
@@ -185,11 +215,27 @@ pub async fn sheet_json(state: &AppState, access: &SheetAccess) -> Value {
         Ok(v) => v,
         Err(e) => {
             tracing::warn!(sheet = %access.sheet.id, error = %e.message, "reading a sheet's tabs failed; answering without them");
-            let version = lines::head_version(state, &access.sheet.id).await.unwrap_or(0);
-            let copies = lines::open_copies(state, &access.sheet.id).await.unwrap_or(0);
+            let version = lines::head_version(state, &access.sheet.id)
+                .await
+                .unwrap_or(0);
+            let copies = lines::open_copies(state, &access.sheet.id)
+                .await
+                .unwrap_or(0);
             let r = &access.sheet;
-            let accounts = state.accounts.get_map([r.owner, r.created_by, r.updated_by]).await;
-            render(state, r, access.role, r.trashed_at, version, copies, None, &accounts)
+            let accounts = state
+                .accounts
+                .get_map([r.owner, r.created_by, r.updated_by])
+                .await;
+            render(
+                state,
+                r,
+                access.role,
+                r.trashed_at,
+                version,
+                copies,
+                None,
+                &accounts,
+            )
         }
     }
 }
@@ -198,38 +244,100 @@ pub async fn sheet_json(state: &AppState, access: &SheetAccess) -> Value {
 pub async fn sheet_json_full(state: &AppState, access: &SheetAccess) -> ApiResult<Value> {
     let r = &access.sheet;
     let (version, tabs) = if let Some(ids) = access.tab_ids.clone() {
-        state.lines.open(state, &crate::ids::main_line(&r.id)).await?.read(move |wb, version| {
-            let wb = wb.project_tabs(&ids);
-            let tabs = wb.tabs.iter().enumerate().map(|(i, t)| lines::tab_json(&wb, t, i)).collect();
-            (version, tabs)
-        }).await?
-    } else { lines::sheet_tabs(state, &r.id).await? };
-    let copies = if access.tab_ids.is_some() { 0 } else { lines::open_copies(state, &r.id).await? };
-    let trashed_at =
-        if access.in_trash { perms::trashed_since(state, r.trashed_at, r.folder_id.as_deref()).await? } else { None };
-    let accounts = state.accounts.get_map([r.owner, r.created_by, r.updated_by]).await;
-    let mut answer = render(state, r, access.role, trashed_at, version, copies, Some(tabs), &accounts);
+        state
+            .lines
+            .open(state, &crate::ids::main_line(&r.id))
+            .await?
+            .read(move |wb, version| {
+                let wb = wb.project_tabs(&ids);
+                let tabs = wb
+                    .tabs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| lines::tab_json(&wb, t, i))
+                    .collect();
+                (version, tabs)
+            })
+            .await?
+    } else {
+        lines::sheet_tabs(state, &r.id).await?
+    };
+    let copies = if access.tab_ids.is_some() {
+        0
+    } else {
+        lines::open_copies(state, &r.id).await?
+    };
+    let trashed_at = if access.in_trash {
+        perms::trashed_since(state, r.trashed_at, r.folder_id.as_deref()).await?
+    } else {
+        None
+    };
+    let accounts = state
+        .accounts
+        .get_map([r.owner, r.created_by, r.updated_by])
+        .await;
+    let mut answer = render(
+        state,
+        r,
+        access.role,
+        trashed_at,
+        version,
+        copies,
+        Some(tabs),
+        &accounts,
+    );
     answer["tab_scope"] = json!(access.tab_ids);
     Ok(answer)
 }
 
 /// docs/API.md `Sheet` (without tabs) for each row `me` can open, in the same order; others are left out.
-pub async fn sheet_list_json(state: &AppState, me: Option<Uuid>, rows: &[SheetRow], groups: &[String]) -> ApiResult<Vec<Value>> {
+pub async fn sheet_list_json(
+    state: &AppState,
+    me: Option<Uuid>,
+    rows: &[SheetRow],
+    groups: &[String],
+) -> ApiResult<Vec<Value>> {
     let roles = perms::sheet_roles(state, me, rows, groups).await?;
-    let accounts = state.accounts.get_map(rows.iter().flat_map(|r| [r.owner, r.created_by, r.updated_by])).await;
-    let visible: Vec<(&SheetRow, Role, bool)> =
-        rows.iter().filter_map(|r| roles.get(&r.id).map(|&(role, trash)| (r, role, trash))).collect();
+    let accounts = state
+        .accounts
+        .get_map(
+            rows.iter()
+                .flat_map(|r| [r.owner, r.created_by, r.updated_by]),
+        )
+        .await;
+    let visible: Vec<(&SheetRow, Role, bool)> = rows
+        .iter()
+        .filter_map(|r| roles.get(&r.id).map(|&(role, trash)| (r, role, trash)))
+        .collect();
     // Each sheet's version, open copies and time in the trash, a few sheets at a time (owned values, so the
     // handler's future stays `Send`).
-    let jobs: Vec<(AppState, String, Option<OffsetDateTime>, Option<String>, bool)> = visible
+    let jobs: Vec<(
+        AppState,
+        String,
+        Option<OffsetDateTime>,
+        Option<String>,
+        bool,
+    )> = visible
         .iter()
-        .map(|&(r, _, trash)| (state.clone(), r.id.clone(), r.trashed_at, r.folder_id.clone(), trash))
+        .map(|&(r, _, trash)| {
+            (
+                state.clone(),
+                r.id.clone(),
+                r.trashed_at,
+                r.folder_id.clone(),
+                trash,
+            )
+        })
         .collect();
     let extras: Vec<ApiResult<(i64, i64, Option<OffsetDateTime>)>> = futures::stream::iter(jobs)
         .map(|(state, id, own_trash, folder_id, trash)| async move {
             let version = lines::head_version(&state, &id).await?;
             let copies = lines::open_copies(&state, &id).await?;
-            let trashed_at = if trash { perms::trashed_since(&state, own_trash, folder_id.as_deref()).await? } else { None };
+            let trashed_at = if trash {
+                perms::trashed_since(&state, own_trash, folder_id.as_deref()).await?
+            } else {
+                None
+            };
             Ok((version, copies, trashed_at))
         })
         .buffered(8)
@@ -238,7 +346,9 @@ pub async fn sheet_list_json(state: &AppState, me: Option<Uuid>, rows: &[SheetRo
     let mut out = Vec::with_capacity(visible.len());
     for ((r, role, _), extra) in visible.into_iter().zip(extras) {
         let (version, copies, trashed_at) = extra?;
-        out.push(render(state, r, role, trashed_at, version, copies, None, &accounts));
+        out.push(render(
+            state, r, role, trashed_at, version, copies, None, &accounts,
+        ));
     }
     Ok(out)
 }
@@ -261,7 +371,12 @@ fn cursor_text(t: OffsetDateTime, id: &str) -> String {
 }
 
 fn parse_cursor(c: &str) -> ApiResult<(OffsetDateTime, String)> {
-    let bad = || ApiError::invalid_field("cursor", "This cursor can't be read; use the next_cursor of an earlier answer.");
+    let bad = || {
+        ApiError::invalid_field(
+            "cursor",
+            "This cursor can't be read; use the next_cursor of an earlier answer.",
+        )
+    };
     let (micros, id) = c.split_once('.').ok_or_else(bad)?;
     let micros: i128 = micros.parse().map_err(|_| bad())?;
     let t = OffsetDateTime::from_unix_timestamp_nanos(micros * 1000).map_err(|_| bad())?;
@@ -330,21 +445,41 @@ fn shared_folders_sql(cand: &str) -> String {
 
 /// `id, title` → `s.id, s.title`.
 pub(crate) fn prefixed(columns: &str, alias: &str) -> String {
-    columns.split(',').map(|c| format!("{alias}.{}", c.trim())).collect::<Vec<_>>().join(", ")
+    columns
+        .split(',')
+        .map(|c| format!("{alias}.{}", c.trim()))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
-async fn list(State(state): State<AppState>, caller: Caller, QueryParams(q): QueryParams<ListQuery>) -> ApiResult<Json<Value>> {
-    let scope = non_empty(q.scope.as_deref()).unwrap_or("mine").to_ascii_lowercase();
+async fn list(
+    State(state): State<AppState>,
+    caller: Caller,
+    QueryParams(q): QueryParams<ListQuery>,
+) -> ApiResult<Json<Value>> {
+    let scope = non_empty(q.scope.as_deref())
+        .unwrap_or("mine")
+        .to_ascii_lowercase();
     if !matches!(scope.as_str(), "all" | "mine" | "shared" | "trash") {
-        return Err(ApiError::invalid_field("scope", format!("There is no scope \"{scope}\"; use all, mine, shared or trash.")));
+        return Err(ApiError::invalid_field(
+            "scope",
+            format!("There is no scope \"{scope}\"; use all, mine, shared or trash."),
+        ));
     }
     let limit = q.limit.unwrap_or(100);
     if !(1..=500).contains(&limit) {
-        return Err(ApiError::invalid_field("limit", "limit must be between 1 and 500."));
+        return Err(ApiError::invalid_field(
+            "limit",
+            "limit must be between 1 and 500.",
+        ));
     }
     let text = non_empty(q.q.as_deref()).map(db::like_anywhere);
-    let cursor = non_empty(q.cursor.as_deref()).map(parse_cursor).transpose()?;
-    let folder = non_empty(q.folder.as_deref()).filter(|f| *f != "root").map(str::to_owned);
+    let cursor = non_empty(q.cursor.as_deref())
+        .map(parse_cursor)
+        .transpose()?;
+    let folder = non_empty(q.folder.as_deref())
+        .filter(|f| *f != "root")
+        .map(str::to_owned);
     if let Some(f) = &folder {
         perms::folder_access(&state, &caller, f).await?;
     }
@@ -465,7 +600,16 @@ async fn list(State(state): State<AppState>, caller: Caller, QueryParams(q): Que
     let more = rows.len() as i64 > limit;
     rows.truncate(limit as usize);
     let next_cursor = if more {
-        rows.last().map(|r| cursor_text(if by_trash_time { r.trashed_at.unwrap_or(r.updated_at) } else { r.updated_at }, &r.id))
+        rows.last().map(|r| {
+            cursor_text(
+                if by_trash_time {
+                    r.trashed_at.unwrap_or(r.updated_at)
+                } else {
+                    r.updated_at
+                },
+                &r.id,
+            )
+        })
     } else {
         None
     };
@@ -477,7 +621,7 @@ async fn list(State(state): State<AppState>, caller: Caller, QueryParams(q): Que
             .bind(&cid)
             .bind(limit + 1)
             .bind(&folder)
-        .bind(groups)
+            .bind(groups)
             .fetch_all(&state.db)
             .await?;
         crate::folders::folder_list_json(&state, caller.uuid, &frows, groups).await?
@@ -485,7 +629,9 @@ async fn list(State(state): State<AppState>, caller: Caller, QueryParams(q): Que
         Vec::new()
     };
     let sheets = sheet_list_json(&state, Some(caller.uuid), &rows, groups).await?;
-    Ok(Json(json!({"sheets": sheets, "folders": folders, "next_cursor": next_cursor})))
+    Ok(Json(
+        json!({"sheets": sheets, "folders": folders, "next_cursor": next_cursor}),
+    ))
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -494,12 +640,19 @@ async fn list(State(state): State<AppState>, caller: Caller, QueryParams(q): Que
 
 /// Where something new goes and who owns it: in a folder, that folder's owner (the caller must be able to edit
 /// the folder); otherwise the caller, at their top level.
-pub async fn placement(state: &AppState, caller: &Caller, folder_id: Option<&str>) -> ApiResult<(Option<String>, Uuid)> {
+pub async fn placement(
+    state: &AppState,
+    caller: &Caller,
+    folder_id: Option<&str>,
+) -> ApiResult<(Option<String>, Uuid)> {
     match non_empty(folder_id).filter(|f| *f != "root") {
         Some(f) => {
             let access = perms::folder_access(state, caller, f).await.map_err(|e| {
                 if e.code == "not_found" {
-                    ApiError::invalid_field("folder_id", format!("There is no folder {f} that you can open."))
+                    ApiError::invalid_field(
+                        "folder_id",
+                        format!("There is no folder {f} that you can open."),
+                    )
                 } else {
                     e
                 }
@@ -557,7 +710,9 @@ pub async fn create_sheet(
         tx.commit().await?;
         return perms::sheet_access(state, Some(caller), &id).await;
     }
-    Err(ApiError::internal("eight new sheet ids in a row were taken"))
+    Err(ApiError::internal(
+        "eight new sheet ids in a row were taken",
+    ))
 }
 
 #[derive(Deserialize)]
@@ -566,16 +721,34 @@ struct NewSheet {
     folder_id: Option<String>,
 }
 
-async fn create(State(state): State<AppState>, caller: Caller, JsonBody(body): JsonBody<NewSheet>) -> ApiResult<(StatusCode, Json<Value>)> {
-    let access = create_sheet(&state, &caller, body.title.as_deref(), body.folder_id.as_deref(), &Workbook::new()).await?;
-    Ok((StatusCode::CREATED, Json(sheet_json_full(&state, &access).await?)))
+async fn create(
+    State(state): State<AppState>,
+    caller: Caller,
+    JsonBody(body): JsonBody<NewSheet>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let access = create_sheet(
+        &state,
+        &caller,
+        body.title.as_deref(),
+        body.folder_id.as_deref(),
+        &Workbook::new(),
+    )
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(sheet_json_full(&state, &access).await?),
+    ))
 }
 
 // ------------------------------------------------------------------------------------------------
 // Reading and changing
 // ------------------------------------------------------------------------------------------------
 
-async fn get_sheet(State(state): State<AppState>, MaybeCaller(caller): MaybeCaller, Path(sheet): Path<String>) -> ApiResult<Json<Value>> {
+async fn get_sheet(
+    State(state): State<AppState>,
+    MaybeCaller(caller): MaybeCaller,
+    Path(sheet): Path<String>,
+) -> ApiResult<Json<Value>> {
     let access = perms::sheet_access(&state, caller.as_ref(), &sheet).await?;
     Ok(Json(sheet_json_full(&state, &access).await?))
 }
@@ -589,7 +762,12 @@ struct SheetPatch {
 }
 
 /// Whether the caller may move the sheet to `target` (a folder, or the owner's top level).
-async fn check_move(state: &AppState, caller: &Caller, access: &SheetAccess, target: Option<&str>) -> ApiResult<()> {
+async fn check_move(
+    state: &AppState,
+    caller: &Caller,
+    access: &SheetAccess,
+    target: Option<&str>,
+) -> ApiResult<()> {
     let sheet = &access.sheet;
     if target == sheet.folder_id.as_deref() {
         return Ok(());
@@ -598,14 +776,20 @@ async fn check_move(state: &AppState, caller: &Caller, access: &SheetAccess, tar
         Some(f) => {
             let into = perms::folder_access(state, caller, f).await.map_err(|e| {
                 if e.code == "not_found" {
-                    ApiError::invalid_field("folder_id", format!("There is no folder {f} that you can open."))
+                    ApiError::invalid_field(
+                        "folder_id",
+                        format!("There is no folder {f} that you can open."),
+                    )
                 } else {
                     e
                 }
             })?;
             into.require_edit()?;
             if into.folder.owner != sheet.owner {
-                let accounts = state.accounts.get_map([sheet.owner, into.folder.owner]).await;
+                let accounts = state
+                    .accounts
+                    .get_map([sheet.owner, into.folder.owner])
+                    .await;
                 let show = |u: &Uuid| accounts.get(u).map(|a| a.id.clone()).unwrap_or_default();
                 return Err(ApiError::conflict(
                     format!(
@@ -615,14 +799,20 @@ async fn check_move(state: &AppState, caller: &Caller, access: &SheetAccess, tar
                         into.folder.name,
                         show(&into.folder.owner)
                     ),
-                    format!("Transfer the sheet to {} first (calc transfer), then move it.", show(&into.folder.owner)),
+                    format!(
+                        "Transfer the sheet to {} first (calc transfer), then move it.",
+                        show(&into.folder.owner)
+                    ),
                 ));
             }
         }
         None => {
             if access.role != Role::Owner {
                 return Err(ApiError::not_allowed(
-                    format!("Only the owner of \"{}\" can move it out of its folders.", sheet.title),
+                    format!(
+                        "Only the owner of \"{}\" can move it out of its folders.",
+                        sheet.title
+                    ),
                     "Move it into another folder you can edit, or ask its owner.",
                 ));
             }
@@ -630,7 +820,9 @@ async fn check_move(state: &AppState, caller: &Caller, access: &SheetAccess, tar
     }
     if let Some(from) = &sheet.folder_id {
         // Taking it out of a folder changes that folder: it needs editing there too.
-        perms::folder_access(state, caller, from).await?.require_edit()?;
+        perms::folder_access(state, caller, from)
+            .await?
+            .require_edit()?;
     }
     Ok(())
 }
@@ -647,12 +839,20 @@ async fn patch_sheet(
     }
     access.require_edit()?;
     let title = match &body.title {
-        Some(t) if t.trim().is_empty() => return Err(ApiError::invalid_field("title", "A sheet's title can't be empty.")),
+        Some(t) if t.trim().is_empty() => {
+            return Err(ApiError::invalid_field(
+                "title",
+                "A sheet's title can't be empty.",
+            ));
+        }
         Some(t) => Some(clean_title(Some(t))?),
         None => None,
     };
-    let target: Option<Option<String>> =
-        body.folder_id.map(|f| non_empty(f.as_deref()).filter(|f| *f != "root").map(str::to_owned));
+    let target: Option<Option<String>> = body.folder_id.map(|f| {
+        non_empty(f.as_deref())
+            .filter(|f| *f != "root")
+            .map(str::to_owned)
+    });
     if let Some(t) = &target {
         check_move(&state, &caller, &access, t.as_deref()).await?;
     }
@@ -677,11 +877,18 @@ async fn patch_sheet(
 // The trash
 // ------------------------------------------------------------------------------------------------
 
-async fn trash_sheet(State(state): State<AppState>, caller: Caller, Path(sheet): Path<String>) -> ApiResult<StatusCode> {
+async fn trash_sheet(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(sheet): Path<String>,
+) -> ApiResult<StatusCode> {
     let access = perms::sheet_access(&state, Some(&caller), &sheet).await?;
     if access.role != Role::Owner {
         return Err(ApiError::not_allowed(
-            format!("Only the owner of \"{}\" can move it to the trash.", access.sheet.title),
+            format!(
+                "Only the owner of \"{}\" can move it to the trash.",
+                access.sheet.title
+            ),
             "Ask its owner, or leave the sheet instead (calc share leave).",
         ));
     }
@@ -694,11 +901,21 @@ async fn trash_sheet(State(state): State<AppState>, caller: Caller, Path(sheet):
 }
 
 /// Whether any folder above is in the trash.
-pub(crate) async fn folder_chain_trashed(state: &AppState, folder_id: Option<&str>) -> ApiResult<bool> {
-    Ok(perms::ancestors(state, folder_id).await?.iter().any(|f| f.trashed_at.is_some()))
+pub(crate) async fn folder_chain_trashed(
+    state: &AppState,
+    folder_id: Option<&str>,
+) -> ApiResult<bool> {
+    Ok(perms::ancestors(state, folder_id)
+        .await?
+        .iter()
+        .any(|f| f.trashed_at.is_some()))
 }
 
-async fn restore_sheet(State(state): State<AppState>, caller: Caller, Path(sheet): Path<String>) -> ApiResult<Json<Value>> {
+async fn restore_sheet(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(sheet): Path<String>,
+) -> ApiResult<Json<Value>> {
     let access = perms::sheet_access(&state, Some(&caller), &sheet).await?;
     access.require_owner()?;
     if !access.in_trash {
@@ -736,28 +953,38 @@ async fn delete_forever(
     let access = perms::sheet_access(&state, Some(&caller), &sheet).await?;
     if access.role != Role::Owner {
         return Err(ApiError::not_allowed(
-            format!("Only the owner of \"{}\" can delete it forever.", access.sheet.title),
+            format!(
+                "Only the owner of \"{}\" can delete it forever.",
+                access.sheet.title
+            ),
             "Ask its owner.",
         ));
     }
     if !access.in_trash {
         return Err(ApiError::conflict(
-            format!("\"{}\" isn't in the trash, and only sheets in the trash can be deleted forever.", access.sheet.title),
+            format!(
+                "\"{}\" isn't in the trash, and only sheets in the trash can be deleted forever.",
+                access.sheet.title
+            ),
             "Move it to the trash first (calc trash), then delete it forever from there.",
         ));
     }
     if q.confirm.as_deref().map(str::trim) != Some(access.sheet.title.as_str()) {
         return Err(ApiError::invalid_field(
             "confirm",
-            format!("Deleting \"{}\" forever needs its exact title as confirm.", access.sheet.title),
+            format!(
+                "Deleting \"{}\" forever needs its exact title as confirm.",
+                access.sheet.title
+            ),
         )
         .with_hint("Pass ?confirm= with the sheet's title. Deleting forever can't be undone."));
     }
     let mut tx = state.db.begin().await?;
-    let locked: Option<(String,)> = sqlx::query_as("select id from sheets where id = $1 and deleted_at is null for update")
-        .bind(&access.sheet.id)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let locked: Option<(String,)> =
+        sqlx::query_as("select id from sheets where id = $1 and deleted_at is null for update")
+            .bind(&access.sheet.id)
+            .fetch_optional(&mut *tx)
+            .await?;
     if locked.is_none() {
         return Err(ApiError::not_found("This sheet"));
     }
@@ -771,7 +998,10 @@ async fn delete_forever(
 /// snapshots, versions, comments, and whatever other modules keep), their members and invites; pending transfers
 /// of them are cancelled. Each keeps a tombstone row (`deleted_at`, no title) so its id is never reused. Answers the
 /// blob keys their history used, to remove once nothing points at them (`collect_blobs_later`).
-pub(crate) async fn purge_sheets(conn: &mut PgConnection, sheet_ids: &[String]) -> ApiResult<Vec<String>> {
+pub(crate) async fn purge_sheets(
+    conn: &mut PgConnection,
+    sheet_ids: &[String],
+) -> ApiResult<Vec<String>> {
     if sheet_ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -784,7 +1014,14 @@ pub(crate) async fn purge_sheets(conn: &mut PgConnection, sheet_ids: &[String]) 
     .bind(sheet_ids)
     .fetch_all(&mut *conn)
     .await?;
-    db::purge_references(conn, "sheets", "id", "select id from sheets where id = any($1)", sheet_ids).await?;
+    db::purge_references(
+        conn,
+        "sheets",
+        "id",
+        "select id from sheets where id = any($1)",
+        sheet_ids,
+    )
+    .await?;
     sqlx::query("delete from group_shares where item_kind = 'sheet' and item_id = any($1)")
         .bind(sheet_ids)
         .execute(&mut *conn)
@@ -820,7 +1057,11 @@ pub const BLOB_GRACE: Duration = Duration::from_secs(600);
 
 /// Removes the blobs among `keys` that nothing points at any more, now (those used within `grace` stay), and
 /// answers what happened to each.
-pub async fn collect_blobs(state: &AppState, keys: &[String], grace: Duration) -> Vec<(String, Removal)> {
+pub async fn collect_blobs(
+    state: &AppState,
+    keys: &[String],
+    grace: Duration,
+) -> Vec<(String, Removal)> {
     let mut out = Vec::new();
     for key in keys {
         match state.blobs.remove_unused(key, grace).await {

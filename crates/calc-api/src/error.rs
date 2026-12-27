@@ -19,8 +19,20 @@ pub struct ApiError {
 pub type ApiResult<T> = Result<T, ApiError>;
 
 impl ApiError {
-    pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>, hint: impl Into<String>) -> Self {
-        Self { status, code, message: message.into(), hint: hint.into(), details: None, retry_after: None }
+    pub fn new(
+        status: StatusCode,
+        code: &'static str,
+        message: impl Into<String>,
+        hint: impl Into<String>,
+    ) -> Self {
+        Self {
+            status,
+            code,
+            message: message.into(),
+            hint: hint.into(),
+            details: None,
+            retry_after: None,
+        }
     }
 
     pub fn with_details(mut self, details: Value) -> Self {
@@ -78,11 +90,20 @@ impl ApiError {
 
     pub fn invalid_field(field: &str, message: impl Into<String>) -> Self {
         let message = message.into();
-        Self::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid_field", message.clone(), "Fix the field and try again.")
-            .with_details(json!({"fields": {field: message}}))
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_field",
+            message.clone(),
+            "Fix the field and try again.",
+        )
+        .with_details(json!({"fields": {field: message}}))
     }
 
-    pub fn unprocessable(code: &'static str, message: impl Into<String>, hint: impl Into<String>) -> Self {
+    pub fn unprocessable(
+        code: &'static str,
+        message: impl Into<String>,
+        hint: impl Into<String>,
+    ) -> Self {
         Self::new(StatusCode::UNPROCESSABLE_ENTITY, code, message, hint)
     }
 
@@ -91,13 +112,23 @@ impl ApiError {
     }
 
     pub fn unavailable(message: impl Into<String>, hint: impl Into<String>) -> Self {
-        Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message, hint)
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable",
+            message,
+            hint,
+        )
     }
 
     /// Files can't be read or stored now: the bucket doesn't answer, or refuses because rights are missing.
     pub fn storage(err: impl std::fmt::Display) -> Self {
         tracing::error!(error = %err, "file storage failed");
-        Self::new(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable", "Silicon Calc can't reach its files right now.", "Try again in a moment.")
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "storage_unavailable",
+            "Silicon Calc can't reach its files right now.",
+            "Try again in a moment.",
+        )
     }
 
     pub fn internal(err: impl std::fmt::Display) -> Self {
@@ -113,7 +144,8 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let mut body = json!({"error": {"code": self.code, "message": self.message, "hint": self.hint}});
+        let mut body =
+            json!({"error": {"code": self.code, "message": self.message, "hint": self.hint}});
         if let Some(d) = self.details {
             body["error"]["details"] = d;
         }
@@ -146,12 +178,35 @@ impl From<calc_engine::OpError> for ApiError {
     fn from(e: calc_engine::OpError) -> Self {
         use calc_engine::OpError as E;
         match &e {
-            E::NoSuchTab(_) => Self::new(StatusCode::NOT_FOUND, "no_such_tab", e.to_string(), "List the tabs with GET …/tabs and use one of their ids or names."),
-            E::TabNameTaken(_) => Self::new(StatusCode::CONFLICT, "tab_name_taken", e.to_string(), "Pick a name no other tab in this sheet has."),
+            E::NoSuchTab(_) => Self::new(
+                StatusCode::NOT_FOUND,
+                "no_such_tab",
+                e.to_string(),
+                "List the tabs with GET …/tabs and use one of their ids or names.",
+            ),
+            E::TabNameTaken(_) => Self::new(
+                StatusCode::CONFLICT,
+                "tab_name_taken",
+                e.to_string(),
+                "Pick a name no other tab in this sheet has.",
+            ),
             E::BadTabName => Self::invalid_field("name", e.to_string()),
-            E::LastTab => Self::new(StatusCode::CONFLICT, "last_tab", e.to_string(), "Add another tab first, then delete this one."),
-            E::Formula { .. } => Self::unprocessable("bad_formula", e.to_string(), "Fix the formula; formulas use Excel's syntax, like =SUM(A1:A9)."),
-            E::Invalid(_) => Self::unprocessable("invalid_edit", e.to_string(), "Change the edit and try again."),
+            E::LastTab => Self::new(
+                StatusCode::CONFLICT,
+                "last_tab",
+                e.to_string(),
+                "Add another tab first, then delete this one.",
+            ),
+            E::Formula { .. } => Self::unprocessable(
+                "bad_formula",
+                e.to_string(),
+                "Fix the formula; formulas use Excel's syntax, like =SUM(A1:A9).",
+            ),
+            E::Invalid(_) => Self::unprocessable(
+                "invalid_edit",
+                e.to_string(),
+                "Change the edit and try again.",
+            ),
         }
     }
 }
@@ -165,8 +220,13 @@ impl ApiError {
 
     /// 422 `invalid_field` for several fields at once.
     pub fn invalid_fields(message: impl Into<String>, fields: Value) -> Self {
-        Self::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid_field", message, "Fix the fields and try again.")
-            .with_details(json!({"fields": fields}))
+        Self::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_field",
+            message,
+            "Fix the fields and try again.",
+        )
+        .with_details(json!({"fields": fields}))
     }
 }
 
@@ -175,17 +235,37 @@ impl ApiError {
     /// address or method that doesn't exist.
     pub fn unread(status: StatusCode, detail: &str) -> Self {
         let detail = detail.trim().trim_end_matches('.');
-        let because = if detail.is_empty() { String::new() } else { format!(": {detail}") };
+        let because = if detail.is_empty() {
+            String::new()
+        } else {
+            format!(": {detail}")
+        };
         match status {
-            StatusCode::PAYLOAD_TOO_LARGE => {
-                Self::too_large("This request's body is larger than this call takes.", "Send less at once, or upload files through the import routes.")
+            StatusCode::PAYLOAD_TOO_LARGE => Self::too_large(
+                "This request's body is larger than this call takes.",
+                "Send less at once, or upload files through the import routes.",
+            ),
+            StatusCode::NOT_FOUND => Self::new(
+                status,
+                "not_found",
+                "There is nothing at this address.",
+                "Check the address against docs/API.md.",
+            ),
+            StatusCode::METHOD_NOT_ALLOWED => Self::new(
+                status,
+                "method_not_allowed",
+                "This address doesn't take this method.",
+                "Check the method against docs/API.md.",
+            ),
+            StatusCode::UNPROCESSABLE_ENTITY => {
+                Self::invalid_field("body", format!("This request's body doesn't fit{because}."))
             }
-            StatusCode::NOT_FOUND => Self::new(status, "not_found", "There is nothing at this address.", "Check the address against docs/API.md."),
-            StatusCode::METHOD_NOT_ALLOWED => {
-                Self::new(status, "method_not_allowed", "This address doesn't take this method.", "Check the method against docs/API.md.")
-            }
-            StatusCode::UNPROCESSABLE_ENTITY => Self::invalid_field("body", format!("This request's body doesn't fit{because}.")),
-            _ => Self::new(status, "invalid_request", format!("This request can't be read{because}."), "Check it against docs/API.md."),
+            _ => Self::new(
+                status,
+                "invalid_request",
+                format!("This request can't be read{because}."),
+                "Check it against docs/API.md.",
+            ),
         }
     }
 }
@@ -193,13 +273,17 @@ impl ApiError {
 /// Gives answers of the web framework itself Calc's error shape. Their status stays the same.
 pub async fn in_our_shape(response: Response) -> Response {
     use axum::http::header::{ALLOW, CONTENT_TYPE};
-    let ours = response.headers().get(CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
+    let ours = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
     if !response.status().is_client_error() || ours {
         return response;
     }
     let (parts, body) = response.into_parts();
     let detail = axum::body::to_bytes(body, 4096).await.unwrap_or_default();
-    let mut answer = ApiError::unread(parts.status, &String::from_utf8_lossy(&detail)).into_response();
+    let mut answer =
+        ApiError::unread(parts.status, &String::from_utf8_lossy(&detail)).into_response();
     if let Some(allow) = parts.headers.get(ALLOW) {
         answer.headers_mut().insert(ALLOW, allow.clone());
     }
@@ -222,9 +306,17 @@ where
 
     async fn from_request(req: axum::extract::Request, state: &S) -> Result<Self, Self::Rejection> {
         // `Bytes` keeps to the route's own limit (`DefaultBodyLimit`).
-        let bytes = axum::body::Bytes::from_request(req, state).await.map_err(|e| ApiError::unread(e.status(), &e.body_text()))?;
-        let text: &[u8] = if bytes.iter().all(u8::is_ascii_whitespace) { b"{}" } else { &bytes };
-        serde_json::from_slice(text).map(JsonBody).map_err(|e| json_problem(&e))
+        let bytes = axum::body::Bytes::from_request(req, state)
+            .await
+            .map_err(|e| ApiError::unread(e.status(), &e.body_text()))?;
+        let text: &[u8] = if bytes.iter().all(u8::is_ascii_whitespace) {
+            b"{}"
+        } else {
+            &bytes
+        };
+        serde_json::from_slice(text)
+            .map(JsonBody)
+            .map_err(|e| json_problem(&e))
     }
 }
 
@@ -265,20 +357,30 @@ where
 {
     type Rejection = ApiError;
 
-    async fn from_request_parts(parts: &mut axum::http::request::Parts, _state: &S) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _state: &S,
+    ) -> Result<Self, Self::Rejection> {
         let q = parts.uri.query().unwrap_or("");
         serde_urlencoded_like(q).map(QueryParams)
     }
 }
 
 fn serde_urlencoded_like<T: serde::de::DeserializeOwned>(q: &str) -> Result<T, ApiError> {
-    axum::extract::Query::<T>::try_from_uri(&format!("/?{q}").parse::<axum::http::Uri>().map_err(|_| {
-        ApiError::bad_request("This request's query string can't be read.", "Check the URL's ?name=value parts.")
-    })?)
+    axum::extract::Query::<T>::try_from_uri(&format!("/?{q}").parse::<axum::http::Uri>().map_err(
+        |_| {
+            ApiError::bad_request(
+                "This request's query string can't be read.",
+                "Check the URL's ?name=value parts.",
+            )
+        },
+    )?)
     .map(|axum::extract::Query(v)| v)
     .map_err(|e| {
         let text = e.body_text();
-        let detail = text.trim_start_matches("Failed to deserialize query string: ").to_owned();
+        let detail = text
+            .trim_start_matches("Failed to deserialize query string: ")
+            .to_owned();
         ApiError::bad_request(
             format!("This request's query string doesn't fit: {detail}."),
             "Check the URL's ?name=value parts against docs/API.md.",

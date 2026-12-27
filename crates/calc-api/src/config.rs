@@ -4,7 +4,10 @@
 use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
 use anyhow::{Context as _, anyhow};
-use silicon_calc_client::endpoints::{self, ACCOUNTS_BACKEND, CALC_PAGES, CONTACTS_BACKEND, Endpoint, ORGANIZATIONS_BACKEND, TING_BACKEND};
+use silicon_calc_client::endpoints::{
+    self, ACCOUNTS_BACKEND, CALC_PAGES, CONTACTS_BACKEND, Endpoint, ORGANIZATIONS_BACKEND,
+    TING_BACKEND,
+};
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -71,12 +74,15 @@ pub fn blob_dir() -> PathBuf {
 /// `CALC_THREADS` (default 2): threads that answer requests.
 pub fn threads() -> anyhow::Result<usize> {
     let given = env("CALC_THREADS").unwrap_or_else(|| "2".into());
-    given.parse().ok().filter(|n| (1..=256).contains(n)).with_context(|| format!("CALC_THREADS={given} is not a number from 1 to 256"))
+    given
+        .parse()
+        .ok()
+        .filter(|n| (1..=256).contains(n))
+        .with_context(|| format!("CALC_THREADS={given} is not a number from 1 to 256"))
 }
 
-/// The most cells one edit request may change (docs/API.md, `/v1/meta` limits).
+/// The most cells one edit request may change (docs/API.md, `/meta` limits).
 pub const MAX_CELLS_PER_EDIT: usize = 200_000;
-
 
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
@@ -86,20 +92,26 @@ impl Config {
     fn from_vars(get: impl Fn(&str) -> Option<String>) -> anyhow::Result<Self> {
         let var = |name: &str| get(name).filter(|v| !v.trim().is_empty());
         let bind = var("CALC_BIND").unwrap_or_else(|| "127.0.0.1:8730".into());
-        let bind: SocketAddr = bind.parse().with_context(|| format!("CALC_BIND={bind} is not an address like 127.0.0.1:8730"))?;
-        let database_url = var("CALC_DATABASE_URL").context("CALC_DATABASE_URL is not set: give the Postgres URL")?;
+        let bind: SocketAddr = bind
+            .parse()
+            .with_context(|| format!("CALC_BIND={bind} is not an address like 127.0.0.1:8730"))?;
+        let database_url = var("CALC_DATABASE_URL")
+            .context("CALC_DATABASE_URL is not set: give the Postgres URL")?;
         let accounts_backend_url = ACCOUNTS_BACKEND.or_default(var).map_err(|e| anyhow!(e))?;
         let same_family = endpoints::same(&accounts_backend_url, ACCOUNTS_BACKEND.default);
         let connected = |endpoint: Endpoint| -> anyhow::Result<Option<String>> {
             let given = endpoint.setting(var).map_err(|e| anyhow!(e))?;
             Ok(given.or_else(|| same_family.then(|| endpoint.default.to_owned())))
         };
-        let app_secret = var("CALC_APP_SECRET").context("CALC_APP_SECRET is not set: give the calc app's secret (sa_app_…)")?;
+        let app_secret = var("CALC_APP_SECRET")
+            .context("CALC_APP_SECRET is not set: give the calc app's secret (sa_app_…)")?;
         // `endpoints::address` lets http through for this machine only.
         let allow_http = accounts_backend_url.starts_with("http://");
         let secs = |name: &str, default: u64| -> anyhow::Result<u64> {
             match var(name) {
-                Some(v) => v.parse().with_context(|| format!("{name}={v} is not a whole number")),
+                Some(v) => v
+                    .parse()
+                    .with_context(|| format!("{name}={v} is not a whole number")),
                 None => Ok(default),
             }
         };
@@ -110,7 +122,9 @@ impl Config {
             app_id: var("CALC_APP_ID").unwrap_or_else(|| "calc".into()),
             app_secret,
             web_url: CALC_PAGES.or_default(var).map_err(|e| anyhow!(e))?,
-            database_connections: u32::try_from(secs("CALC_DATABASE_CONNECTIONS", 5)?).unwrap_or(u32::MAX).max(3),
+            database_connections: u32::try_from(secs("CALC_DATABASE_CONNECTIONS", 5)?)
+                .unwrap_or(u32::MAX)
+                .max(3),
             files_bucket: var("CALC_FILES_BUCKET"),
             stop_delay: Duration::from_secs(secs("CALC_STOP_DELAY_SECONDS", 5)?.min(15)),
             blob_dir: PathBuf::from(var("CALC_BLOB_DIR").unwrap_or_else(|| ".dev/blobs".into())),
@@ -121,7 +135,9 @@ impl Config {
             runner_python: var("CALC_RUNNER_PYTHON").unwrap_or_else(|| "python3".into()),
             code_sandbox: var("CALC_CODE_SANDBOX").unwrap_or_else(|| "auto".into()),
             code_timeout: Duration::from_secs(secs("CALC_CODE_TIMEOUT_SECONDS", 100)?),
-            max_upload_bytes: var("CALC_MAX_UPLOAD_BYTES").map(|v| v.parse().unwrap_or(500 << 20)).unwrap_or(500 << 20),
+            max_upload_bytes: var("CALC_MAX_UPLOAD_BYTES")
+                .map(|v| v.parse().unwrap_or(500 << 20))
+                .unwrap_or(500 << 20),
             snapshot_every: secs("CALC_SNAPSHOT_EVERY", 200)?,
             line_idle: Duration::from_secs(secs("CALC_LINE_IDLE_SECONDS", 600)?),
             allow_http,
@@ -132,7 +148,9 @@ impl Config {
 impl Config {
     /// The web app's address as a browser names it in `Origin`.
     pub fn web_origin(&self) -> String {
-        url::Url::parse(&self.web_url).map(|u| u.origin().ascii_serialization()).unwrap_or_default()
+        url::Url::parse(&self.web_url)
+            .map(|u| u.origin().ascii_serialization())
+            .unwrap_or_default()
     }
 
     /// The web app's link to a sheet.
@@ -168,7 +186,11 @@ impl Config {
             q.append_pair("thread", t);
         }
         let q = q.finish();
-        if q.is_empty() { self.sheet_url(sheet_id) } else { format!("{}?{q}", self.sheet_url(sheet_id)) }
+        if q.is_empty() {
+            self.sheet_url(sheet_id)
+        } else {
+            format!("{}?{q}", self.sheet_url(sheet_id))
+        }
     }
 }
 
@@ -177,28 +199,53 @@ mod tests {
     use super::*;
 
     fn config(vars: &[(&str, &str)]) -> anyhow::Result<Config> {
-        let base = [("CALC_DATABASE_URL", "postgres://x"), ("CALC_APP_SECRET", "sa_app_x")];
-        let all: std::collections::HashMap<String, String> =
-            base.iter().chain(vars).map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+        let base = [
+            ("CALC_DATABASE_URL", "postgres://x"),
+            ("CALC_APP_SECRET", "sa_app_x"),
+        ];
+        let all: std::collections::HashMap<String, String> = base
+            .iter()
+            .chain(vars)
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
         Config::from_vars(|name| all.get(name).cloned())
     }
 
     #[test]
     fn every_address_has_a_default() {
         let c = config(&[]).unwrap();
-        assert_eq!(c.accounts_backend_url, "https://backend.accounts.teamofsilicons.com");
+        assert_eq!(
+            c.accounts_backend_url,
+            "https://backend.accounts.teamofsilicons.com"
+        );
         assert_eq!(c.web_url, "https://calc.teamofsilicons.com");
-        assert_eq!(c.ting_url.as_deref(), Some("https://backend.ting.teamofsilicons.com"));
-        assert_eq!(c.contacts_url.as_deref(), Some("https://backend.contacts.teamofsilicons.com"));
-        assert_eq!(c.organizations_url.as_deref(), Some("https://backend.organizations.teamofsilicons.com"));
+        assert_eq!(
+            c.ting_url.as_deref(),
+            Some("https://backend.ting.teamofsilicons.com")
+        );
+        assert_eq!(
+            c.contacts_url.as_deref(),
+            Some("https://backend.contacts.teamofsilicons.com")
+        );
+        assert_eq!(
+            c.organizations_url.as_deref(),
+            Some("https://backend.organizations.teamofsilicons.com")
+        );
         assert!(!c.allow_http);
     }
 
     #[test]
     fn another_accounts_is_never_mixed_with_our_other_services() {
-        let c = config(&[("SILICON_ACCOUNTS_BACKEND_URL", "https://backend.accounts.example/")]).unwrap();
+        let c = config(&[(
+            "SILICON_ACCOUNTS_BACKEND_URL",
+            "https://backend.accounts.example/",
+        )])
+        .unwrap();
         assert_eq!(c.accounts_backend_url, "https://backend.accounts.example");
-        assert_eq!((c.ting_url, c.contacts_url, c.organizations_url), (None, None, None));
+        assert_eq!(
+            (c.ting_url, c.contacts_url, c.organizations_url),
+            (None, None, None)
+        );
         let c = config(&[
             ("SILICON_ACCOUNTS_BACKEND_URL", "http://127.0.0.1:9989"),
             ("SILICON_TING_BACKEND_URL", "http://127.0.0.1:9995"),
@@ -210,8 +257,14 @@ mod tests {
 
     #[test]
     fn plain_http_is_for_this_machine_only() {
-        for name in ["SILICON_ACCOUNTS_BACKEND_URL", "SILICON_TING_BACKEND_URL", "SILICON_CALC_URL"] {
-            let e = config(&[(name, "http://backend.example.com")]).unwrap_err().to_string();
+        for name in [
+            "SILICON_ACCOUNTS_BACKEND_URL",
+            "SILICON_TING_BACKEND_URL",
+            "SILICON_CALC_URL",
+        ] {
+            let e = config(&[(name, "http://backend.example.com")])
+                .unwrap_err()
+                .to_string();
             assert!(e.starts_with(name) && e.contains("https://"), "{e}");
         }
     }

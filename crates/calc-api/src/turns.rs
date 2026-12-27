@@ -60,7 +60,13 @@ impl Turn {
             }
         })
         .abort_handle();
-        Ok(Some(Self { db: db.clone(), key: key.to_owned(), holder, renewing, ended: false }))
+        Ok(Some(Self {
+            db: db.clone(),
+            key: key.to_owned(),
+            holder,
+            renewing,
+            ended: false,
+        }))
     }
 
     /// Takes the turn, waiting at most `patience` for whoever has it.
@@ -82,7 +88,11 @@ impl Turn {
 
     /// Ends the turn inside the transaction that saves its work: whoever is next then sees that work.
     pub async fn end_in(&mut self, conn: &mut sqlx::PgConnection) -> Result<(), sqlx::Error> {
-        sqlx::query("delete from turns where key = $1 and holder = $2").bind(&self.key).bind(self.holder).execute(conn).await?;
+        sqlx::query("delete from turns where key = $1 and holder = $2")
+            .bind(&self.key)
+            .bind(self.holder)
+            .execute(conn)
+            .await?;
         Ok(())
     }
 
@@ -102,7 +112,11 @@ impl Turn {
 
 async fn give_back(db: &PgPool, key: &str, holder: Uuid) {
     // A turn that can't be given back ends by itself.
-    let _ = sqlx::query("delete from turns where key = $1 and holder = $2").bind(key).bind(holder).execute(db).await;
+    let _ = sqlx::query("delete from turns where key = $1 and holder = $2")
+        .bind(key)
+        .bind(holder)
+        .execute(db)
+        .await;
 }
 
 impl Drop for Turn {

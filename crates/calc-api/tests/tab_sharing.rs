@@ -7,7 +7,7 @@ use support::{Harness, TestAccount};
 
 async fn setup(h: &Harness, owner: &TestAccount) -> (String, String) {
     let id = new_sheet_id(h, owner, "Shared report", None).await;
-    let base = format!("/v1/sheets/{id}");
+    let base = format!("/sheets/{id}");
     expect(&h.post(owner,&format!("{base}/edits"),json!({"edits":[
         {"type":"rename_tab","tab":1,"name":"Summary"},
         {"type":"add_tab","name":"Private Payroll"},
@@ -77,7 +77,7 @@ async fn carbon_and_silicon_access_is_enforced_everywhere_and_exports_are_values
         for suffix in ["copies", "versions", "compare?from=0&to=head", "sharing"] {
             expect(&h.get(who, &format!("{base}/{suffix}")).await, 403);
         }
-        let search = h.get(who, "/v1/search?q=SecretStaffToken").await;
+        let search = h.get(who, "/search?q=SecretStaffToken").await;
         assert_eq!(expect(&search, 200)["results"], json!([]));
         let funcs = h.get(who, &format!("{base}/functions")).await;
         no_secret(expect(&funcs, 200));
@@ -298,7 +298,7 @@ async fn comments_and_live_streams_do_not_disclose_private_tabs_and_revoke_immed
     .clone();
     let tid = thread["id"].as_str().unwrap();
     expect(
-        &h.get(&recipient, &format!("/v1/comments/{tid}")).await,
+        &h.get(&recipient, &format!("/comments/{tid}")).await,
         404,
     );
     assert_eq!(

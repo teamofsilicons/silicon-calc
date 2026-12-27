@@ -199,9 +199,12 @@ pub(crate) fn cell_json(
     v.insert("r".into(), json!(r));
     v.insert("c".into(), json!(c));
     v.insert("v".into(), value_json(&cell.value));
-    let (text, color) = numfmt::format_value(&cell.value, wb.style_of(cell.style).num_fmt.as_deref());
+    let (text, color) =
+        numfmt::format_value(&cell.value, wb.style_of(cell.style).num_fmt.as_deref());
     v.insert("t".into(), json!(text));
-    if let Some(color) = color { v.insert("tc".into(), json!(color)); }
+    if let Some(color) = color {
+        v.insert("tc".into(), json!(color));
+    }
     if cell.formula.is_some()
         && let Some(f) = wb.formula_text(tab.id, r, c)
     {
@@ -211,7 +214,9 @@ pub(crate) fn cell_json(
         v.insert("s".into(), json!(cell.style));
         styles.insert(cell.style);
     }
-    if wb.has_format_rule(tab,r,c) {v.insert("cs".into(),json!(wb.displayed_style(tab,r,c)));}
+    if wb.has_format_rule(tab, r, c) {
+        v.insert("cs".into(), json!(wb.displayed_style(tab, r, c)));
+    }
     if cell.spilled {
         v.insert("spill".into(), json!(true));
     }
@@ -391,7 +396,7 @@ pub(crate) fn cells_body(
         for r in a.r1..=r2 {
             for c in a.c1..=c2 {
                 let cell = tab.cell_at(CellPos::new(r, c));
-                if is_blank(&cell) && !wb.has_format_rule(tab,r,c) {
+                if is_blank(&cell) && !wb.has_format_rule(tab, r, c) {
                     continue;
                 }
                 cells.push(cell_json(wb, tab, r, c, &cell, &mut styles, &mut uuids));

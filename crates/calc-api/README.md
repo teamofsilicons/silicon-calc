@@ -35,13 +35,13 @@ turns uploaded files into sheets, and the lines' maintenance writes snapshots an
 ## Main addresses
 
 There is no OpenAPI file. [docs/API.md](../../docs/API.md) describes every route, and the service serves the same text at
-`/docs/interface-api.md`. `{line}` is `/v1/sheets/{sheet}` or `/v1/sheets/{sheet}/copies/{copy}`.
+`/docs/interface-api.md`. `{line}` is `/sheets/{sheet}` or `/sheets/{sheet}/copies/{copy}`.
 
 | Address | What it does |
 | --- | --- |
 | `GET /healthz`, `GET /readyz` | Running at all; the database answers |
-| `/v1/me`, `/v1/meta` | The signed-in account; limits and version |
-| `/v1/sheets`, `/v1/folders` | List, create, rename, move, trash |
+| `/me`, `/meta` | The signed-in account; limits and version |
+| `/sheets`, `/folders` | List, create, rename, move, trash |
 | `{item}/sharing`, `{item}/public` | Invites, roles, the public link |
 | `{line}/tabs`, `{line}/tabs/{tab}/cells` | Read tabs and cells, now or at a version |
 | `POST {line}/edits` | Every kind of edit, undo and redo included |
@@ -49,8 +49,8 @@ There is no OpenAPI file. [docs/API.md](../../docs/API.md) describes every route
 | `POST {route}/pass` | A pass that opens one live stream or one upload from Calc's own pages |
 | `POST {line}/run` | Save the result of a command that ran in the browser |
 | `{line}/versions`, `{line}/copies`, `{line}/comments` | History, copies and merging, comment threads |
-| `/v1/imports`, `{line}/download` | Bring files in, take files out |
-| `/v1/search`, `/v1/contacts`, `/v1/organizations` | Search; the caller's contacts and organizations |
+| `/imports`, `{line}/download` | Bring files in, take files out |
+| `/search`, `/contacts`, `/organizations` | Search; the caller's contacts and organizations |
 
 ## Run and test
 

@@ -96,11 +96,11 @@ async fn events(State(m): State<Mock>, Query(q): Query<Vec<(String, String)>>) -
 async fn start() -> (String, Mock) {
     let mock = Mock::default();
     let app = Router::new()
-        .route("/v1/me", get(me))
-        .route("/v1/sheets", post(create))
-        .route("/v1/sheets/import", post(import))
-        .route("/v1/sheets/{id}/download", get(download))
-        .route("/v1/sheets/{id}/events", get(events))
+        .route("/me", get(me))
+        .route("/sheets", post(create))
+        .route("/sheets/import", post(import))
+        .route("/sheets/{id}/download", get(download))
+        .route("/sheets/{id}/events", get(events))
         .with_state(mock.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

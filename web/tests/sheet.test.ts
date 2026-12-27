@@ -246,7 +246,7 @@ test("charts and clipboard reads of an old version request that version, includi
   globalThis.fetch = async input => { requested = String(input); return new Response(JSON.stringify({ version: 3, range: "A1", values: [[12]] }), { headers: { "Content-Type": "application/json" } }); };
   try {
     const answer = await getValues({ sheet: "sheet1234567", copy: "copy123" }, 1, "A1", undefined, 3);
-    assert.equal(requested, "/api/v1/sheets/sheet1234567/copies/copy123/versions/3/tabs/1/cells?range=A1&format=values");
+    assert.equal(requested, "/api/sheets/sheet1234567/copies/copy123/versions/3/tabs/1/cells?range=A1&format=values");
     assert.deepEqual(answer.values, [[12]]);
   } finally { globalThis.fetch = previous; }
 });

@@ -13,8 +13,7 @@ use std::{convert::Infallible, time::Duration};
 use uuid::Uuid;
 
 use axum::{
-    Router,
-    Json,
+    Json, Router,
     extract::{OriginalUri, Path, State},
     http::{HeaderMap, StatusCode},
     response::sse::{Event, KeepAlive, Sse},
@@ -71,7 +70,10 @@ async fn presence_event(app: &AppState, line_id: &str) -> ApiResult<Value> {
     .bind(PRESENCE_TTL.as_secs_f64())
     .fetch_all(&app.db)
     .await?;
-    let accounts = app.accounts.get_map(viewers.iter().map(|v| v.account)).await;
+    let accounts = app
+        .accounts
+        .get_map(viewers.iter().map(|v| v.account))
+        .await;
     let list: Vec<Value> = viewers
         .iter()
         .map(|v| {
@@ -91,7 +93,9 @@ pub(crate) fn publish_presence(app: AppState, handle: LineHandle) {
         let _one = handle.shared.telling_presence.lock().await;
         match presence_event(&app, &handle.line_id).await {
             Ok(event) => handle.publish(LineEvent::Presence(event)),
-            Err(e) => tracing::warn!(line = %handle.line_id, error = %e.message, "reading who is looking at a line failed"),
+            Err(e) => {
+                tracing::warn!(line = %handle.line_id, error = %e.message, "reading who is looking at a line failed")
+            }
         }
     });
 }
@@ -125,7 +129,11 @@ pub(crate) fn closing() -> Event {
 }
 
 /// Saved changes after `since`, as change events (without cells: viewers reload the ranges they name).
-pub(crate) async fn replay_from_log(state: &AppState, line_id: &str, since: i64) -> ApiResult<Vec<Value>> {
+pub(crate) async fn replay_from_log(
+    state: &AppState,
+    line_id: &str,
+    since: i64,
+) -> ApiResult<Vec<Value>> {
     let rows = store::changes_since(state, line_id, since, REPLAY_MAX).await?;
     let replaced = |r: &store::ChangeRow| r.overwrote.clone().map(|o| o.0).unwrap_or_default();
     let mut uuids: Vec<Uuid> = rows.iter().map(|r| r.author).collect();
@@ -150,12 +158,23 @@ pub(crate) async fn replay_from_log(state: &AppState, line_id: &str, since: i64)
         .collect())
 }
 
-async fn check_stream_access(state: &AppState, caller: Option<&Caller>, sheet: &str, headers: &HeaderMap, original: &crate::perms::SheetAccess) -> ApiResult<()> {
+async fn check_stream_access(
+    state: &AppState,
+    caller: Option<&Caller>,
+    sheet: &str,
+    headers: &HeaderMap,
+    original: &crate::perms::SheetAccess,
+) -> ApiResult<()> {
     let fresh = caller.map(Caller::fresh);
-    if let Some(c) = &fresh { state.accounts.verify(&c.token).await?; }
+    if let Some(c) = &fresh {
+        state.accounts.verify(&c.token).await?;
+    }
     let current = crate::perms::sheet_access(state, fresh.as_ref(), sheet).await?;
     if current.tab_ids != original.tab_ids || current.role != original.role {
-        return Err(ApiError::not_allowed("Sharing has changed.", "Reload this sheet."));
+        return Err(ApiError::not_allowed(
+            "Sharing has changed.",
+            "Reload this sheet.",
+        ));
     }
     crate::visitors::ensure(state, caller, &current.sheet, headers, false).await
 }
@@ -175,7 +194,9 @@ async fn pass(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     LineCtx::of(&state, caller.as_ref(), &p).await?;
-    Ok(Json(crate::passes::issue(&state, uri.path(), Opens::Stream, caller.as_ref(), &headers).await?))
+    Ok(Json(
+        crate::passes::issue(&state, uri.path(), Opens::Stream, caller.as_ref(), &headers).await?,
+    ))
 }
 
 async fn events(
@@ -191,10 +212,18 @@ async fn events(
     let ctx = LineCtx::of(&state, caller.as_ref(), &p).await?;
     let handle = ctx.handle(&state).await?;
     let since = match q.since {
-        Some(s) if s < 0 => return Err(ApiError::invalid_field("since", "since is a version number: 0 or more.")),
+        Some(s) if s < 0 => {
+            return Err(ApiError::invalid_field(
+                "since",
+                "since is a version number: 0 or more.",
+            ));
+        }
         Some(s) => Some(s),
         // An EventSource reconnecting on its own sends the last id it saw.
-        None => headers.get("last-event-id").and_then(|h| h.to_str().ok()).and_then(|s| s.trim().parse::<i64>().ok()),
+        None => headers
+            .get("last-event-id")
+            .and_then(|h| h.to_str().ok())
+            .and_then(|s| s.trim().parse::<i64>().ok()),
     };
     let shared = handle.shared.clone();
     // Subscribe first, then read the version: whatever is published in between comes twice and is dropped once.
@@ -220,7 +249,13 @@ async fn events(
             }
         }
     }
-    first.push(sse("presence", &visible_presence(presence_event(&state, &ctx.line.id).await?, &ctx.access.tab_ids)));
+    first.push(sse(
+        "presence",
+        &visible_presence(
+            presence_event(&state, &ctx.line.id).await?,
+            &ctx.access.tab_ids,
+        ),
+    ));
     let stream = async_stream::stream! {
         // The handle keeps the line open while someone watches.
         let _handle = handle;
@@ -312,9 +347,25 @@ async fn presence(
 ) -> ApiResult<StatusCode> {
     let ctx = LineCtx::of(&state, Some(&caller), &p).await?;
     let handle = ctx.handle(&state).await?;
-    let client_id: String = body.client_id.as_deref().map(str::trim).unwrap_or("").chars().take(200).collect();
-    let client_id = if client_id.is_empty() { caller.uuid.to_string() } else { client_id };
-    let range = match body.range.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+    let client_id: String = body
+        .client_id
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .chars()
+        .take(200)
+        .collect();
+    let client_id = if client_id.is_empty() {
+        caller.uuid.to_string()
+    } else {
+        client_id
+    };
+    let range = match body
+        .range
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+    {
         Some(r) => {
             view::parse_range(r, "range")?;
             Some(r.to_ascii_uppercase())
@@ -322,10 +373,16 @@ async fn presence(
         None => None,
     };
     let tab = match body.tab {
-        Some(t) => Some(handle.read(move |wb, _| view::find_tab(wb, &t).map(|t| t.id)).await??),
+        Some(t) => Some(
+            handle
+                .read(move |wb, _| view::find_tab(wb, &t).map(|t| t.id))
+                .await??,
+        ),
         None => None,
     };
-    if tab.is_some_and(|t| !ctx.access.allows_tab(t)) { return Err(ApiError::not_found("This tab")); }
+    if tab.is_some_and(|t| !ctx.access.allows_tab(t)) {
+        return Err(ApiError::not_found("This tab"));
+    }
     let changed: bool = sqlx::query_scalar(
         "with old as (select tab, range from line_presence where line_id = $1 and key = $2 and seen_at > now() - make_interval(secs => $7)),
               now_here as (insert into line_presence (line_id, key, account, tab, range, client_id) values ($1, $2, $3, $4, $5, $6)

@@ -32,7 +32,9 @@ const OP_MAGIC: &[u8; 8] = b"SICALCOP";
 /// Runs CPU work on a borrowed value: on a blocking-capable worker when the runtime has them, else in place.
 pub(crate) fn blocking_ref<R>(f: impl FnOnce() -> R) -> R {
     match tokio::runtime::Handle::try_current() {
-        Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(f),
+        Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(f)
+        }
         _ => f(),
     }
 }
@@ -42,7 +44,11 @@ pub(crate) fn jsonb_safe(v: Value) -> Value {
     match v {
         Value::String(s) if s.contains('\0') => Value::String(s.replace('\0', "\u{FFFD}")),
         Value::Array(a) => Value::Array(a.into_iter().map(jsonb_safe).collect()),
-        Value::Object(m) => Value::Object(m.into_iter().map(|(k, v)| (k.replace('\0', "\u{FFFD}"), jsonb_safe(v))).collect()),
+        Value::Object(m) => Value::Object(
+            m.into_iter()
+                .map(|(k, v)| (k.replace('\0', "\u{FFFD}"), jsonb_safe(v)))
+                .collect(),
+        ),
         other => other,
     }
 }
@@ -57,11 +63,23 @@ fn op_entries(op: &Op) -> usize {
     match op {
         Op::Batch { ops } => ops.iter().map(op_entries).sum(),
         Op::SetCells { cells, .. } => cells.len(),
-        Op::RestoreRows { cells, formulas, .. } | Op::RestoreCols { cells, formulas, .. } => cells.len() + formulas.len(),
-        Op::ReplaceTab { content, .. } | Op::RestoreTab { content, .. } => {
-            content.columns.iter().map(|c| c.values.len() + c.formulas.len() + c.styles.len()).sum::<usize>() + 1
+        Op::RestoreRows {
+            cells, formulas, ..
         }
-        Op::Reorder { ids, .. } | Op::DeleteRows { ids, .. } | Op::DeleteCols { ids, .. } => ids.len() / 8,
+        | Op::RestoreCols {
+            cells, formulas, ..
+        } => cells.len() + formulas.len(),
+        Op::ReplaceTab { content, .. } | Op::RestoreTab { content, .. } => {
+            content
+                .columns
+                .iter()
+                .map(|c| c.values.len() + c.formulas.len() + c.styles.len())
+                .sum::<usize>()
+                + 1
+        }
+        Op::Reorder { ids, .. } | Op::DeleteRows { ids, .. } | Op::DeleteCols { ids, .. } => {
+            ids.len() / 8
+        }
         _ => 1,
     }
 }
@@ -78,25 +96,39 @@ pub(crate) fn encode_op(op: &Op) -> ApiResult<Encoded> {
     {
         return Ok(Encoded::Inline(v));
     }
-    let raw = rmp_serde::to_vec_named(op).map_err(|e| ApiError::internal(format!("encoding an operation: {e}")))?;
+    let raw = rmp_serde::to_vec_named(op)
+        .map_err(|e| ApiError::internal(format!("encoding an operation: {e}")))?;
     let mut out = Vec::with_capacity(raw.len() / 3 + OP_MAGIC.len());
     out.extend_from_slice(OP_MAGIC);
-    out.extend(zstd::bulk::compress(&raw, 3).map_err(|e| ApiError::internal(format!("compressing an operation: {e}")))?);
+    out.extend(
+        zstd::bulk::compress(&raw, 3)
+            .map_err(|e| ApiError::internal(format!("compressing an operation: {e}")))?,
+    );
     Ok(Encoded::Blob(out))
 }
 
 fn decode_blob(bytes: &[u8]) -> ApiResult<Op> {
-    let body = bytes.strip_prefix(OP_MAGIC.as_slice()).ok_or_else(|| ApiError::internal("an operation blob has no header"))?;
-    let raw = zstd::stream::decode_all(body).map_err(|e| ApiError::internal(format!("decompressing an operation: {e}")))?;
-    rmp_serde::from_slice(&raw).map_err(|e| ApiError::internal(format!("decoding an operation: {e}")))
+    let body = bytes
+        .strip_prefix(OP_MAGIC.as_slice())
+        .ok_or_else(|| ApiError::internal("an operation blob has no header"))?;
+    let raw = zstd::stream::decode_all(body)
+        .map_err(|e| ApiError::internal(format!("decompressing an operation: {e}")))?;
+    rmp_serde::from_slice(&raw)
+        .map_err(|e| ApiError::internal(format!("decoding an operation: {e}")))
 }
 
 /// Reads a saved operation (or inverse) back.
-pub(crate) async fn decode_op(app: &AppState, json: Option<Value>, blob: Option<String>) -> ApiResult<Op> {
+pub(crate) async fn decode_op(
+    app: &AppState,
+    json: Option<Value>,
+    blob: Option<String>,
+) -> ApiResult<Op> {
     if let Some(v) = json {
-        return serde_json::from_value(v).map_err(|e| ApiError::internal(format!("reading a saved operation: {e}")));
+        return serde_json::from_value(v)
+            .map_err(|e| ApiError::internal(format!("reading a saved operation: {e}")));
     }
-    let key = blob.ok_or_else(|| ApiError::internal("a saved operation has neither JSON nor a blob"))?;
+    let key =
+        blob.ok_or_else(|| ApiError::internal("a saved operation has neither JSON nor a blob"))?;
     let bytes = app.blobs.get(&key).await?;
     blocking(move || decode_blob(&bytes)).await?
 }
@@ -120,11 +152,19 @@ pub(crate) struct Loaded {
 pub(crate) async fn load(app: &AppState, line_id: &str) -> ApiResult<Loaded> {
     let (snap, wb) = snapshot_at_most(app, line_id, None).await?;
     let (wb, version) = replay_ops(app, line_id, wb, snap, None).await?;
-    Ok(Loaded { wb, version, snapshot: snap })
+    Ok(Loaded {
+        wb,
+        version,
+        snapshot: snap,
+    })
 }
 
 /// The latest snapshot of a line at or before `at_most` (any version when None).
-pub(crate) async fn snapshot_at_most(app: &AppState, line_id: &str, at_most: Option<i64>) -> ApiResult<(i64, Workbook)> {
+pub(crate) async fn snapshot_at_most(
+    app: &AppState,
+    line_id: &str,
+    at_most: Option<i64>,
+) -> ApiResult<(i64, Workbook)> {
     let row: Option<(i64, String)> = sqlx::query_as(
         "select seq, blob from snapshots where line_id = $1 and ($2::bigint is null or seq <= $2) order by seq desc limit 1",
     )
@@ -133,23 +173,32 @@ pub(crate) async fn snapshot_at_most(app: &AppState, line_id: &str, at_most: Opt
     .fetch_optional(&app.db)
     .await?;
     let Some((seq, key)) = row else {
-        return Err(ApiError::internal(format!("line {line_id} has no snapshot at or before {at_most:?}")));
+        return Err(ApiError::internal(format!(
+            "line {line_id} has no snapshot at or before {at_most:?}"
+        )));
     };
     let bytes = app.blobs.get(&key).await?;
     let wb = blocking(move || snapshot::decode(&bytes))
         .await?
-        .map_err(|e| ApiError::internal(format!("reading the snapshot of {line_id} at {seq}: {e}")))?;
+        .map_err(|e| {
+            ApiError::internal(format!("reading the snapshot of {line_id} at {seq}: {e}"))
+        })?;
     Ok((seq, wb))
 }
 
 /// The nearest snapshot version at or before `at_most`.
-pub(crate) async fn snapshot_version_at_most(app: &AppState, line_id: &str, at_most: i64) -> ApiResult<Option<i64>> {
-    let row: Option<(i64,)> =
-        sqlx::query_as("select seq from snapshots where line_id = $1 and seq <= $2 order by seq desc limit 1")
-            .bind(line_id)
-            .bind(at_most)
-            .fetch_optional(&app.db)
-            .await?;
+pub(crate) async fn snapshot_version_at_most(
+    app: &AppState,
+    line_id: &str,
+    at_most: i64,
+) -> ApiResult<Option<i64>> {
+    let row: Option<(i64,)> = sqlx::query_as(
+        "select seq from snapshots where line_id = $1 and seq <= $2 order by seq desc limit 1",
+    )
+    .bind(line_id)
+    .bind(at_most)
+    .fetch_optional(&app.db)
+    .await?;
     Ok(row.map(|r| r.0))
 }
 
@@ -173,7 +222,13 @@ pub(crate) struct SavedOp {
 }
 
 /// The saved operations in `(after, to]` (`to` none: all), oldest first, at most `limit`.
-pub(crate) async fn ops_page(app: &AppState, line_id: &str, after: i64, to: Option<i64>, limit: i64) -> ApiResult<Vec<SavedOp>> {
+pub(crate) async fn ops_page(
+    app: &AppState,
+    line_id: &str,
+    after: i64,
+    to: Option<i64>,
+    limit: i64,
+) -> ApiResult<Vec<SavedOp>> {
     let rows: Vec<OpRow> = sqlx::query_as(
         "select seq, author, at, op, op_blob, staged from ops
          where line_id = $1 and seq > $2 and ($3::bigint is null or seq <= $3) order by seq limit $4",
@@ -187,13 +242,25 @@ pub(crate) async fn ops_page(app: &AppState, line_id: &str, after: i64, to: Opti
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
         let op = decode_op(app, r.op, r.op_blob).await?;
-        out.push(SavedOp { seq: r.seq, author: r.author, at: r.at.unix_timestamp(), staged: r.staged, op });
+        out.push(SavedOp {
+            seq: r.seq,
+            author: r.author,
+            at: r.at.unix_timestamp(),
+            staged: r.staged,
+            op,
+        });
     }
     Ok(out)
 }
 
 /// Applies the operations after `from` (up to `to`, or all) to `wb`. Answers the workbook and its version.
-pub(crate) async fn replay_ops(app: &AppState, line_id: &str, mut wb: Workbook, from: i64, to: Option<i64>) -> ApiResult<(Workbook, i64)> {
+pub(crate) async fn replay_ops(
+    app: &AppState,
+    line_id: &str,
+    mut wb: Workbook,
+    from: i64,
+    to: Option<i64>,
+) -> ApiResult<(Workbook, i64)> {
     const PAGE: i64 = 500;
     let mut last = from;
     loop {
@@ -283,12 +350,13 @@ pub(crate) async fn persist(
         .transpose()
         .map_err(ApiError::internal)?;
     let mut tx = app.db.begin().await?;
-    let moved = sqlx::query("update lines set head = $2 where id = $1 and head = $3 and status = 'open'")
-        .bind(line)
-        .bind(meta.seq)
-        .bind(meta.seq - 1)
-        .execute(&mut *tx)
-        .await?;
+    let moved =
+        sqlx::query("update lines set head = $2 where id = $1 and head = $3 and status = 'open'")
+            .bind(line)
+            .bind(meta.seq)
+            .bind(meta.seq - 1)
+            .execute(&mut *tx)
+            .await?;
     if moved.rows_affected() != 1 {
         return Err(NotSaved::Behind);
     }
@@ -342,10 +410,26 @@ pub(crate) async fn persist(
     if !info.op_tabs.is_empty() {
         let tabs: Vec<i32> = info.op_tabs.iter().map(|t| t.tab as i32).collect();
         let bulk: Vec<bool> = info.op_tabs.iter().map(|t| t.bulk).collect();
-        let r1: Vec<Option<i64>> = info.op_tabs.iter().map(|t| t.area.map(|a| a.0 as i64)).collect();
-        let c1: Vec<Option<i64>> = info.op_tabs.iter().map(|t| t.area.map(|a| a.1 as i64)).collect();
-        let r2: Vec<Option<i64>> = info.op_tabs.iter().map(|t| t.area.map(|a| a.2 as i64)).collect();
-        let c2: Vec<Option<i64>> = info.op_tabs.iter().map(|t| t.area.map(|a| a.3 as i64)).collect();
+        let r1: Vec<Option<i64>> = info
+            .op_tabs
+            .iter()
+            .map(|t| t.area.map(|a| a.0 as i64))
+            .collect();
+        let c1: Vec<Option<i64>> = info
+            .op_tabs
+            .iter()
+            .map(|t| t.area.map(|a| a.1 as i64))
+            .collect();
+        let r2: Vec<Option<i64>> = info
+            .op_tabs
+            .iter()
+            .map(|t| t.area.map(|a| a.2 as i64))
+            .collect();
+        let c2: Vec<Option<i64>> = info
+            .op_tabs
+            .iter()
+            .map(|t| t.area.map(|a| a.3 as i64))
+            .collect();
         sqlx::query(
             "insert into op_tabs (line_id, seq, tab_id, bulk, r1, c1, r2, c2)
              select $1, $2, t.tab, t.bulk, t.r1, t.c1, t.r2, t.c2
@@ -436,7 +520,10 @@ pub(crate) struct UndoTarget {
 pub(crate) fn core_summary(s: &str) -> &str {
     let mut s = s;
     loop {
-        let inner = s.strip_prefix("undid \"").or_else(|| s.strip_prefix("redid \"")).and_then(|r| r.strip_suffix('"'));
+        let inner = s
+            .strip_prefix("undid \"")
+            .or_else(|| s.strip_prefix("redid \""))
+            .and_then(|r| r.strip_suffix('"'));
         match inner {
             Some(i) => s = i,
             None => return s,
@@ -446,7 +533,12 @@ pub(crate) fn core_summary(s: &str) -> &str {
 
 /// The caller's own change an undo takes back (their latest change not undone yet), or the undo a redo takes back
 /// (their latest undo not redone yet, when they made no new change since).
-pub(crate) async fn undo_target(app: &AppState, line_id: &str, author: Uuid, redo: bool) -> ApiResult<Option<UndoTarget>> {
+pub(crate) async fn undo_target(
+    app: &AppState,
+    line_id: &str,
+    author: Uuid,
+    redo: bool,
+) -> ApiResult<Option<UndoTarget>> {
     let rows: Vec<(i64, String, String, Option<i64>, Option<i64>, bool)> = sqlx::query_as(
         "select seq, kind, summary, undoes, redoes, (inverse is not null or inverse_blob is not null)
          from ops where line_id = $1 and author = $2 order by seq desc limit 5000",
@@ -492,7 +584,9 @@ pub(crate) async fn undo_target(app: &AppState, line_id: &str, author: Uuid, red
             }
         }
     }
-    let Some((seq, summary)) = target else { return Ok(None) };
+    let Some((seq, summary)) = target else {
+        return Ok(None);
+    };
     let (json, blob): (Option<Value>, Option<String>) =
         sqlx::query_as("select inverse, inverse_blob from ops where line_id = $1 and seq = $2")
             .bind(line_id)
@@ -500,7 +594,11 @@ pub(crate) async fn undo_target(app: &AppState, line_id: &str, author: Uuid, red
             .fetch_one(&app.db)
             .await?;
     let inverse = decode_op(app, json, blob).await?;
-    Ok(Some(UndoTarget { seq, summary: core_summary(&summary).to_owned(), inverse }))
+    Ok(Some(UndoTarget {
+        seq,
+        summary: core_summary(&summary).to_owned(),
+        inverse,
+    }))
 }
 
 /// A cell someone else changed after the version a change was based on, which the change replaced. Kept with the change.
@@ -563,17 +661,19 @@ pub(crate) async fn overwrites(
     .bind(&tabs)
     .fetch_all(&app.db)
     .await?;
-    let exact: HashMap<(u32, u32, u32), (i64, Uuid, OffsetDateTime)> =
-        exact.into_iter().map(|(t, r, c, s, a, at)| ((t as u32, r as u32, c as u32), (s, a, at))).collect();
+    let exact: HashMap<(u32, u32, u32), (i64, Uuid, OffsetDateTime)> = exact
+        .into_iter()
+        .map(|(t, r, c, s, a, at)| ((t as u32, r as u32, c as u32), (s, a, at)))
+        .collect();
     let mut out = Vec::new();
     for c in candidates {
         let mut latest = exact.get(&(c.tab, c.row, c.col)).copied();
         // A bulk change (an import, a big paste) counts when it was what last wrote the cell: the cell remembers
         // its author and the second it was written.
         if let (Some(prev), Some(prev_at)) = (&c.prev_author, c.prev_at)
-            && let Some(b) = bulk
-                .iter()
-                .find(|b| b.0 as u32 == c.tab && b.2.to_string() == *prev && b.3.unix_timestamp() == prev_at)
+            && let Some(b) = bulk.iter().find(|b| {
+                b.0 as u32 == c.tab && b.2.to_string() == *prev && b.3.unix_timestamp() == prev_at
+            })
             && latest.is_none_or(|l| b.1 > l.0)
         {
             latest = Some((b.1, b.2, b.3));
@@ -618,7 +718,14 @@ pub(crate) async fn cell_changes(
     up_to: i64,
     limit: i64,
 ) -> ApiResult<Vec<CellChange>> {
-    let exact: Vec<(i64, Uuid, OffsetDateTime, Option<Value>, Option<Value>, String)> = sqlx::query_as(
+    let exact: Vec<(
+        i64,
+        Uuid,
+        OffsetDateTime,
+        Option<Value>,
+        Option<Value>,
+        String,
+    )> = sqlx::query_as(
         "select c.seq, o.author, o.at, c.before, c.after, o.summary
          from op_cells c join ops o on o.line_id = c.line_id and o.seq = c.seq
          where c.line_id = $1 and c.tab_id = $2 and c.row_id = $3 and c.col_id = $4 and c.seq <= $5
@@ -632,7 +739,16 @@ pub(crate) async fn cell_changes(
     .bind(limit)
     .fetch_all(&app.db)
     .await?;
-    type BulkRow = (i64, Uuid, OffsetDateTime, String, Option<i64>, Option<i64>, Option<i64>, Option<i64>);
+    type BulkRow = (
+        i64,
+        Uuid,
+        OffsetDateTime,
+        String,
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+    );
     let bulk: Vec<BulkRow> = sqlx::query_as(
         "select t.seq, o.author, o.at, o.summary, t.r1, t.c1, t.r2, t.c2
          from op_tabs t join ops o on o.line_id = t.line_id and o.seq = t.seq
@@ -647,14 +763,30 @@ pub(crate) async fn cell_changes(
     .await?;
     let mut out: Vec<CellChange> = exact
         .into_iter()
-        .map(|(version, by, at, before, after, summary)| CellChange { version, by, at, before, after, summary, bulk: None })
+        .map(|(version, by, at, before, after, summary)| CellChange {
+            version,
+            by,
+            at,
+            before,
+            after,
+            summary,
+            bulk: None,
+        })
         .collect();
     for (version, by, at, summary, r1, c1, r2, c2) in bulk {
         let area = match (r1, c1, r2, c2) {
             (Some(a), Some(b), Some(c), Some(d)) => Some((a as u32, b as u32, c as u32, d as u32)),
             _ => None,
         };
-        out.push(CellChange { version, by, at, before: None, after: None, summary, bulk: Some(area) });
+        out.push(CellChange {
+            version,
+            by,
+            at,
+            before: None,
+            after: None,
+            summary,
+            bulk: Some(area),
+        });
     }
     out.sort_by(|a, b| b.version.cmp(&a.version));
     Ok(out)
@@ -675,7 +807,12 @@ pub(crate) struct OpListing {
 }
 
 /// Operations before `before` (exclusive), newest first.
-pub(crate) async fn ops_before(app: &AppState, line_id: &str, before: i64, limit: i64) -> ApiResult<Vec<OpListing>> {
+pub(crate) async fn ops_before(
+    app: &AppState,
+    line_id: &str,
+    before: i64,
+    limit: i64,
+) -> ApiResult<Vec<OpListing>> {
     Ok(sqlx::query_as(
         "select seq, author, at, kind, summary, facts, cells_changed, undoes from ops
          where line_id = $1 and seq < $2 order by seq desc limit $3",
@@ -701,7 +838,12 @@ pub(crate) struct ChangeRow {
 }
 
 /// The saved changes after `since` (at most `limit`), for viewers who reconnect.
-pub(crate) async fn changes_since(app: &AppState, line_id: &str, since: i64, limit: i64) -> ApiResult<Vec<ChangeRow>> {
+pub(crate) async fn changes_since(
+    app: &AppState,
+    line_id: &str,
+    since: i64,
+    limit: i64,
+) -> ApiResult<Vec<ChangeRow>> {
     Ok(sqlx::query_as(
         "select seq, author, at, kind, summary, changes, client_id, overwrote from ops where line_id = $1 and seq > $2 order by seq limit $3",
     )

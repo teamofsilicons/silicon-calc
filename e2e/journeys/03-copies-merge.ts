@@ -13,7 +13,7 @@ import { needs, viaCli } from '../lib/steps.ts';
 import { type CarbonPerson, type SiliconPerson, world } from '../lib/world.ts';
 
 async function copies(api: CalcApi, sheet: string, status = 'all'): Promise<Copy[]> {
-  return (await api.get<{ copies: Copy[] }>(`/v1/sheets/${sheet}/copies`, { query: { status } })).copies;
+  return (await api.get<{ copies: Copy[] }>(`/sheets/${sheet}/copies`, { query: { status } })).copies;
 }
 
 async function value(api: CalcApi, sheet: string, tab: number, a: string, copy?: string | null): Promise<unknown> {
@@ -46,7 +46,7 @@ export default journey('A Silicon tries ideas in copies; a Carbon compares and m
 
   j.step('the Carbon invites the second Carbon and the Silicon as editors', async () => {
     since = await w.ting.seq();
-    const sharing = await ada.api.post(`/v1/sheets/${sheet.id}/sharing`, { json: { invite: [grace.id, si.id], role: 'editor', notify: true } });
+    const sharing = await ada.api.post(`/sheets/${sheet.id}/sharing`, { json: { invite: [grace.id, si.id], role: 'editor', notify: true } });
     for (const p of [grace, si]) assert.equal(sharing.members.find((m: any) => m.account.uuid === p.uuid)?.role, 'editor', `${p.id} is an editor`);
   });
 
@@ -67,7 +67,7 @@ export default journey('A Silicon tries ideas in copies; a Carbon compares and m
     },
     http: async () => {
       const made = (await copies(si.api, sheet.id)).find((c) => c.name === copyName);
-      return made ?? si.api.post<Copy>(`/v1/sheets/${sheet.id}/copies`, { json: { name: copyName } }, 201);
+      return made ?? si.api.post<Copy>(`/sheets/${sheet.id}/copies`, { json: { name: copyName } }, 201);
     },
     then: async () => {
       const list = await copies(ada.api, sheet.id);
@@ -76,7 +76,7 @@ export default journey('A Silicon tries ideas in copies; a Carbon compares and m
       assert.equal(c.parent_id, null, 'made from the main sheet');
       assert.equal(c.status, 'open');
       assert.equal(c.created_by.uuid, si.uuid);
-      assert.equal(c.forked_at, (await ada.api.get<Sheet>(`/v1/sheets/${sheet.id}`)).version, 'forked at the sheet as it was');
+      assert.equal(c.forked_at, (await ada.api.get<Sheet>(`/sheets/${sheet.id}`)).version, 'forked at the sheet as it was');
       copy = c;
     },
   });
@@ -109,7 +109,7 @@ export default journey('A Silicon tries ideas in copies; a Carbon compares and m
     assert.equal(await value(si.api, sheet.id, tab.id, 'G1', copy.id), null, 'its parent copy is untouched');
     const list = await copies(ada.api, sheet.id);
     assert.ok(list.some((c) => c.id === nested.id && c.parent_id === copy.id), 'the tree of copies');
-    assert.equal((await ada.api.get<Sheet>(`/v1/sheets/${sheet.id}`)).copies, 2, 'the sheet counts its open copies');
+    assert.equal((await ada.api.get<Sheet>(`/sheets/${sheet.id}`)).copies, 2, 'the sheet counts its open copies');
   });
 
   j.step('meanwhile the owner changes the sheet', async () => {
@@ -117,7 +117,7 @@ export default journey('A Silicon tries ideas in copies; a Carbon compares and m
   });
 
   j.step('the second Carbon compares the copy with the sheet', async () => {
-    const cmp = await grace.api.get(`/v1/sheets/${sheet.id}/copies/${copy.id}/compare`);
+    const cmp = await grace.api.get(`/sheets/${sheet.id}/copies/${copy.id}/compare`);
     const changed = (cmp.diff?.cells ?? []).map((c: any) => c.address);
     for (const a of ['E8', 'E11', 'F1', 'F8']) assert.ok(changed.includes(a), `the comparison shows ${a} (it shows ${changed.join(', ')})`);
     assert.ok(!changed.includes('E20'), 'the comparison is the copy against the sheet at the fork: the owner\'s later E20 is not a change of the copy');
@@ -134,7 +134,7 @@ export default journey('A Silicon tries ideas in copies; a Carbon compares and m
 
   j.step('the second Carbon merges part of the copy: only column F', async () => {
     since = await w.ting.seq();
-    const r = await grace.api.post(`/v1/sheets/${sheet.id}/copies/${copy.id}/merge`, { json: { range: { tab: tab.id, range: 'F1:F37' } } });
+    const r = await grace.api.post(`/sheets/${sheet.id}/copies/${copy.id}/merge`, { json: { range: { tab: tab.id, range: 'F1:F37' } } });
     assert.equal(r.cells_taken, 2, 'F1 and F8');
     assert.deepEqual(r.conflicts ?? [], [], 'nothing in column F conflicts');
     assert.equal(await value(ada.api, sheet.id, tab.id, 'F8'), 'EU March corrected from the invoices', 'the sheet has the copy\'s note');
@@ -153,13 +153,13 @@ export default journey('A Silicon tries ideas in copies; a Carbon compares and m
   });
 
   j.check('a dry run shows the conflicts, and each conflict is chosen', async () => {
-    const dry = await grace.api.post(`/v1/sheets/${sheet.id}/copies/${copy.id}/merge`, { json: { dry_run: true } });
+    const dry = await grace.api.post(`/sheets/${sheet.id}/copies/${copy.id}/merge`, { json: { dry_run: true } });
     const c = (dry.conflicts ?? []).find((x: any) => x.a === 'E8');
     assert.ok(c, 'E8 is a conflict');
     assert.equal(c.sheet?.value?.v, 4100);
     assert.equal(c.copy?.value?.v, 9900);
     assert.equal(await value(ada.api, sheet.id, tab.id, 'E8'), 4100, 'a dry run changes nothing');
-    const r = await grace.api.post(`/v1/sheets/${sheet.id}/copies/${copy.id}/merge`, { json: { resolutions: [{ tab: tab.id, a: 'E8', take: 'copy' }] } });
+    const r = await grace.api.post(`/sheets/${sheet.id}/copies/${copy.id}/merge`, { json: { resolutions: [{ tab: tab.id, a: 'E8', take: 'copy' }] } });
     assert.ok(r.cells_taken >= 2, `${r.cells_taken} cells taken`);
     assert.equal(await value(ada.api, sheet.id, tab.id, 'E8'), 9900, 'the copy\'s E8 was chosen');
     assert.equal(await value(ada.api, sheet.id, tab.id, 'E11'), 13000, 'E11 changed only in the copy: taken');
@@ -168,13 +168,13 @@ export default journey('A Silicon tries ideas in copies; a Carbon compares and m
 
   j.check('the owner is not told when the owner merges', async () => {
     since = await w.ting.seq();
-    await ada.api.post(`/v1/sheets/${sheet.id}/copies/${nested.id}/merge`, { json: {} });
+    await ada.api.post(`/sheets/${sheet.id}/copies/${nested.id}/merge`, { json: {} });
     assert.equal(await value(ada.api, sheet.id, tab.id, 'G1', copy.id), 'weekly', 'the nested copy merged into its parent copy');
     await w.ting.none({ for: ada.uuid, type: 'calc.copyMerged', after: since }, 2500);
   });
 
   j.step('a copy that isn\'t needed is deleted and stays readable', async () => {
-    await si.api.del(`/v1/sheets/${sheet.id}/copies/${nested.id}`, {}, 204);
+    await si.api.del(`/sheets/${sheet.id}/copies/${nested.id}`, {}, 204);
     const all = await copies(ada.api, sheet.id, 'all');
     assert.equal(all.find((c) => c.id === nested.id)?.status, 'deleted');
     const open = await copies(ada.api, sheet.id, 'open');
@@ -210,7 +210,7 @@ export default journey('A Silicon tries ideas in copies; a Carbon compares and m
 
   j.check('a viewer can\'t make copies', async () => {
     const viewer = await w.carbon('Viewer');
-    await ada.api.post(`/v1/sheets/${sheet.id}/sharing`, { json: { invite: [viewer.id], role: 'viewer', notify: false } });
-    await viewer.api.refused('POST', `/v1/sheets/${sheet.id}/copies`, { json: { name: 'mine' } }, 403, 'not_allowed');
+    await ada.api.post(`/sheets/${sheet.id}/sharing`, { json: { invite: [viewer.id], role: 'viewer', notify: false } });
+    await viewer.api.refused('POST', `/sheets/${sheet.id}/copies`, { json: { name: 'mine' } }, 403, 'not_allowed');
   });
 });

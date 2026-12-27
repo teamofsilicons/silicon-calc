@@ -15,20 +15,20 @@ test("home includes owned and shared sheets while Shared with me remains a filte
   try {
     await signIn(owner, runAccounts().carbon.email);
     await signIn(reader, runAccounts().friend.email);
-    const me = await (await reader.request.get("/api/v1/me")).json();
-    const ownResponse = await reader.request.post("/api/v1/sheets", { headers: sameOrigin(), data: { title: ownTitle } });
+    const me = await (await reader.request.get("/api/me")).json();
+    const ownResponse = await reader.request.post("/api/sheets", { headers: sameOrigin(), data: { title: ownTitle } });
     expect(ownResponse.ok()).toBeTruthy();
     const own = await ownResponse.json();
-    cleanup.push(() => reader.request.delete(`/api/v1/sheets/${own.id}`, { headers: sameOrigin() }));
-    const sharedResponse = await owner.request.post("/api/v1/sheets", { headers: sameOrigin(), data: { title: sharedTitle } });
+    cleanup.push(() => reader.request.delete(`/api/sheets/${own.id}`, { headers: sameOrigin() }));
+    const sharedResponse = await owner.request.post("/api/sheets", { headers: sameOrigin(), data: { title: sharedTitle } });
     expect(sharedResponse.ok()).toBeTruthy();
     const shared = await sharedResponse.json();
-    cleanup.push(() => owner.request.delete(`/api/v1/sheets/${shared.id}`, { headers: sameOrigin() }));
-    const privateResponse = await owner.request.post("/api/v1/sheets", { headers: sameOrigin(), data: { title: privateTitle } });
+    cleanup.push(() => owner.request.delete(`/api/sheets/${shared.id}`, { headers: sameOrigin() }));
+    const privateResponse = await owner.request.post("/api/sheets", { headers: sameOrigin(), data: { title: privateTitle } });
     expect(privateResponse.ok()).toBeTruthy();
     const privateSheet = await privateResponse.json();
-    cleanup.push(() => owner.request.delete(`/api/v1/sheets/${privateSheet.id}`, { headers: sameOrigin() }));
-    const grant = await owner.request.post(`/api/v1/sheets/${shared.id}/sharing`, { headers: sameOrigin(), data: { invite: [me.account.id], role: "viewer", notify: false } });
+    cleanup.push(() => owner.request.delete(`/api/sheets/${privateSheet.id}`, { headers: sameOrigin() }));
+    const grant = await owner.request.post(`/api/sheets/${shared.id}/sharing`, { headers: sameOrigin(), data: { invite: [me.account.id], role: "viewer", notify: false } });
     expect(grant.ok()).toBeTruthy();
 
     await reader.reload();
@@ -54,7 +54,7 @@ test("home includes owned and shared sheets while Shared with me remains a filte
     await expect(reader.getByTestId("grid")).toBeVisible();
     await expect(reader.getByText("Viewing this sheet", { exact: true })).toBeVisible();
 
-    const revoke = await owner.request.delete(`/api/v1/sheets/${shared.id}/sharing/${me.account.uuid}`, { headers: sameOrigin() });
+    const revoke = await owner.request.delete(`/api/sheets/${shared.id}/sharing/${me.account.uuid}`, { headers: sameOrigin() });
     expect(revoke.ok()).toBeTruthy();
     await reader.goto("/sheets");
     await reader.getByRole("searchbox", { name: "Search sheets and folders", exact: true }).fill(prefix);

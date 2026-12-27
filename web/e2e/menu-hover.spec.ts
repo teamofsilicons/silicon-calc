@@ -18,7 +18,7 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
     await page.getByRole("button", { name: "New sheet", exact: true }).click();
     await expect(page.getByTestId("grid")).toBeVisible();
     const sheet = new URL(page.url()).pathname.split("/")[2]!;
-    const seed = await page.request.post(`/api/v1/sheets/${sheet}/edits`, {
+    const seed = await page.request.post(`/api/sheets/${sheet}/edits`, {
       headers: sameOrigin(), data: { base_version: 0, edits: [{ type: "add_tab", name: "Hover test", index: 1 }] },
     });
     expect(seed.ok()).toBe(true);

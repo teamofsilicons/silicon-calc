@@ -136,7 +136,7 @@ async fn request(
     body: Value,
 ) -> ApiResult<Value> {
     let response = client
-        .post(format!("{base}/v1/{path}"))
+        .post(format!("{base}/{path}"))
         .bearer_auth(token)
         .json(&body)
         .send()

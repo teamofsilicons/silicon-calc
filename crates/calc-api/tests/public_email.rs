@@ -9,9 +9,9 @@ async fn email_gate_covers_public_content_and_owner_only_history() {
     let owner = h.carbon("c:owner", "Owner");
     let reader = h.carbon("c:reader", "Reader");
     let no_email = h.silicon("si:reader", "Silicon reader");
-    let (_, sheet) = h.post(&owner, "/v1/sheets", json!({"title":"Gated content"})).await;
+    let (_, sheet) = h.post(&owner, "/sheets", json!({"title":"Gated content"})).await;
     let id = sheet["id"].as_str().unwrap();
-    let base = format!("/v1/sheets/{id}");
+    let base = format!("/sheets/{id}");
     let (_, copy) = h.post(&owner, &format!("{base}/copies"), json!({"name":"Draft"})).await;
     let copy_id = copy["id"].as_str().unwrap();
     assert_eq!(h.put(&owner, &format!("{base}/public"), json!({"enabled":true,"access":"edit","require_email":true})).await.0, StatusCode::OK);
@@ -20,7 +20,7 @@ async fn email_gate_covers_public_content_and_owner_only_history() {
         assert_eq!(status, StatusCode::FORBIDDEN, "{suffix}: {error}");
         assert_eq!(error["error"]["code"], "email_required");
     }
-    let encoded = format!("/v1/sheets/%{:02x}{}", id.as_bytes()[0], &id[1..]);
+    let encoded = format!("/sheets/%{:02x}{}", id.as_bytes()[0], &id[1..]);
     assert_eq!(h.get_anon(&encoded).await.0, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(h.get(&no_email, &base).await.1["error"]["code"], "email_required");
     let invalid = h.http.post(format!("{}{base}/visits", h.url)).json(&json!({"email":"nope"})).send().await.unwrap();
@@ -60,8 +60,8 @@ async fn email_gate_covers_public_content_and_owner_only_history() {
 async fn enabling_email_requirement_closes_existing_public_streams() {
     let h = Harness::start().await;
     let owner = h.carbon("c:owner", "Owner");
-    let (_, sheet) = h.post(&owner, "/v1/sheets", json!({"title":"Live gate"})).await;
-    let base = format!("/v1/sheets/{}", sheet["id"].as_str().unwrap());
+    let (_, sheet) = h.post(&owner, "/sheets", json!({"title":"Live gate"})).await;
+    let base = format!("/sheets/{}", sheet["id"].as_str().unwrap());
     h.put(&owner, &format!("{base}/public"), json!({"enabled":true})).await;
     let mut stream = h.http.get(format!("{}{base}/events", h.url)).send().await.unwrap();
     assert_eq!(stream.status(), StatusCode::OK);
@@ -79,8 +79,8 @@ async fn a_pass_opens_one_live_stream_for_who_asked_and_only_from_our_pages() {
     let h = Harness::start().await;
     let owner = h.carbon("c:owner", "Owner");
     let stranger = h.carbon("c:stranger", "Stranger");
-    let (_, sheet) = h.post(&owner, "/v1/sheets", json!({"title":"Passes"})).await;
-    let base = format!("/v1/sheets/{}", sheet["id"].as_str().unwrap());
+    let (_, sheet) = h.post(&owner, "/sheets", json!({"title":"Passes"})).await;
+    let base = format!("/sheets/{}", sheet["id"].as_str().unwrap());
     let ask = async |who: &support::TestAccount| {
         let (status, body) = h.post(who, &format!("{base}/events/pass"), json!({})).await;
         assert_eq!(status, StatusCode::OK, "{body}");

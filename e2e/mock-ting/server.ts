@@ -2,12 +2,12 @@
 //
 // It speaks Ting's v1 WebSocket protocol the way publishers use it (Silicon DM's ting.rs, Silicon Ting's ws.rs):
 //
-//   connect   GET /v1/ws?protocol=v1 (WebSocket)  →  {"op":"ready","receiver_id":"recv_…","protocol":"v1"}
+//   connect   GET /ws?protocol=v1 (WebSocket)  →  {"op":"ready","receiver_id":"recv_…","protocol":"v1"}
 //   send      {"op":"send","request_id":"…","proof_token":"sap_…","body":"<the ting, as the exact JSON text>"}
 //   accepted  {"op":"accepted","request_id":"…","id":"ting_…","created_at":"…Z","status":"accepted","key":"…","silent":false}
 //   refused   {"op":"error","request_id":"…","error":{"code":"…","message":"…","hint":"…"}}
 //
-// Every send is checked the way Ting checks it: the proof with Silicon Accounts (POST /v1/proofs/verify with the
+// Every send is checked the way Ting checks it: the proof with Silicon Accounts (POST /proofs/verify with the
 // ting app's credentials: valid, an App verification proof issued by calc, scope tings.send), then the ting
 // ({"type","for","key","data","metadata"}: a type of the issuing app, the recipient's account uuid, which Silicon
 // Accounts must know, a 1-200 byte key, object data and metadata). A key is accepted once: the same ting again
@@ -201,7 +201,7 @@ interface VerifiedProof {
 }
 
 async function verifyProof(token: string): Promise<VerifiedProof> {
-  const { status, json } = await accountsCall('POST', '/v1/proofs/verify', { proof_token: token });
+  const { status, json } = await accountsCall('POST', '/proofs/verify', { proof_token: token });
   if (status === 401) {
     throw new Refusal('unavailable', "Silicon Accounts refused the ting app's own credentials, so Ting can't check proofs.", 'Check the mock Ting\'s --app-secret (e2e/stack.json apps.ting.app_secret).');
   }
@@ -228,7 +228,7 @@ async function verifyProof(token: string): Promise<VerifiedProof> {
 async function checkRecipient(uuid: string): Promise<void> {
   const seen = recipients.get(uuid);
   if (seen && Date.now() - seen < 60_000) return;
-  const { status } = await accountsCall('GET', `/v1/accounts/${encodeURIComponent(uuid)}`);
+  const { status } = await accountsCall('GET', `/accounts/${encodeURIComponent(uuid)}`);
   if (status === 404) {
     throw new Refusal('unknown_recipient', `No Carbon or Silicon has the uuid ${uuid} at Silicon Accounts.`, 'Name the recipient by its Silicon Accounts uuid.');
   }
@@ -597,7 +597,7 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
   const reject = (status: number, message: string) => {
     socket.end(`HTTP/1.1 ${status} ${status === 404 ? 'Not Found' : status === 503 ? 'Service Unavailable' : 'Bad Request'}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n${JSON.stringify({ error: { code: status === 503 ? 'unavailable' : 'invalid_input', message } })}`);
   };
-  if (url.pathname !== '/v1/ws') return reject(404, `No WebSocket at ${url.pathname}; Ting's is /v1/ws?protocol=v1.`);
+  if (url.pathname !== '/ws') return reject(404, `No WebSocket at ${url.pathname}; Ting's is /ws?protocol=v1.`);
   if (url.searchParams.get('protocol') !== 'v1') return reject(400, 'Ask for protocol=v1.');
   if (takeFault(['reject_upgrade'])) return reject(503, 'Ting refused this connection on purpose (fault reject_upgrade).');
   const key = req.headers['sec-websocket-key'];
@@ -666,9 +666,9 @@ const server = createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && (path === '/healthz' || path === '/readyz')) return send(res, 200, 'ok');
     if (req.method === 'GET' && path === '/') {
-      return send(res, 200, { app_id: APP_ID, mock: true, api_version: 'v1', websocket: '/v1/ws?protocol=v1', issuers: ISSUERS, scope: SCOPE, types: [...TYPES], accounts_api: ACCOUNTS_API, tings: tings.length });
+      return send(res, 200, { app_id: APP_ID, mock: true, api_version: 'v1', websocket: '/ws?protocol=v1', issuers: ISSUERS, scope: SCOPE, types: [...TYPES], accounts_api: ACCOUNTS_API, tings: tings.length });
     }
-    if (path === '/v1/ws') return send(res, 426, { error: { code: 'upgrade_required', message: 'Connect with a WebSocket: GET /v1/ws?protocol=v1.' } });
+    if (path === '/ws') return send(res, 426, { error: { code: 'upgrade_required', message: 'Connect with a WebSocket: GET /ws?protocol=v1.' } });
     if (req.method === 'GET' && path === '/tings') {
       const match = matcher(url.searchParams);
       const limit = Math.min(Number(url.searchParams.get('limit') ?? 200) || 200, 1000);
@@ -757,7 +757,7 @@ server.on('clientError', (_err, socket) => socket.destroy());
 server.listen(PORT, HOST, () => {
   const addr = server.address();
   const port = typeof addr === 'object' && addr ? addr.port : PORT;
-  const info = { url: `http://${HOST}:${port}`, ws_url: `ws://${HOST}:${port}/v1/ws?protocol=v1`, port, accounts_api: ACCOUNTS_API, app_id: APP_ID, issuers: ISSUERS, scope: SCOPE };
+  const info = { url: `http://${HOST}:${port}`, ws_url: `ws://${HOST}:${port}/ws?protocol=v1`, port, accounts_api: ACCOUNTS_API, app_id: APP_ID, issuers: ISSUERS, scope: SCOPE };
   if (args['ready-file']) writeFileSync(args['ready-file'], `${JSON.stringify(info)}\n`);
   console.log(`mock-ting ready ${JSON.stringify(info)}`);
 });

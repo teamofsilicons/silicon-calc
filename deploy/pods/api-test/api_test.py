@@ -32,7 +32,7 @@ def person(t, name, kind="c", **more):
 
 
 def new_sheet(t, owner, title="A sheet", **more):
-    sheet = t.call(owner, "POST /v1/sheets", 201, body={"title": title, **more}).json
+    sheet = t.call(owner, "POST /sheets", 201, body={"title": title, **more}).json
     if t.origin is None:
         at = urlsplit(sheet["url"])
         t.origin = f"{at.scheme}://{at.netloc}"
@@ -41,7 +41,7 @@ def new_sheet(t, owner, title="A sheet", **more):
 
 def new_line(t, owner, kind, title="A sheet"):
     """The path of a sheet, or of a copy of one: every route of a sheet's contents exists for both."""
-    path = f"/v1/sheets/{new_sheet(t, owner, title)['id']}"
+    path = f"/sheets/{new_sheet(t, owner, title)['id']}"
     if kind == "copy":
         path += "/copies/" + t.call(owner, f"POST {path}/copies", 201, body={"name": "Mine"})["id"]
     return path
@@ -81,16 +81,16 @@ def service(t):
         t.same("/readyz", t.call(None, "GET /readyz", 200, copy=copy).text, "")  # the load balancer takes only 200
     docs = t.call(None, "GET /docs/interface-api.md")
     t.that("the API's description is Calc's", "# Silicon Calc interface API" in docs.text, docs.short())
-    meta = t.call(None, "GET /v1/meta")
+    meta = t.call(None, "GET /meta")
     t.same("app_id", meta["app_id"], "calc")
     limits = meta["limits"]
     t.has("limits", limits, max_rows=10485760, max_cols=16384, max_cells_per_edit=200000, browser_command_timeout_seconds=60)
     t.that("the largest upload is a number", isinstance(limits["max_upload_bytes"], int), limits)
     t.same("answers are not kept by anyone in between", meta.headers.get("cache-control"), "private, no-store")
     asked = {"Origin": "https://elsewhere.example", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,content-type"}
-    allowed = t.call(None, "OPTIONS /v1/sheets", headers=asked, quiet=True)
+    allowed = t.call(None, "OPTIONS /sheets", headers=asked, quiet=True)
     t.has("other interfaces may call from a browser", allowed.headers, **{"access-control-allow-origin": "*"})
-    for asked, status in (("GET /v1/nothing-here", 404), ("GET /nothing-here", 404), ("DELETE /v1/meta", 405)):
+    for asked, status in (("GET /nothing-here", 404), ("GET /nothing-here", 404), ("DELETE /meta", 405)):
         t.same(asked, t.call(None, asked, quiet=True).status, status)
 
 
@@ -98,11 +98,11 @@ def signing_in(t):
     ada, bob = person(t, "Ada"), person(t, "Bob", "si")
     for who, kind in ((ada, "carbon"), (bob, "silicon")):
         for copy in range(len(t.copies)):
-            t.has("me", t.call(who, "GET /v1/me", copy=copy)["account"], uuid=who.uuid, id=who.id, kind=kind, display_name=who.display_name)
-    t.has("lookup", t.call(ada, f"GET /v1/accounts/lookup?id={bob.id}").json, uuid=bob.uuid, id=bob.id, kind="silicon")
-    t.call(ada, "GET /v1/accounts/lookup", 422, "invalid_field")
-    t.call(ada, "GET /v1/accounts/lookup?id=ada", 422, "invalid_field")
-    t.call(ada, "GET /v1/accounts/lookup?id=c:nobody-has-this", 404, "not_found")
+            t.has("me", t.call(who, "GET /me", copy=copy)["account"], uuid=who.uuid, id=who.id, kind=kind, display_name=who.display_name)
+    t.has("lookup", t.call(ada, f"GET /accounts/lookup?id={bob.id}").json, uuid=bob.uuid, id=bob.id, kind="silicon")
+    t.call(ada, "GET /accounts/lookup", 422, "invalid_field")
+    t.call(ada, "GET /accounts/lookup?id=ada", 422, "invalid_field")
+    t.call(ada, "GET /accounts/lookup?id=c:nobody-has-this", 404, "not_found")
 
     def token(**about):
         return t.stand("POST /test/tokens", {"uuid": ada.uuid, **about})["token"]
@@ -116,14 +116,14 @@ def signing_in(t):
         "not a token": "nonsense",
         "of nobody": "",
     }.items():
-        answer = t.call(given, "GET /v1/me", 401, "signed_out", case=SIGNED_OUT)
+        answer = t.call(given, "GET /me", 401, "signed_out", case=SIGNED_OUT)
         t.that(f"a sign-in that is {what} is refused", answer.status == 401, answer.short())
     left = token()
-    t.call(left, "GET /v1/me")
+    t.call(left, "GET /me")
     t.stand("POST /test/sign-out", {"token": left})
     for copy in range(len(t.copies)):
-        t.call(left, "GET /v1/me", 401, "signed_out", copy=copy, case=SIGNED_OUT)
-    t.call(None, f"GET /v1/me?access_token={ada.token}", 401, "signed_out")
+        t.call(left, "GET /me", 401, "signed_out", copy=copy, case=SIGNED_OUT)
+    t.call(None, f"GET /me?access_token={ada.token}", 401, "signed_out")
 
 
 # -- Sheets and folders
@@ -133,51 +133,51 @@ def sheets(t):
     ada, bob, eve = person(t, "Ada"), person(t, "Bob"), person(t, "Eve")
     title = f"Quarter {RUN}"
     sheet = new_sheet(t, ada, title)
-    path = f"/v1/sheets/{sheet['id']}"
+    path = f"/sheets/{sheet['id']}"
     t.has("a new sheet", sheet, title=title, role="owner", version=0, folder_id=None, trashed_at=None, copies=0)
     t.same("its owner", sheet["owner"]["uuid"], ada.uuid)
     t.that("its link", sheet["url"].endswith(f"/s/{sheet['id']}"), sheet["url"])
-    t.same("a sheet without a title", t.call(ada, "POST /v1/sheets", 201, body={})["title"], "Untitled sheet")
+    t.same("a sheet without a title", t.call(ada, "POST /sheets", 201, body={})["title"], "Untitled sheet")
     got = t.call(ada, f"GET {path}").json
     t.same("its tabs", [(b["name"], b["rows"], b["cols"], b["used"]) for b in got["tabs"]], [("Tab 1", 1000, 26, None)])
     t.same("not public", got["public"]["enabled"], False)
-    folder = t.call(ada, "POST /v1/folders", 201, body={"name": "Finance"}).json
+    folder = t.call(ada, "POST /folders", 201, body={"name": "Finance"}).json
     t.has("renamed and moved", t.call(ada, f"PATCH {path}", body={"title": title + "!", "folder_id": folder["id"]}).json, title=title + "!", folder_id=folder["id"])
-    t.same("the list of a folder", ids(t.call(ada, f"GET /v1/sheets?folder={folder['id']}")["sheets"]), [sheet["id"]])
+    t.same("the list of a folder", ids(t.call(ada, f"GET /sheets?folder={folder['id']}")["sheets"]), [sheet["id"]])
     t.has("moved out again", t.call(ada, f"PATCH {path}", body={"folder_id": None}).json, title=title + "!", folder_id=None)
     for given in ({"title": "x" * 301}, {"title": "a\u0007b"}, {"title": 5}, {"folder_id": NO_FOLDER}):
-        t.call(ada, "POST /v1/sheets", 422, "invalid_field", body=given)
+        t.call(ada, "POST /sheets", 422, "invalid_field", body=given)
     t.call(ada, f"PATCH {path}", 422, "invalid_field", body={"title": "  "})
-    t.call(eve, "POST /v1/sheets", 422, "invalid_field", body={"folder_id": folder["id"]}, case=OTHER)
+    t.call(eve, "POST /sheets", 422, "invalid_field", body={"folder_id": folder["id"]}, case=OTHER)
 
     # Lists
     others = [new_sheet(t, ada, f"{title} {n}")["id"] for n in range(3)]
-    t.that("my list has my sheets", {sheet["id"], *others} <= set(ids(t.call(ada, "GET /v1/sheets?scope=mine&limit=500")["sheets"])))
+    t.that("my list has my sheets", {sheet["id"], *others} <= set(ids(t.call(ada, "GET /sheets?scope=mine&limit=500")["sheets"])))
     for scope in ("all", "mine", "shared", "trash"):
-        seen = t.call(eve, f"GET /v1/sheets?scope={scope}", case=OTHER).json
+        seen = t.call(eve, f"GET /sheets?scope={scope}", case=OTHER).json
         t.same(f"somebody else's list ({scope}) is empty", (seen["sheets"], seen["folders"]), ([], []))
-    t.same("found by title", sorted(ids(t.call(ada, f"GET /v1/sheets?scope=all&q={quote(title)}")["sheets"])), sorted([sheet["id"], *others]))
+    t.same("found by title", sorted(ids(t.call(ada, f"GET /sheets?scope=all&q={quote(title)}")["sheets"])), sorted([sheet["id"], *others]))
     pages, cursor = [], ""
     for _ in range(3):
-        page = t.call(ada, f"GET /v1/sheets?scope=mine&limit=2{cursor}").json
+        page = t.call(ada, f"GET /sheets?scope=mine&limit=2{cursor}").json
         pages += ids(page["sheets"])
         if not page["next_cursor"]:
             break
         cursor = "&cursor=" + quote(page["next_cursor"])
     t.that("the pages together hold each sheet once", len(pages) == 5 == len(set(pages)), pages)
     for query, status, code in (("scope=nothing", 422, "invalid_field"), ("limit=0", 422, "invalid_field"), ("limit=501", 422, "invalid_field"), ("cursor=nonsense", 422, "invalid_field"), ("limit=abc", 400, "invalid_request")):
-        t.call(ada, f"GET /v1/sheets?{query}", status, code)
+        t.call(ada, f"GET /sheets?{query}", status, code)
 
     # Shared, then the trash
     share(t, ada, path, bob, "editor")
-    t.same("shared with Bob", ids(t.call(bob, "GET /v1/sheets?scope=shared")["sheets"]), [sheet["id"]])
+    t.same("shared with Bob", ids(t.call(bob, "GET /sheets?scope=shared")["sheets"]), [sheet["id"]])
     t.same("Bob's role", t.call(bob, f"GET {path}")["role"], "editor")
     t.call(bob, f"DELETE {path}", 403, "not_allowed", case=OTHER)
     t.call(ada, f"POST {path}/restore", 409)
     t.call(ada, f"DELETE {path}/forever?confirm={quote(title + '!')}", 409)
     t.call(ada, f"DELETE {path}", 204)
-    t.that("in the trash", sheet["id"] in ids(t.call(ada, "GET /v1/sheets?scope=trash")["sheets"]))
-    t.that("not in the list", sheet["id"] not in ids(t.call(ada, "GET /v1/sheets?limit=500")["sheets"]))
+    t.that("in the trash", sheet["id"] in ids(t.call(ada, "GET /sheets?scope=trash")["sheets"]))
+    t.that("not in the list", sheet["id"] not in ids(t.call(ada, "GET /sheets?limit=500")["sheets"]))
     t.call(bob, f"GET {path}", 404, "not_found", case=OTHER)
     t.that("its owner still sees it", t.call(ada, f"GET {path}")["trashed_at"] is not None)
     t.call(ada, f"PATCH {path}", 409, body={"title": "x"})
@@ -191,23 +191,23 @@ def sheets(t):
 
 def folders(t):
     ada, bob, eve = person(t, "Ada"), person(t, "Bob"), person(t, "Eve")
-    top = t.call(ada, "POST /v1/folders", 201, body={"name": f"Top {RUN}"}).json
+    top = t.call(ada, "POST /folders", 201, body={"name": f"Top {RUN}"}).json
     t.has("a new folder", top, name=f"Top {RUN}", parent_id=None, role="owner", trashed_at=None)
-    inner = t.call(ada, "POST /v1/folders", 201, body={"name": "Inner", "parent_id": top["id"]}).json
+    inner = t.call(ada, "POST /folders", 201, body={"name": "Inner", "parent_id": top["id"]}).json
     sheet = new_sheet(t, ada, "Inside", folder_id=inner["id"])
-    seen = t.call(ada, f"GET /v1/folders/{inner['id']}").json
+    seen = t.call(ada, f"GET /folders/{inner['id']}").json
     t.same("its path and contents", (ids(seen["path"])[:1], ids(seen["sheets"]), seen["folder"]["parent_id"]), ([top["id"]], [sheet["id"]], top["id"]))
-    t.same("the top folder's folders", ids(t.call(ada, f"GET /v1/folders/{top['id']}")["folders"]), [inner["id"]])
-    t.same("renamed", t.call(ada, f"PATCH /v1/folders/{inner['id']}", body={"name": "Within"})["name"], "Within")
+    t.same("the top folder's folders", ids(t.call(ada, f"GET /folders/{top['id']}")["folders"]), [inner["id"]])
+    t.same("renamed", t.call(ada, f"PATCH /folders/{inner['id']}", body={"name": "Within"})["name"], "Within")
     for given in ({}, {"name": " "}, {"name": "x" * 201}, {"name": "x", "parent_id": NO_FOLDER}):
-        t.call(ada, "POST /v1/folders", 422, "invalid_field", body=given)
-    t.call(ada, f"PATCH /v1/folders/{top['id']}", 422, "invalid_field", body={"parent_id": inner["id"]})
-    t.call(eve, "POST /v1/folders", 422, "invalid_field", body={"name": "x", "parent_id": top["id"]}, case=OTHER)
+        t.call(ada, "POST /folders", 422, "invalid_field", body=given)
+    t.call(ada, f"PATCH /folders/{top['id']}", 422, "invalid_field", body={"parent_id": inner["id"]})
+    t.call(eve, "POST /folders", 422, "invalid_field", body={"name": "x", "parent_id": top["id"]}, case=OTHER)
 
     # What is shared with a folder reaches everything in it
-    path = f"/v1/folders/{top['id']}"
+    path = f"/folders/{top['id']}"
     share(t, ada, path, bob, "editor")
-    t.same("Bob's role inside", t.call(bob, f"GET /v1/sheets/{sheet['id']}")["role"], "editor")
+    t.same("Bob's role inside", t.call(bob, f"GET /sheets/{sheet['id']}")["role"], "editor")
     made = new_sheet(t, bob, "Bob's", folder_id=inner["id"])
     t.same("a sheet made in Ada's folder", (made["owner"]["uuid"], made["created_by"]["uuid"]), (ada.uuid, bob.uuid))
     t.call(bob, f"DELETE {path}", 403, "not_allowed", case=OTHER)
@@ -216,26 +216,26 @@ def folders(t):
     t.call(ada, f"DELETE {path}/forever?confirm=x", 409)
     t.call(ada, f"DELETE {path}", 204)
     t.call(bob, f"GET {path}", 404, "not_found", case=OTHER)
-    t.call(bob, f"GET /v1/sheets/{sheet['id']}", 404, "not_found", case=OTHER)
+    t.call(bob, f"GET /sheets/{sheet['id']}", 404, "not_found", case=OTHER)
     t.same("restored", t.call(ada, f"POST {path}/restore")["trashed_at"], None)
-    t.call(bob, f"GET /v1/sheets/{sheet['id']}")
+    t.call(bob, f"GET /sheets/{sheet['id']}")
     t.call(ada, f"DELETE {path}", 204)
     t.call(ada, f"DELETE {path}/forever?confirm=x", 422, "invalid_field")
     t.call(ada, f"DELETE {path}/forever?confirm={quote(top['name'])}", 204)
     t.call(ada, f"GET {path}", 404, "not_found")
-    t.call(ada, f"GET /v1/sheets/{sheet['id']}", 404, "not_found")
+    t.call(ada, f"GET /sheets/{sheet['id']}", 404, "not_found")
 
 
 def sharing(t, kind):
     """Sharing a sheet or a folder: with people, by email, and with groups of a work account."""
     ada, bob, cleo, eve = person(t, "Ada"), person(t, "Bob", "si"), person(t, "Cleo"), person(t, "Eve")
     if kind == "folder":
-        folder = t.call(ada, "POST /v1/folders", 201, body={"name": "Shared"}).json
-        item, sheet = f"/v1/folders/{folder['id']}", new_sheet(t, ada, "In it", folder_id=folder["id"])["id"]
+        folder = t.call(ada, "POST /folders", 201, body={"name": "Shared"}).json
+        item, sheet = f"/folders/{folder['id']}", new_sheet(t, ada, "In it", folder_id=folder["id"])["id"]
     else:
         sheet = new_sheet(t, ada, "Shared")["id"]
-        item = f"/v1/sheets/{sheet}"
-    look = f"GET /v1/sheets/{sheet}"
+        item = f"/sheets/{sheet}"
+    look = f"GET /sheets/{sheet}"
     empty = t.call(ada, f"GET {item}/sharing").json
     t.same("nobody yet", (empty["owner"]["uuid"], empty["members"], empty["invites"]), (ada.uuid, [], []))
     late = f"late-{RUN}-{secrets.token_hex(2)}@example.test"
@@ -265,7 +265,7 @@ def sharing(t, kind):
     # Somebody whose account comes later
     t.call(ada, f"DELETE {item}/invites/{quote('other@example.test')}", 404, "not_found")
     newcomer = person(t, "Late", email=late)
-    t.call(newcomer, "GET /v1/me")
+    t.call(newcomer, "GET /me")
     t.same("the invite became a membership", t.call(newcomer, look)["role"], "viewer")
     t.same("and is gone", t.call(ada, f"GET {item}/sharing")["invites"], [])
     unproven = f"unproven-{RUN}-{secrets.token_hex(2)}@example.test"
@@ -280,10 +280,10 @@ def sharing(t, kind):
     team = {"id": "design", "name": "Design", "members": [worker.uuid]}
     t.stand("POST /test/organizations", {"org": org, "members": {boss.uuid: True, worker.uuid: False}, "teams": [team]})
     if kind == "folder":
-        item = "/v1/folders/" + t.call(boss, "POST /v1/folders", 201, body={"name": "Work"})["id"]
-        look = "GET /v1/sheets/" + new_sheet(t, boss, "Work", folder_id=item.split("/")[-1])["id"]
+        item = "/folders/" + t.call(boss, "POST /folders", 201, body={"name": "Work"})["id"]
+        look = "GET /sheets/" + new_sheet(t, boss, "Work", folder_id=item.split("/")[-1])["id"]
     else:
-        item = f"/v1/sheets/{new_sheet(t, boss, 'Work')['id']}"
+        item = f"/sheets/{new_sheet(t, boss, 'Work')['id']}"
         look = f"GET {item}"
     whom = f"team:{org}/design"
     t.same("no groups yet", t.call(boss, f"GET {item}/group-shares")["items"], [])
@@ -292,7 +292,7 @@ def sharing(t, kind):
     t.same("the group's role", t.call(worker, look)["role"], "viewer")
     t.call(boss, f"PUT {item}/group-shares", 204, body={"principal": whom, "role": "editor"})
     t.same("the groups", [(g["principal"], g["role"]) for g in t.call(boss, f"GET {item}/group-shares")["items"]], [(whom, "editor")])
-    t.that("in the worker's list", ids(t.call(worker, "GET /v1/sheets?scope=shared").json["sheets" if kind == "sheet" else "folders"]) == [item.split("/")[-1]])
+    t.that("in the worker's list", ids(t.call(worker, "GET /sheets?scope=shared").json["sheets" if kind == "sheet" else "folders"]) == [item.split("/")[-1]])
     t.call(boss, f"PUT {item}/group-shares", 422, "invalid_field", body={"principal": whom, "role": "owner"})
     t.call(boss, f"PUT {item}/group-shares", 403, body={"principal": "organization:elsewhere", "role": "viewer"}, case=WRONG)
     t.stand("POST /test/organizations", {"org": org, "members": {boss.uuid: True, worker.uuid: False}, "teams": [{**team, "members": []}]})
@@ -347,13 +347,13 @@ def public_links(t):
     t.same("the role by link", t.call(eve, f"GET {path}")["role"], "viewer")
     t.call(eve, f"POST {path}/edits", 403, "not_allowed", body={"edits": [put("A1", ["x"])]}, case=OTHER)
     t.call(None, f"POST {path}/edits", 401, "signed_out", body={"edits": [put("A1", ["x"])]})
-    t.that("not in Eve's list", ids(t.call(eve, "GET /v1/sheets?scope=all", case=OTHER)["sheets"]) == [])
+    t.that("not in Eve's list", ids(t.call(eve, "GET /sheets?scope=all", case=OTHER)["sheets"]) == [])
     t.call(ada, f"PUT {path}/public", body={"enabled": True, "access": "edit"})
     edit(t, eve, path, put("A2", ["by Eve"]))
     t.call(ada, f"PUT {path}/public", 422, "invalid_field", body={"enabled": True, "access": "own"})
     t.call(ada, f"PUT {path}/public", 422, "invalid_field", body={"access": "view", "enabled": "perhaps"})
-    folder = t.call(ada, "POST /v1/folders", 201, body={"name": "x"})["id"]
-    t.call(ada, f"PUT /v1/folders/{folder}/public", 400, "invalid_request", body={"enabled": True, "access": "view"})
+    folder = t.call(ada, "POST /folders", 201, body={"name": "x"})["id"]
+    t.call(ada, f"PUT /folders/{folder}/public", 400, "invalid_request", body={"enabled": True, "access": "view"})
 
     # Who looks at it
     t.call(None, f"POST {path}/visits", 409, body={"email": "reader@example.test"}, case=WRONG)
@@ -381,9 +381,9 @@ def public_links(t):
 def transfers(t, kind):
     ada, bob, eve = person(t, "Ada"), person(t, "Bob"), person(t, "Eve")
     if kind == "folder":
-        item = "/v1/folders/" + t.call(ada, "POST /v1/folders", 201, body={"name": "To give"})["id"]
+        item = "/folders/" + t.call(ada, "POST /folders", 201, body={"name": "To give"})["id"]
     else:
-        item = f"/v1/sheets/{new_sheet(t, ada, 'To give')['id']}"
+        item = f"/sheets/{new_sheet(t, ada, 'To give')['id']}"
 
     def offer():
         return t.call(ada, f"POST {item}/transfer", 201, body={"to": bob.id}).json
@@ -391,17 +391,17 @@ def transfers(t, kind):
     first = offer()
     t.has("the offer", first, kind=kind, item_id=item.split("/")[-1], title="To give", status="pending")
     t.same("from and to", (first["from"]["uuid"], first["to"]["uuid"]), (ada.uuid, bob.uuid))
-    t.same("Bob sees it", ids(t.call(bob, "GET /v1/transfers")["incoming"]), [first["id"]])
-    t.same("Ada sees it", ids(t.call(ada, "GET /v1/transfers")["outgoing"]), [first["id"]])
-    nothing = t.call(eve, "GET /v1/transfers", case=OTHER).json
+    t.same("Bob sees it", ids(t.call(bob, "GET /transfers")["incoming"]), [first["id"]])
+    t.same("Ada sees it", ids(t.call(ada, "GET /transfers")["outgoing"]), [first["id"]])
+    nothing = t.call(eve, "GET /transfers", case=OTHER).json
     t.same("Eve doesn't", (nothing["incoming"], nothing["outgoing"]), ([], []))
     for verb, who in (("accept", ada), ("decline", ada), ("cancel", bob)):
-        t.call(who, f"POST /v1/transfers/{first['id']}/{verb}", 403, "not_allowed", case=OTHER)
-    t.same("cancelled", t.call(ada, f"POST /v1/transfers/{first['id']}/cancel")["status"], "cancelled")
+        t.call(who, f"POST /transfers/{first['id']}/{verb}", 403, "not_allowed", case=OTHER)
+    t.same("cancelled", t.call(ada, f"POST /transfers/{first['id']}/cancel")["status"], "cancelled")
     for verb, who in (("accept", bob), ("decline", bob), ("cancel", ada)):
-        t.call(who, f"POST /v1/transfers/{first['id']}/{verb}", 409)
-    t.same("declined", t.call(bob, f"POST /v1/transfers/{offer()['id']}/decline")["status"], "declined")
-    t.same("accepted", t.call(bob, f"POST /v1/transfers/{offer()['id']}/accept")["status"], "accepted")
+        t.call(who, f"POST /transfers/{first['id']}/{verb}", 409)
+    t.same("declined", t.call(bob, f"POST /transfers/{offer()['id']}/decline")["status"], "declined")
+    t.same("accepted", t.call(bob, f"POST /transfers/{offer()['id']}/accept")["status"], "accepted")
     now = t.call(ada, f"GET {item}").json
     now = now.get("folder", now)
     t.same("Bob owns it, Ada edits", (now["owner"]["uuid"], now["role"]), (bob.uuid, "editor"))
@@ -416,7 +416,7 @@ def transfers(t, kind):
 def cells(t, kind):
     ada, bob = person(t, "Ada"), person(t, "Bob", "si")
     line = new_line(t, ada, kind, "Ledger")
-    share(t, ada, f"/v1/sheets/{sheet_of(line)}", bob, "editor")
+    share(t, ada, f"/sheets/{sheet_of(line)}", bob, "editor")
     first = t.call(ada, f"GET {line}/tabs").json
     t.same("one empty tab", (first["version"], [(b["id"], b["name"], b["index"]) for b in first["tabs"]]), (0, [(1, "Tab 1", 0)]))
     made = edit(t, ada, line, put("A1", ["4", "=A1*2"], ["8", "=SUM(A1:A2)"]), base_version=0, client_id="test").json
@@ -539,7 +539,7 @@ def at_once(t):
 def versions(t, kind):
     ada, bob = person(t, "Ada"), person(t, "Bob", "si")
     line = new_line(t, ada, kind, "History")
-    share(t, ada, f"/v1/sheets/{sheet_of(line)}", bob, "editor")
+    share(t, ada, f"/sheets/{sheet_of(line)}", bob, "editor")
     edit(t, ada, line, put("A1", ["1", "2"]))
     t.same("a name", (named := t.call(ada, f"POST {line}/versions/1/name", body={"name": "Baseline"}).json).get("name"), "Baseline")
     t.same("its version", named["version"], 1)
@@ -566,7 +566,7 @@ def versions(t, kind):
     t.same("all restored", (values(t, ada, line, "A1:B1"), last), ([[1, 2]], t.call(ada, f"GET {line}/tabs")["version"]))
     other = t.call(ada, f"POST {line}/versions/1/new-sheet", 201, body={"title": "Recovered"}).json
     t.has("a sheet of that version", other, title="Recovered", version=0, role="owner")
-    t.same("its cells", values(t, ada, f"/v1/sheets/{other['id']}", "A1:B1"), [[1, 2]])
+    t.same("its cells", values(t, ada, f"/sheets/{other['id']}", "A1:B1"), [[1, 2]])
     t.call(ada, f"DELETE {line}/versions/1/name", 204)
     t.that("the name is gone", not any(v["name"] for v in t.call(ada, f"GET {line}/versions")["versions"]))
 
@@ -586,7 +586,7 @@ def versions(t, kind):
     t.call(ada, f"POST {line}/versions/1/undo-account", 422, "invalid_field", body={"account": "c:nobody-has-this"})
     t.call(ada, f"POST {line}/versions/999/new-sheet", 404, "no_such_version", body={"title": "x"})
     t.call(ada, f"POST {line}/versions/1/new-sheet", 422, "invalid_field", body={"title": "x" * 301})
-    share(t, ada, f"/v1/sheets/{sheet_of(line)}", carl := person(t, "Carl"), "viewer")
+    share(t, ada, f"/sheets/{sheet_of(line)}", carl := person(t, "Carl"), "viewer")
     t.call(carl, f"GET {line}/versions")
     for request, body in (("POST {}/versions/1/restore", {}), ("POST {}/versions/1/name", {"name": "x"}), ("DELETE {}/versions/1/name", None), ("POST {}/versions/1/undo-account", {"account": bob.id})):
         t.call(carl, request.format(line), 403, "not_allowed", body=body, case=OTHER)
@@ -636,7 +636,7 @@ def live(t, kind):
     """Live connections. The change is made on another copy of Calc than the one that holds the connection."""
     ada, bob, eve = person(t, "Ada"), person(t, "Bob"), person(t, "Eve")
     line = new_line(t, ada, kind, "Live")
-    share(t, ada, f"/v1/sheets/{sheet_of(line)}", bob, "editor")
+    share(t, ada, f"/sheets/{sheet_of(line)}", bob, "editor")
     edit(t, ada, line, put("A1", ["1"]))
     stream = t.stream(ada, f"{line}/events", copy=0)
     t.that("first it says who is there", stream.wait("presence") is not None, stream.seen)
@@ -678,7 +678,7 @@ def live(t, kind):
     # Taking the access away ends the connection
     watching = t.stream(bob, f"{line}/events", copy=0)
     watching.wait("presence")
-    t.call(ada, f"DELETE /v1/sheets/{sheet_of(line)}/sharing/{bob.uuid}", 204, copy=1)
+    t.call(ada, f"DELETE /sheets/{sheet_of(line)}/sharing/{bob.uuid}", 204, copy=1)
     t.that("it ends without access", watching.wait("access", seconds=30), watching.seen)
     watching.close()
 
@@ -710,7 +710,7 @@ def commands(t, kind):
     """Results of JavaScript that a browser ran. The server only stores them."""
     ada, bob = person(t, "Ada"), person(t, "Bob")
     line = new_line(t, ada, kind, "Commands")
-    share(t, ada, f"/v1/sheets/{sheet_of(line)}", bob, "viewer")
+    share(t, ada, f"/sheets/{sheet_of(line)}", bob, "viewer")
     edit(t, ada, line, put("A1", ["5"]))
     given = {"code": "throw new Error('never runs here')", "base_version": 1, "inputs": [1], "columns": ["total", "text"], "rows": [[30, "=1+1"], [None, True]], "into": {"new_tab": "Totals"}}
     t.call(bob, f"POST {line}/run", 403, "not_allowed", body=given, case=OTHER)
@@ -751,7 +751,7 @@ def commands(t, kind):
 def comments(t, kind):
     ada, bob, carl, eve = person(t, "Ada"), person(t, "Bob", "si"), person(t, "Carl"), person(t, "Eve")
     line = new_line(t, ada, kind, "Talk")
-    sheet = f"/v1/sheets/{sheet_of(line)}"
+    sheet = f"/sheets/{sheet_of(line)}"
     share(t, ada, sheet, bob, "commenter")
     share(t, ada, sheet, carl, "viewer")
     edit(t, ada, line, put("A1", ["name", "1,200"]))
@@ -769,30 +769,30 @@ def comments(t, kind):
     t.call(ada, f"POST {line}/comments", 404, "no_such_tab", body={"tab": 99, "body": "x"})
     t.call(ada, f"GET {line}/comments?status=lost", 422, "invalid_field")
     edit(t, ada, line, {"type": "insert_rows", "tab": 1, "at": 0, "count": 2})
-    t.has("it moves with its cells", t.call(ada, f"GET /v1/comments/{said['id']}").json, range="A3:B3", original_range="A1:B1")
-    t.same("found by its comment too", t.call(ada, f"GET /v1/comments/{first['id']}")["id"], said["id"])
+    t.has("it moves with its cells", t.call(ada, f"GET /comments/{said['id']}").json, range="A3:B3", original_range="A1:B1")
+    t.same("found by its comment too", t.call(ada, f"GET /comments/{first['id']}")["id"], said["id"])
 
-    answered = t.call(ada, f"POST /v1/comments/{said['id']}/replies", 201, body={"body": "I see"}).json
+    answered = t.call(ada, f"POST /comments/{said['id']}/replies", 201, body={"body": "I see"}).json
     t.same("a reply", (answered["thread_id"], answered["author"]["id"], answered["body"]), (said["id"], ada.id, "I see"))
-    changed = t.call(ada, f"PATCH /v1/comments/{answered['id']}", body={"body": "I see it"})
-    t.that("changed", "I see it" in changed.text and t.call(ada, f"GET /v1/comments/{said['id']}")["comments"][1]["edited_at"], changed.short())
-    t.call(bob, f"PATCH /v1/comments/{answered['id']}", 403, "not_allowed", body={"body": "x"}, case=OTHER)
-    t.call(ada, f"PATCH /v1/comments/{answered['id']}", 422, "invalid_field", body={"body": ""})
-    t.call(ada, f"POST /v1/comments/{said['id']}/replies", 422, "invalid_field", body={"body": " "})
-    react = f"/v1/comments/{answered['id']}/reactions"
+    changed = t.call(ada, f"PATCH /comments/{answered['id']}", body={"body": "I see it"})
+    t.that("changed", "I see it" in changed.text and t.call(ada, f"GET /comments/{said['id']}")["comments"][1]["edited_at"], changed.short())
+    t.call(bob, f"PATCH /comments/{answered['id']}", 403, "not_allowed", body={"body": "x"}, case=OTHER)
+    t.call(ada, f"PATCH /comments/{answered['id']}", 422, "invalid_field", body={"body": ""})
+    t.call(ada, f"POST /comments/{said['id']}/replies", 422, "invalid_field", body={"body": " "})
+    react = f"/comments/{answered['id']}/reactions"
     t.same("a reaction", [(r["emoji"], [a["id"] for a in r["accounts"]]) for r in t.call(bob, f"POST {react}", body={"emoji": "👍"})["reactions"]], [("👍", [bob.id])])
     t.call(bob, f"POST {react}", 422, "invalid_field", body={"emoji": "two words"})
     t.call(carl, f"POST {react}", 403, "not_allowed", body={"emoji": "👍"}, case=OTHER)
     t.same("somebody else can't take it back", len(t.call(ada, f"DELETE {react}/{quote('👍')}", case=OTHER)["reactions"]), 1)
     t.same("taken back", t.call(bob, f"DELETE {react}/{quote('👍')}")["reactions"], [])
-    t.has("resolved", t.call(ada, f"POST /v1/comments/{said['id']}/resolve").json, status="resolved")
+    t.has("resolved", t.call(ada, f"POST /comments/{said['id']}/resolve").json, status="resolved")
     t.same("in the list of resolved", ids(t.call(ada, f"GET {line}/comments?status=resolved")["threads"]), [said["id"]])
-    t.call(carl, f"POST /v1/comments/{said['id']}/reopen", 403, "not_allowed", case=OTHER)
-    t.has("open again", t.call(ada, f"POST /v1/comments/{said['id']}/reopen").json, status="open", resolved_by=None)
-    t.call(carl, f"DELETE /v1/comments/{answered['id']}", 403, "not_allowed", case=OTHER)
-    t.call(ada, f"DELETE /v1/comments/{answered['id']}", 204)
-    t.same("one comment is left", len(t.call(ada, f"GET /v1/comments/{said['id']}")["comments"]), 1)
-    for request, body in (("GET /v1/comments/{}", None), ("PATCH /v1/comments/{}", {"body": "x"}), ("DELETE /v1/comments/{}", None), ("POST /v1/comments/{}/replies", {"body": "x"}), ("POST /v1/comments/{}/resolve", None), ("POST /v1/comments/{}/reopen", None), ("POST /v1/comments/{}/reactions", {"emoji": "x"}), ("DELETE /v1/comments/{}/reactions/x", None)):
+    t.call(carl, f"POST /comments/{said['id']}/reopen", 403, "not_allowed", case=OTHER)
+    t.has("open again", t.call(ada, f"POST /comments/{said['id']}/reopen").json, status="open", resolved_by=None)
+    t.call(carl, f"DELETE /comments/{answered['id']}", 403, "not_allowed", case=OTHER)
+    t.call(ada, f"DELETE /comments/{answered['id']}", 204)
+    t.same("one comment is left", len(t.call(ada, f"GET /comments/{said['id']}")["comments"]), 1)
+    for request, body in (("GET /comments/{}", None), ("PATCH /comments/{}", {"body": "x"}), ("DELETE /comments/{}", None), ("POST /comments/{}/replies", {"body": "x"}), ("POST /comments/{}/resolve", None), ("POST /comments/{}/reopen", None), ("POST /comments/{}/reactions", {"emoji": "x"}), ("DELETE /comments/{}/reactions/x", None)):
         for none in (NOBODY, "not-an-id"):
             t.call(ada, request.format(none), 404, "not_found", body=body)
 
@@ -819,10 +819,10 @@ def files(t, kind, conversions):
 
     # The same files open again: as a new sheet, and as tabs of this one
     for name, data in (("data.csv", csv), ("data.tsv", csv.replace(b",", b"\t")), ("data.xlsx", excel), ("data.parquet", parquet), ("data.json", b'[{"region":"EU","amount":10},{"region":"US","amount":20}]')):
-        made = t.call(ada, f"POST /v1/sheets/import?filename={name}&title=Opened", 201, raw=data).json
+        made = t.call(ada, f"POST /sheets/import?filename={name}&title=Opened", 201, raw=data).json
         t.has(f"{name} as a sheet", made, title="Opened", version=1)
-        t.same(f"{name}: its cells", values(t, ada, f"/v1/sheets/{made['id']}", "A1:B3", tab=made["tabs"][0]["id"]), [["region", "amount"], ["EU", 10], ["US", 20]])
-    formula = t.call(ada, f"GET /v1/sheets/{t.call(ada, 'POST /v1/sheets/import?filename=data.xlsx', 201, raw=excel)['id']}/tabs/1/cells/B3").json
+        t.same(f"{name}: its cells", values(t, ada, f"/sheets/{made['id']}", "A1:B3", tab=made["tabs"][0]["id"]), [["region", "amount"], ["EU", 10], ["US", 20]])
+    formula = t.call(ada, f"GET /sheets/{t.call(ada, 'POST /sheets/import?filename=data.xlsx', 201, raw=excel)['id']}/tabs/1/cells/B3").json
     t.same("XLSX keeps formulas", formula.get("f"), "=B2*2")
     added = t.call(ada, f"POST {line}/tabs/import?filename=extra.csv&mode=new_tab", raw=csv).json
     t.same("a new tab", [b["name"] for b in added["tabs"]], ["Tab 1", "More", "extra"])
@@ -830,25 +830,25 @@ def files(t, kind, conversions):
     t.same("a replaced tab", (len(replaced["tabs"]), values(t, ada, line, "A1:B2", tab=2)), (3, [["x", "y"], [1, 2]]))
 
     # Refused
-    for path in ("/v1/sheets/import?", f"{line}/tabs/import?mode=new_tab&"):
+    for path in ("/sheets/import?", f"{line}/tabs/import?mode=new_tab&"):
         t.call(ada, f"POST {path}filename=what.xyz", 422, "unknown_format", raw=b"\x00\x01\x02")
         t.call(ada, f"POST {path}filename=page.pdf", 422, "unsupported_format", raw=b"%PDF-1.4")
         t.call(ada, f"POST {path.rstrip('?&')}", 400, "invalid_request", raw=csv)
         t.call(ada, f"POST {path}filename=broken.xlsx", 422, raw=b"PK\x03\x04 not a workbook")
     t.call(ada, f"POST {line}/tabs/import?filename=odd.csv&mode=new_tab", raw=b"odd\x00text,1\n")
-    t.call(ada, "POST /v1/sheets/import?filename=odd.csv", 201, raw=b"odd\x00text,1\n")
-    folder, eve = t.call(ada, "POST /v1/folders", 201, body={"name": "x"})["id"], person(t, "Eve")
-    t.same("into a folder", t.call(ada, f"POST /v1/sheets/import?filename=a.csv&folder_id={folder}", 201, raw=csv)["folder_id"], folder)
-    t.call(eve, f"POST /v1/sheets/import?filename=a.csv&folder_id={folder}", 422, "invalid_field", raw=csv, case=OTHER)
+    t.call(ada, "POST /sheets/import?filename=odd.csv", 201, raw=b"odd\x00text,1\n")
+    folder, eve = t.call(ada, "POST /folders", 201, body={"name": "x"})["id"], person(t, "Eve")
+    t.same("into a folder", t.call(ada, f"POST /sheets/import?filename=a.csv&folder_id={folder}", 201, raw=csv)["folder_id"], folder)
+    t.call(eve, f"POST /sheets/import?filename=a.csv&folder_id={folder}", 422, "invalid_field", raw=csv, case=OTHER)
     t.call(ada, f"POST {line}/tabs/import?filename=a.csv&mode=sideways", 422, "invalid_field", raw=csv)
     t.call(ada, f"POST {line}/tabs/import?filename=a.csv&mode=replace", 422, "invalid_field", raw=csv)
     t.call(ada, f"GET {line}/download?format=doc", 422, "invalid_field")
     t.call(ada, f"GET {line}/download", 400, "invalid_request")
     t.call(ada, f"GET {line}/download?format=csv&tab=99", 404)
     t.call(ada, f"GET {line}/download?format=csv&version=999", 404, "no_such_version")
-    most = t.call(None, "GET /v1/meta")["limits"]["max_upload_bytes"]
+    most = t.call(None, "GET /meta")["limits"]["max_upload_bytes"]
     if most <= 20_000_000:
-        for path in ("/v1/sheets/import?", f"{line}/tabs/import?mode=new_tab&"):
+        for path in ("/sheets/import?", f"{line}/tabs/import?mode=new_tab&"):
             t.call(ada, f"POST {path}filename=big.csv", 413, "too_large", raw=b"a,b\r\n" * (most // 5 + 1))
     elif "too large files (start Calc with a small CALC_MAX_UPLOAD_BYTES)" not in t.left_out:
         t.left_out.append("too large files (start Calc with a small CALC_MAX_UPLOAD_BYTES)")
@@ -860,19 +860,19 @@ def files(t, kind, conversions):
             made = t.call(ada, f"GET {line}/download?format={form}").body
             t.that(f"{form} is one", made.startswith(starts[form]), repr(made[:20]))
             if form != "pdf":
-                back = t.call(ada, f"POST /v1/sheets/import?filename=back.{form}", 201, raw=made).json
-                t.same(f"{form} opens again", values(t, ada, f"/v1/sheets/{back['id']}", "A1:B3"), [["region", "amount"], ["EU", 10], ["US", 20]])
+                back = t.call(ada, f"POST /sheets/import?filename=back.{form}", 201, raw=made).json
+                t.same(f"{form} opens again", values(t, ada, f"/sheets/{back['id']}", "A1:B3"), [["region", "amount"], ["EU", 10], ["US", 20]])
         # Numbers can't hold formulas, so this one has values only.
         t.call(ada, f"GET {line}/download?format=numbers", 422, "code_failed")
-        plain = t.call(ada, "POST /v1/sheets/import?filename=plain.csv", 201, raw=b"region,amount\nEU,10\n").json["id"]
-        made = t.call(ada, f"GET /v1/sheets/{plain}/download?format=numbers").body
+        plain = t.call(ada, "POST /sheets/import?filename=plain.csv", 201, raw=b"region,amount\nEU,10\n").json["id"]
+        made = t.call(ada, f"GET /sheets/{plain}/download?format=numbers").body
         t.that("numbers is one", made.startswith(starts["numbers"]), repr(made[:20]))
-        back = t.call(ada, "POST /v1/sheets/import?filename=back.numbers", 201, raw=made).json
-        t.same("numbers opens again", values(t, ada, f"/v1/sheets/{back['id']}", "A1:B2"), [["region", "amount"], ["EU", 10]])
-        t.call(ada, "POST /v1/sheets/import?filename=broken.numbers", 422, "code_failed", raw=starts["numbers"] + b"\x00" * 600)
+        back = t.call(ada, "POST /sheets/import?filename=back.numbers", 201, raw=made).json
+        t.same("numbers opens again", values(t, ada, f"/sheets/{back['id']}", "A1:B2"), [["region", "amount"], ["EU", 10]])
+        t.call(ada, "POST /sheets/import?filename=broken.numbers", 422, "code_failed", raw=starts["numbers"] + b"\x00" * 600)
         return
     refused = [t.call(ada, f"GET {line}/download?format={form}", 422, "code_failed") for form in starts]
-    refused += [t.call(ada, f"POST /v1/sheets/import?filename=old.{form}", 422, "code_failed", raw=starts[form] + b"\x00" * 600) for form in ("xls",)]
+    refused += [t.call(ada, f"POST /sheets/import?filename=old.{form}", 422, "code_failed", raw=starts[form] + b"\x00" * 600) for form in ("xls",)]
     for answer in refused:
         said = (answer.json or {}).get("error", {})
         t.that(f"{answer.asked[:60]}: the message says that it doesn't work here, and what does", "can't" in said.get("message", "") and "XLSX" in said.get("hint", ""), said)
@@ -886,7 +886,7 @@ def imports(t):
     parts = [data[:CHUNK], data[CHUNK:]]
 
     def job(who=ada, content=data, start=True, **more):
-        path = f"/v1/imports/{uuid.uuid4()}"
+        path = f"/imports/{uuid.uuid4()}"
         t.call(who, f"PUT {path}", body={"filename": "parts.csv", "size": len(content), **more})
         if start:
             for n in range(0, len(content), CHUNK):
@@ -906,13 +906,13 @@ def imports(t):
         return last
 
     # Hears of it as it happens
-    stream = t.stream(ada, "/v1/imports/events", copy=0)
+    stream = t.stream(ada, "/imports/events", copy=0)
     ready = stream.wait("ready", seconds=30)
     t.that("ready", ready and ready["session_id"], stream.seen)
-    others = t.stream(eve, "/v1/imports/events", copy=1, case=OTHER)
+    others = t.stream(eve, "/imports/events", copy=1, case=OTHER)
     others.wait("ready", seconds=30)
 
-    path = f"/v1/imports/{uuid.uuid4()}"
+    path = f"/imports/{uuid.uuid4()}"
     request = {"filename": "parts.csv", "size": len(data), "title": "In parts"}
     first = t.call(ada, f"PUT {path}", body=request).json
     t.has("a new import", first, state="uploading", chunks=[], uploaded=0, chunk_size=CHUNK, result=None, error=None)
@@ -940,13 +940,13 @@ def imports(t):
     done = finished(ada, path)
     t.that("the message about it arrives", stream.wait("import", lambda d: d["import_id"] == path.split("/")[-1], 30), stream.seen)
     sheet = done["result"]["sheet"]
-    t.has("its sheet", t.call(ada, f"GET /v1/sheets/{sheet}").json, title="In parts", version=0, role="owner")
-    t.same("its last row", values(t, ada, f"/v1/sheets/{sheet}", "A1:B2"), [["n", "text"], ["00000", "some words to fill a line of this file"]])
-    t.that("in the list", path.split("/")[-1] in ids(t.call(ada, "GET /v1/imports").json["imports"]))
-    t.same("somebody else's list is empty", t.call(eve, "GET /v1/imports", case=OTHER).json["imports"], [])
+    t.has("its sheet", t.call(ada, f"GET /sheets/{sheet}").json, title="In parts", version=0, role="owner")
+    t.same("its last row", values(t, ada, f"/sheets/{sheet}", "A1:B2"), [["n", "text"], ["00000", "some words to fill a line of this file"]])
+    t.that("in the list", path.split("/")[-1] in ids(t.call(ada, "GET /imports").json["imports"]))
+    t.same("somebody else's list is empty", t.call(eve, "GET /imports", case=OTHER).json["imports"], [])
     t.same("a finished one is not tried again", t.call(ada, f"POST {path}/retry")["state"], "completed")
     t.same("put away", t.call(ada, f"DELETE {path}")["dismissed"], True)
-    t.same("and not in the list", ids(t.call(ada, "GET /v1/imports").json["imports"]), [])
+    t.same("and not in the list", ids(t.call(ada, "GET /imports").json["imports"]), [])
 
     # Into a sheet that exists, and into a copy of it
     small = b"a,b\r\n1,2\r\n"
@@ -957,8 +957,8 @@ def imports(t):
         t.has("where it went", result, **{"copy": None, **more}, version=1)
         place = target + (f"/copies/{copy}" if "copy" in more else "")
         t.same("two tabs", [b["name"] for b in t.call(ada, f"GET {place}/tabs")["tabs"]], ["Tab 1", "parts"])
-    for more in ({"sheet": sheet_of(target)}, {"folder_id": t.call(ada, "POST /v1/folders", 201, body={"name": "x"})["id"]}):
-        t.that("nobody imports into what is hidden", t.call(eve, f"PUT /v1/imports/{uuid.uuid4()}", 404 if "sheet" in more else 422, body={"filename": "a.csv", "size": 4, **more}, case=OTHER).status >= 400)
+    for more in ({"sheet": sheet_of(target)}, {"folder_id": t.call(ada, "POST /folders", 201, body={"name": "x"})["id"]}):
+        t.that("nobody imports into what is hidden", t.call(eve, f"PUT /imports/{uuid.uuid4()}", 404 if "sheet" in more else 422, body={"filename": "a.csv", "size": 4, **more}, case=OTHER).status >= 400)
 
     # One that can't be read, and one that is cancelled
     broken = job(content=b"PK\x03\x04 not a workbook", filename="broken.xlsx")
@@ -967,20 +967,20 @@ def imports(t):
     finished(ada, broken, "failed")
     t.same("cancelled", t.call(ada, f"DELETE {job(start=False)}")["state"], "cancelled")
 
-    most = t.call(None, "GET /v1/meta")["limits"]["max_upload_bytes"]
-    t.call(ada, f"PUT /v1/imports/{uuid.uuid4()}", 413, "too_large", body={"filename": "a.csv", "size": most + 1})
+    most = t.call(None, "GET /meta")["limits"]["max_upload_bytes"]
+    t.call(ada, f"PUT /imports/{uuid.uuid4()}", 413, "too_large", body={"filename": "a.csv", "size": most + 1})
     for given in ({"filename": "a.csv"}, {"filename": "a.csv", "size": 4, "colour": "red"}, {"filename": "a.csv", "size": 4, "copy": copy}):
-        t.call(ada, f"PUT /v1/imports/{uuid.uuid4()}", 422, "invalid_field", body=given)
+        t.call(ada, f"PUT /imports/{uuid.uuid4()}", 422, "invalid_field", body=given)
 
     t.that("Eve heard nothing", not any(e[0] == "import" for e in others.seen) and others.wait("import", seconds=1) is None, others.seen)
     for open_one in (stream, others):
         open_one.close()
-    t.stream(None, "/v1/imports/events", status=401)
-    given = t.call(ada, "POST /v1/imports/events/pass").json
-    byeve = t.call(eve, "POST /v1/imports/events/pass", case=OTHER).json
-    t.stream(None, f"/v1/imports/events?pass={given['pass']}", status=403, case=WRONG)
-    opened = t.stream(None, f"/v1/imports/events?pass={given['pass']}", headers=page)
-    foreign = t.stream(None, f"/v1/imports/events?pass={byeve['pass']}", headers=page, case=OTHER)
+    t.stream(None, "/imports/events", status=401)
+    given = t.call(ada, "POST /imports/events/pass").json
+    byeve = t.call(eve, "POST /imports/events/pass", case=OTHER).json
+    t.stream(None, f"/imports/events?pass={given['pass']}", status=403, case=WRONG)
+    opened = t.stream(None, f"/imports/events?pass={given['pass']}", headers=page)
+    foreign = t.stream(None, f"/imports/events?pass={byeve['pass']}", headers=page, case=OTHER)
     t.that("a pass opens it", opened.wait("ready", seconds=30) and foreign.wait("ready", seconds=30), opened.seen)
     path = job(content=small)
     finished(ada, path)
@@ -988,8 +988,8 @@ def imports(t):
     t.that("Eve's doesn't", foreign.wait("import", seconds=1) is None, foreign.seen)
     opened.close()
     foreign.close()
-    t.stream(None, f"/v1/imports/events?pass={given['pass']}", headers=page, status=401, case=WRONG)
-    t.call(None, "POST /v1/imports/events/pass?x=1", 401, "signed_out")
+    t.stream(None, f"/imports/events?pass={given['pass']}", headers=page, status=401, case=WRONG)
+    t.call(None, "POST /imports/events/pass?x=1", 401, "signed_out")
 
 
 # -- What belongs to an account
@@ -998,82 +998,82 @@ def imports(t):
 def library(t):
     """Saved number formats and functions of an account, and search."""
     ada, eve = person(t, "Ada"), person(t, "Eve")
-    kept = t.call(ada, "POST /v1/me/formats", 201, body={"name": " Lakh ", "code": "#,##,##0.00"}).json
+    kept = t.call(ada, "POST /me/formats", 201, body={"name": " Lakh ", "code": "#,##,##0.00"}).json
     t.has("a format", kept, name="Lakh", code="#,##,##0.00")
-    path = f"/v1/me/formats/{kept['id']}"
-    t.same("the formats", t.call(ada, "GET /v1/me/formats")["formats"], [kept])
-    t.same("somebody else has none", t.call(eve, "GET /v1/me/formats", case=OTHER)["formats"], [])
-    t.call(ada, "POST /v1/me/formats", 409, "format_name_exists", body={"name": "lakh", "code": "0"})
-    t.call(eve, "POST /v1/me/formats", 201, body={"name": "Lakh", "code": "0"}, case=OTHER)
+    path = f"/me/formats/{kept['id']}"
+    t.same("the formats", t.call(ada, "GET /me/formats")["formats"], [kept])
+    t.same("somebody else has none", t.call(eve, "GET /me/formats", case=OTHER)["formats"], [])
+    t.call(ada, "POST /me/formats", 409, "format_name_exists", body={"name": "lakh", "code": "0"})
+    t.call(eve, "POST /me/formats", 201, body={"name": "Lakh", "code": "0"}, case=OTHER)
     t.has("changed", t.call(ada, f"PUT {path}", body={"name": "Crore", "code": "0.0"}).json, id=kept["id"], name="Crore", code="0.0")
     for given in ({"name": "", "code": "0"}, {"name": "x" * 81, "code": "0"}, {"name": "x", "code": ""}, {"name": "x", "code": "0" * 513}, {"name": "x"}):
-        t.call(ada, "POST /v1/me/formats", 422, "invalid_field", body=given)
+        t.call(ada, "POST /me/formats", 422, "invalid_field", body=given)
         t.call(ada, f"PUT {path}", 422, "invalid_field", body=given)
-    t.call(ada, "POST /v1/me/formats", 413, "too_large", body={"name": "x", "code": "0" * 40000})
+    t.call(ada, "POST /me/formats", 413, "too_large", body={"name": "x", "code": "0" * 40000})
     t.call(ada, f"DELETE {path}", 204)
-    t.same("none is left", t.call(ada, "GET /v1/me/formats")["formats"], [])
-    t.has("a preview", t.call(ada, "POST /v1/formats/preview", body={"value": {"t": "number", "v": 1234567.891}, "code": "#,##,##0.00"}).json, text="12,34,567.89")
-    t.call(ada, "POST /v1/formats/preview", 422, "invalid_field", body={"value": {"t": "number", "v": 1}, "code": "0" * 513})
-    t.call(ada, "POST /v1/formats/preview", 422, "invalid_field", body={"value": 5, "code": "0"})
+    t.same("none is left", t.call(ada, "GET /me/formats")["formats"], [])
+    t.has("a preview", t.call(ada, "POST /formats/preview", body={"value": {"t": "number", "v": 1234567.891}, "code": "#,##,##0.00"}).json, text="12,34,567.89")
+    t.call(ada, "POST /formats/preview", 422, "invalid_field", body={"value": {"t": "number", "v": 1}, "code": "0" * 513})
+    t.call(ada, "POST /formats/preview", 422, "invalid_field", body={"value": 5, "code": "0"})
 
     double = {"name": "DOUBLE_VALUE", "parameters": ["value"], "code": "return value * 2;"}
-    path = "/v1/me/functions/DOUBLE_VALUE"
+    path = "/me/functions/DOUBLE_VALUE"
     t.has("a function", t.call(ada, f"PUT {path}", body={**double, "name": "double_value"}).json, **double, account=ada.uuid)
-    t.same("the functions", [f["name"] for f in t.call(ada, "GET /v1/me/functions")["functions"]], ["DOUBLE_VALUE"])
-    t.same("somebody else has none", t.call(eve, "GET /v1/me/functions", case=OTHER)["functions"], [])
+    t.same("the functions", [f["name"] for f in t.call(ada, "GET /me/functions")["functions"]], ["DOUBLE_VALUE"])
+    t.same("somebody else has none", t.call(eve, "GET /me/functions", case=OTHER)["functions"], [])
     t.call(eve, f"PUT {path}", body={**double, "code": "return 3;"}, case=OTHER)
     t.call(eve, f"DELETE {path}", case=OTHER)
-    t.same("Ada's is as it was", [f["code"] for f in t.call(ada, "GET /v1/me/functions")["functions"]], [double["code"]])
+    t.same("Ada's is as it was", [f["code"] for f in t.call(ada, "GET /me/functions")["functions"]], [double["code"]])
     for given in ({**double, "parameters": ["a b"]}, {**double, "code": "x" * 70000}, {"name": "DOUBLE_VALUE"}):
         t.call(ada, f"PUT {path}", 422, "invalid_field", body=given)
     t.same("removed", t.call(ada, f"DELETE {path}").json, {"deleted": True})
-    t.same("no functions", t.call(ada, "GET /v1/me/functions")["functions"], [])
+    t.same("no functions", t.call(ada, "GET /me/functions")["functions"], [])
 
 
 def search(t):
     ada, bob, eve = person(t, "Ada"), person(t, "Bob"), person(t, "Eve")
     word = f"needle{RUN}{secrets.token_hex(2)}"
     named = new_sheet(t, ada, f"All about {word}")["id"]
-    filled = t.call(ada, "POST /v1/sheets/import?filename=words.csv", 201, raw=f"a,b\r\nx,the {word}\r\n".encode())["id"]
-    found = t.call(ada, f"GET /v1/search?q={word}").json["results"]
+    filled = t.call(ada, "POST /sheets/import?filename=words.csv", 201, raw=f"a,b\r\nx,the {word}\r\n".encode())["id"]
+    found = t.call(ada, f"GET /search?q={word}").json["results"]
     t.same("by title and by cell", sorted(r["sheet"]["id"] for r in found), sorted([named, filled]))
     t.same("the cell", [(m["tab_name"], m["a"], m["text"]) for r in found if r["sheet"]["id"] == filled for m in r["matches"]], [("words", "B2", f"the {word}")])
-    t.same("only as many as asked", len(t.call(ada, f"GET /v1/search?q={word}&limit=1").json["results"]), 1)
-    t.same("somebody else finds nothing", t.call(eve, f"GET /v1/search?q={word}", case=OTHER).json["results"], [])
-    share(t, ada, f"/v1/sheets/{filled}", bob, "viewer")
-    t.same("Bob finds what is shared", [r["sheet"]["id"] for r in t.call(bob, f"GET /v1/search?q={word}").json["results"]], [filled])
+    t.same("only as many as asked", len(t.call(ada, f"GET /search?q={word}&limit=1").json["results"]), 1)
+    t.same("somebody else finds nothing", t.call(eve, f"GET /search?q={word}", case=OTHER).json["results"], [])
+    share(t, ada, f"/sheets/{filled}", bob, "viewer")
+    t.same("Bob finds what is shared", [r["sheet"]["id"] for r in t.call(bob, f"GET /search?q={word}").json["results"]], [filled])
     for query in ("", "?q=", "?q=" + "x" * 201, "?q=x&limit=0", "?q=x&limit=101"):
-        t.call(ada, f"GET /v1/search{query}", 422, "invalid_field")
+        t.call(ada, f"GET /search{query}", 422, "invalid_field")
 
 
 def people(t):
     ada, bob, cleo, eve = person(t, "Ada"), person(t, "Bob", "si"), person(t, "Cleo"), person(t, "Eve")
-    made = t.call(ada, "POST /v1/contacts", body={"id": bob.id, "name": "Research partner", "trust": 2}).json
+    made = t.call(ada, "POST /contacts", body={"id": bob.id, "name": "Research partner", "trust": 2}).json
     t.has("a contact", made, uuid=bob.uuid, id=bob.id, kind="silicon", display_name="Research partner", trust=2)
-    t.has("the same again", t.call(ada, "POST /v1/contacts", body={"id": bob.id, "name": "Research partner", "trust": 2}).json, uuid=bob.uuid)
-    t.call(ada, "POST /v1/contacts", 409, body={"id": bob.id, "name": "Someone else", "trust": 2})
+    t.has("the same again", t.call(ada, "POST /contacts", body={"id": bob.id, "name": "Research partner", "trust": 2}).json, uuid=bob.uuid)
+    t.call(ada, "POST /contacts", 409, body={"id": bob.id, "name": "Someone else", "trust": 2})
     photo = t.stand("POST /test/contacts", {"owner": ada.uuid, "uuid": cleo.uuid, "name": "Cleo", "trust": 9, "photo": True, "email": cleo.email})["photo_id"]
-    book = t.call(ada, "GET /v1/contacts").json
+    book = t.call(ada, "GET /contacts").json
     t.same("the contacts, most trusted first", ([p["uuid"] for p in book["items"]], book["total"], book["offset"]), ([cleo.uuid, bob.uuid], 2, 0))
-    t.same("a page of them", [p["uuid"] for p in t.call(ada, "GET /v1/contacts?offset=1&limit=1")["items"]], [bob.uuid])
-    t.same("one by name", [p["uuid"] for p in t.call(ada, "GET /v1/contacts?q=research")["items"]], [bob.uuid])
-    t.same("somebody else's book is empty", t.call(eve, "GET /v1/contacts", case=OTHER)["items"], [])
-    t.call(eve, "POST /v1/contacts", body={"id": bob.id, "name": "Mine", "trust": 1}, case=OTHER)
-    t.same("Ada's book is as it was", t.call(ada, "GET /v1/contacts?q=research")["total"], 1)
-    picture = t.call(ada, f"GET /v1/contacts/photos/{photo}")
+    t.same("a page of them", [p["uuid"] for p in t.call(ada, "GET /contacts?offset=1&limit=1")["items"]], [bob.uuid])
+    t.same("one by name", [p["uuid"] for p in t.call(ada, "GET /contacts?q=research")["items"]], [bob.uuid])
+    t.same("somebody else's book is empty", t.call(eve, "GET /contacts", case=OTHER)["items"], [])
+    t.call(eve, "POST /contacts", body={"id": bob.id, "name": "Mine", "trust": 1}, case=OTHER)
+    t.same("Ada's book is as it was", t.call(ada, "GET /contacts?q=research")["total"], 1)
+    picture = t.call(ada, f"GET /contacts/photos/{photo}")
     t.same("a photo", (picture.headers.get("content-type"), picture.body[:4]), ("image/png", b"\x89PNG"))
-    t.call(eve, f"GET /v1/contacts/photos/{photo}", 404, case=OTHER)
-    t.call(ada, f"GET /v1/contacts/photos/{NOBODY}", 404)
-    found = t.call(ada, f"GET /v1/people?q={eve.id}").json
+    t.call(eve, f"GET /contacts/photos/{photo}", 404, case=OTHER)
+    t.call(ada, f"GET /contacts/photos/{NOBODY}", 404)
+    found = t.call(ada, f"GET /people?q={eve.id}").json
     t.same("an exact id is found", ((found.get("resolved") or {}).get("uuid"), found["contacts_status"]), (eve.uuid, "available"))
-    t.that("contacts are suggested", {bob.uuid, cleo.uuid} <= {p["uuid"] for p in t.call(ada, "GET /v1/people")["items"]})
-    mine = t.call(eve, "GET /v1/people?q=research", case=OTHER).json
+    t.that("contacts are suggested", {bob.uuid, cleo.uuid} <= {p["uuid"] for p in t.call(ada, "GET /people")["items"]})
+    mine = t.call(eve, "GET /people?q=research", case=OTHER).json
     t.that("Ada's names are not shown to others", not any(p["display_name"] == "Research partner" for p in mine["items"]), mine)
     for given, status in (({"id": bob.id, "name": "x", "trust": 0}, 422), ({"id": bob.id, "name": "", "trust": 1}, 422), ({"id": ada.id, "name": "Me", "trust": 1}, 422), ({"id": "c:nobody-has-this", "name": "x", "trust": 1}, 404), ({"id": bob.id, "name": "x", "trust": 1, "colour": "red"}, 422)):
-        t.call(ada, "POST /v1/contacts", status, body=given)
+        t.call(ada, "POST /contacts", status, body=given)
     for route in ("people", "contacts"):
         for query in ("limit=0", "limit=201", "q=" + "x" * 257):
-            t.call(ada, f"GET /v1/{route}?{query}", 422, "invalid_field")
+            t.call(ada, f"GET /{route}?{query}", 422, "invalid_field")
 
 
 def organizations(t):
@@ -1081,12 +1081,12 @@ def organizations(t):
     boss, worker = (Person(t.stand("POST /test/accounts", {"id": f"c:{n}.{org}"})) for n in ("boss", "worker"))
     eve = person(t, "Eve")
     t.stand("POST /test/organizations", {"org": org, "members": {boss.uuid: True, worker.uuid: False}, "teams": []})
-    mine = t.call(boss, "GET /v1/organizations").json
+    mine = t.call(boss, "GET /organizations").json
     t.same("whose it is", mine["account_uuid"], boss.uuid)
     t.that("the organization and its group", len(mine["organizations"]) == 1 and mine["groups"] == [f"organization:{org}"] and mine["share_targets"], mine)
-    none = t.call(eve, "GET /v1/organizations", case=OTHER).json
+    none = t.call(eve, "GET /organizations", case=OTHER).json
     t.same("somebody else has none", (none["organizations"], none["groups"], none["share_targets"]), ([], [], []))
-    path = f"/v1/organizations/{org}"
+    path = f"/organizations/{org}"
     seen = t.call(boss, f"GET {path}").json
     t.same("its members", sorted(m["uuid"] for m in seen["members"]), sorted([boss.uuid, worker.uuid]))
     key = {"Idempotency-Key": str(uuid.uuid4())}
@@ -1097,13 +1097,13 @@ def organizations(t):
     t.call(boss, f"POST {path}/actions", 422, "invalid_field", body=act)
     t.call(boss, f"POST {path}/actions", 422, body={"action": "dance"}, headers={"Idempotency-Key": str(uuid.uuid4())})
     t.call(worker, f"POST {path}/actions", 403, body=act, headers={"Idempotency-Key": str(uuid.uuid4())}, case=OTHER)
-    t.that("a colleague is suggested", worker.uuid in [p["uuid"] for p in t.call(boss, "GET /v1/people?q=worker")["items"]])
+    t.that("a colleague is suggested", worker.uuid in [p["uuid"] for p in t.call(boss, "GET /people?q=worker")["items"]])
 
 
 def notifications(t):
     """The switch, and each of the kinds of notification: once, to the right account, from the right one."""
     ada, bob, carl, eve = person(t, "Ada"), person(t, "Bob", "si"), person(t, "Carl"), person(t, "Eve")
-    path = "/v1/me/notifications"
+    path = "/me/notifications"
     t.same("off at first", t.call(ada, f"GET {path}").json, {"enabled": False})
     t.same("on", t.call(ada, f"POST {path}", body={}).json, {"enabled": True})
     t.same("on, on every copy", [t.call(ada, f"GET {path}", copy=n)["enabled"] for n in range(len(t.copies))], [True] * len(t.copies))
@@ -1127,16 +1127,16 @@ def notifications(t):
             t.has(f"{what}: what it says", found[0]["body"]["data"].get("sheet"), id=sheet)
 
     sheet = new_sheet(t, ada, "Told")["id"]
-    line = f"/v1/sheets/{sheet}"
+    line = f"/sheets/{sheet}"
     for who in (bob, carl):
         t.call(ada, f"POST {line}/sharing", body={"invite": [who.id], "role": "editor", "notify": True})
         told("calc.sheetShared", ada, who)
     thread = t.call(bob, f"POST {line}/comments", 201, body={"tab": 1, "range": "A1", "body": f"What about this, @{carl.id}?"})["id"]
     told("calc.commentCreated", bob, ada)
     told("calc.mentionReceived", bob, carl)
-    t.call(ada, f"POST /v1/comments/{thread}/replies", 201, body={"body": "It is fine"})
+    t.call(ada, f"POST /comments/{thread}/replies", 201, body={"body": "It is fine"})
     told("calc.commentReplied", ada, bob)
-    t.call(ada, f"POST /v1/comments/{thread}/resolve")
+    t.call(ada, f"POST /comments/{thread}/resolve")
     told("calc.threadResolved", ada, bob)
     copy = t.call(bob, f"POST {line}/copies", 201, body={"name": "Told"})["id"]
     edit(t, bob, f"{line}/copies/{copy}", put("A1", ["1"]))
@@ -1179,21 +1179,21 @@ def away(t):
     try:
         t.stand("POST /test/down", {"services": ["accounts"]})
         for copy in range(len(t.copies)):
-            t.call(ada, "GET /v1/me", 503, "unavailable", copy=copy, case=AWAY)
+            t.call(ada, "GET /me", 503, "unavailable", copy=copy, case=AWAY)
             t.call(None, "GET /healthz", copy=copy)
             t.call(None, "GET /readyz", 200, copy=copy)
         t.stand("POST /test/down", {"services": ["organizations", "contacts", "ting"]})
-        t.call(ada, "GET /v1/organizations", 503, "unavailable", case=AWAY)
-        t.call(ada, "GET /v1/contacts", 503, "unavailable", case=AWAY)
-        t.call(ada, "GET /v1/me/notifications", 503, "unavailable", case=AWAY)
-        t.stream(ada, "/v1/imports/events", status=503, case=AWAY)
-        t.has("people without Contacts", t.call(ada, f"GET /v1/people?q={bob.id}").json, contacts_status="unavailable")
+        t.call(ada, "GET /organizations", 503, "unavailable", case=AWAY)
+        t.call(ada, "GET /contacts", 503, "unavailable", case=AWAY)
+        t.call(ada, "GET /me/notifications", 503, "unavailable", case=AWAY)
+        t.stream(ada, "/imports/events", status=503, case=AWAY)
+        t.has("people without Contacts", t.call(ada, f"GET /people?q={bob.id}").json, contacts_status="unavailable")
         t.call(ada, f"POST {line}/sharing", body={"invite": [bob.id], "role": "viewer", "notify": True})
         edit(t, ada, line, put("A1", ["still works"]))
         t.same("Bob reads it", values(t, bob, line, "A1"), [["still works"]])
     finally:
         t.stand("POST /test/down", {"services": []})
-    t.call(ada, "GET /v1/me")
+    t.call(ada, "GET /me")
     t.until("the notification goes out when Ting is back", lambda: any(g["body"].get("for") == bob.uuid for g in t.stand("GET /test/tings")["tings"]), 90)
 
 
@@ -1226,32 +1226,32 @@ ITEM = {
     "DELETE /forever": {"query": "?confirm=Hidden"},
 }
 PROPER = {
-    "GET /v1/accounts/lookup": {"query": "?id=BOB"},
-    "POST /v1/sheets": {"body": {"title": "x"}},
-    "PATCH /v1/sheets/{sheet}": {"body": {"title": "stolen"}},
-    "PATCH /v1/sheets/{sheet}/copies/{copy}": {"body": {"name": "stolen"}},
-    "POST /v1/sheets/{sheet}/copies/{copy}/merge": {"body": {}},
-    "POST /v1/sheets/{sheet}/visits": {"body": {"email": "reader@example.test"}},
-    "POST /v1/sheets/import": {"query": "?filename=a.csv", "raw": b"a,b\r\n"},
-    "POST /v1/folders": {"body": {"name": "x"}},
-    "PATCH /v1/folders/{folder}": {"body": {"name": "stolen"}},
-    "POST /v1/formats/preview": {"body": {"value": {"t": "number", "v": 1}, "code": "0"}},
-    "POST /v1/me/formats": {"body": {"name": "x", "code": "0"}},
-    "PUT /v1/me/formats/{id}": {"body": {"name": "stolen", "code": "0"}},
-    "PUT /v1/me/functions/{name}": {"body": {"name": "STOLEN", "parameters": [], "code": "return 1;"}},
-    "POST /v1/me/notifications": {"body": {}},
-    "PUT /v1/imports/{id}": {"body": {"filename": "a.csv", "size": 4}},
-    "POST /v1/imports/{id}/chunks/{part}": {"raw": b"stol"},
-    "PATCH /v1/comments/{id}": {"body": {"body": "stolen"}},
-    "POST /v1/comments/{id}/replies": {"body": {"body": "stolen"}},
-    "POST /v1/comments/{id}/reactions": {"body": {"emoji": "x"}},
-    "POST /v1/contacts": {"body": {"id": "BOB", "name": "x", "trust": 1}},
-    "POST /v1/organizations/{org}/actions": {"body": {"action": "team_create", "name": "stolen"}, "headers": {"Idempotency-Key": "stolen"}},
-    "GET /v1/search": {"query": "?q=x"},
-    **{f"{m} /v1/sheets/{{sheet}}{c}{p}": g for k, g in LINE.items() for m, p in [k.split(" ")] for c in ("", "/copies/{copy}")},
-    **{f"{m} /v1/{i}{p}": g for k, g in ITEM.items() for m, p in [k.split(" ")] for i in ("sheets/{sheet}", "folders/{folder}")},
+    "GET /accounts/lookup": {"query": "?id=BOB"},
+    "POST /sheets": {"body": {"title": "x"}},
+    "PATCH /sheets/{sheet}": {"body": {"title": "stolen"}},
+    "PATCH /sheets/{sheet}/copies/{copy}": {"body": {"name": "stolen"}},
+    "POST /sheets/{sheet}/copies/{copy}/merge": {"body": {}},
+    "POST /sheets/{sheet}/visits": {"body": {"email": "reader@example.test"}},
+    "POST /sheets/import": {"query": "?filename=a.csv", "raw": b"a,b\r\n"},
+    "POST /folders": {"body": {"name": "x"}},
+    "PATCH /folders/{folder}": {"body": {"name": "stolen"}},
+    "POST /formats/preview": {"body": {"value": {"t": "number", "v": 1}, "code": "0"}},
+    "POST /me/formats": {"body": {"name": "x", "code": "0"}},
+    "PUT /me/formats/{id}": {"body": {"name": "stolen", "code": "0"}},
+    "PUT /me/functions/{name}": {"body": {"name": "STOLEN", "parameters": [], "code": "return 1;"}},
+    "POST /me/notifications": {"body": {}},
+    "PUT /imports/{id}": {"body": {"filename": "a.csv", "size": 4}},
+    "POST /imports/{id}/chunks/{part}": {"raw": b"stol"},
+    "PATCH /comments/{id}": {"body": {"body": "stolen"}},
+    "POST /comments/{id}/replies": {"body": {"body": "stolen"}},
+    "POST /comments/{id}/reactions": {"body": {"emoji": "x"}},
+    "POST /contacts": {"body": {"id": "BOB", "name": "x", "trust": 1}},
+    "POST /organizations/{org}/actions": {"body": {"action": "team_create", "name": "stolen"}, "headers": {"Idempotency-Key": "stolen"}},
+    "GET /search": {"query": "?q=x"},
+    **{f"{m} /sheets/{{sheet}}{c}{p}": g for k, g in LINE.items() for m, p in [k.split(" ")] for c in ("", "/copies/{copy}")},
+    **{f"{m} /{i}{p}": g for k, g in ITEM.items() for m, p in [k.split(" ")] for i in ("sheets/{sheet}", "folders/{folder}")},
 }
-OPEN = {"GET /healthz", "GET /readyz", "GET /docs/interface-api.md", "GET /v1/meta"}  # for anyone, without a sign-in
+OPEN = {"GET /healthz", "GET /readyz", "GET /docs/interface-api.md", "GET /meta"}  # for anyone, without a sign-in
 
 
 def every_route(t):
@@ -1259,11 +1259,11 @@ def every_route(t):
     sheet = new_line(t, ada, "sheet", "Hidden")
     edit(t, ada, sheet, put("A1", ["hidden"]))
     copy = t.call(ada, f"POST {sheet}/copies", 201, body={"name": "Hidden"})["id"]
-    folder = t.call(ada, "POST /v1/folders", 201, body={"name": "Hidden"})["id"]
+    folder = t.call(ada, "POST /folders", 201, body={"name": "Hidden"})["id"]
     thread = t.call(ada, f"POST {sheet}/comments", 201, body={"tab": 1, "range": "A1", "body": "Hidden"})["id"]
     job = str(uuid.uuid4())
-    t.call(ada, f"PUT /v1/imports/{job}", body={"filename": "hidden.csv", "size": 4})
-    form = t.call(ada, "POST /v1/me/formats", 201, body={"name": "Hidden", "code": "0"})["id"]
+    t.call(ada, f"PUT /imports/{job}", body={"filename": "hidden.csv", "size": 4})
+    form = t.call(ada, "POST /me/formats", 201, body={"name": "Hidden", "code": "0"})["id"]
     offer = t.call(ada, f"POST {sheet}/transfer", 201, body={"to": bob.id})["id"]
     photo = t.stand("POST /test/contacts", {"owner": ada.uuid, "uuid": bob.uuid, "name": "Hidden", "photo": True})["photo_id"]
     org = f"hidden{RUN}{secrets.token_hex(2)}"
@@ -1273,7 +1273,7 @@ def every_route(t):
 
     def which(route):
         """The {id} of this route: one that Ada has, and one that nobody has."""
-        for start, real, none in (("/v1/comments", thread, NOBODY), ("/v1/imports", job, NOBODY), ("/v1/me/formats", form, NOBODY), ("/v1/transfers", offer, NO_TRANSFER)):
+        for start, real, none in (("/comments", thread, NOBODY), ("/imports", job, NOBODY), ("/me/formats", form, NOBODY), ("/transfers", offer, NO_TRANSFER)):
             if route.split(" ")[1].startswith(start):
                 return real, none
         return None, None
@@ -1291,7 +1291,7 @@ def every_route(t):
     def about(answer):
         return answer.status, answer.text
 
-    state = [f"GET {sheet}", f"GET {sheet}/tabs", f"GET {sheet}/copies", f"GET {sheet}/sharing", f"GET {sheet}/versions", f"GET {sheet}/comments", f"GET /v1/folders/{folder}", f"GET /v1/imports/{job}", "GET /v1/me/formats", "GET /v1/transfers"]
+    state = [f"GET {sheet}", f"GET {sheet}/tabs", f"GET {sheet}/copies", f"GET {sheet}/sharing", f"GET {sheet}/versions", f"GET {sheet}/comments", f"GET /folders/{folder}", f"GET /imports/{job}", "GET /me/formats", "GET /transfers"]
     before = [t.call(ada, look).text for look in state]
 
     for route in sorted(t.routes - OPEN):
@@ -1302,8 +1302,8 @@ def every_route(t):
         params = [p for p in ("sheet", "folder", "id", "photo", "org") if f"{{{p}}}" in route]
         if params:
             none = {"sheet": NO_SHEET, "folder": NO_FOLDER, "id": "NONE", "photo": NOBODY, "org": "nowhere"}[params[0]]
-            free = route in ("PUT /v1/imports/{id}", "DELETE /v1/me/formats/{id}")  # an id nobody has is fine here
-            wanted = {"PUT /v1/imports/{id}": 404, "DELETE /v1/me/formats/{id}": 204}.get(route, 404)
+            free = route in ("PUT /imports/{id}", "DELETE /me/formats/{id}")  # an id nobody has is fine here
+            wanted = {"PUT /imports/{id}": 404, "DELETE /me/formats/{id}": 204}.get(route, 404)
             hidden = t.call(eve, path(route) + query, wanted, "not_found" if wanted == 404 else None, case=OTHER, **given)
             if not free or wanted == 204:
                 missing = t.call(eve, path(route, **{params[0]: none}) + query, quiet=True, **given)
@@ -1325,7 +1325,7 @@ def every_route(t):
             asked = path(route, sheet=sheet_of(sheet)) + query
             more = {**given.get("headers", {}), "Content-Type": "application/json"}
             t.call(ada, asked, 400, "invalid_request", raw=b'{', headers=more)
-            if route != "PUT /v1/folders/{folder}/public":  # always refuses, whatever it gets
+            if route != "PUT /folders/{folder}/public":  # always refuses, whatever it gets
                 t.call(ada, asked, 422, "invalid_field", raw=b'"words"', headers=more)
     after = [t.call(ada, look).text for look in state]
     for look, was, now in zip(state, before, after):
@@ -1334,11 +1334,11 @@ def every_route(t):
 
 NEEDLESS = {
     **{(route, case): "for anyone, and it takes nothing" for route in OPEN for case in (SIGNED_OUT, OTHER, WRONG)},
-    ("PUT /v1/folders/{folder}/public", WORKS): "folders have no public link, so it always refuses",
-    ("GET /v1/me", OTHER): "it is about the one who asks",
-    ("GET /v1/accounts/lookup", OTHER): "every signed-in account may look up an id",
-    ("POST /v1/formats/preview", OTHER): "it stores and reads nothing",
-    **{(route, WRONG): "it takes no input" for route in ("GET /v1/me", "GET /v1/me/formats", "GET /v1/me/functions", "GET /v1/me/notifications", "GET /v1/organizations", "GET /v1/transfers", "GET /v1/imports", "DELETE /v1/me/notifications", "POST /v1/imports/events/pass", "DELETE /v1/me/functions/{name}", "GET /v1/organizations/{org}")},
+    ("PUT /folders/{folder}/public", WORKS): "folders have no public link, so it always refuses",
+    ("GET /me", OTHER): "it is about the one who asks",
+    ("GET /accounts/lookup", OTHER): "every signed-in account may look up an id",
+    ("POST /formats/preview", OTHER): "it stores and reads nothing",
+    **{(route, WRONG): "it takes no input" for route in ("GET /me", "GET /me/formats", "GET /me/functions", "GET /me/notifications", "GET /organizations", "GET /transfers", "GET /imports", "DELETE /me/notifications", "POST /imports/events/pass", "DELETE /me/functions/{name}", "GET /organizations/{org}")},
 }
 LEFT_OUT = [
     "what happens to live connections and imports when a copy stops: the pods worker's own tests do that",

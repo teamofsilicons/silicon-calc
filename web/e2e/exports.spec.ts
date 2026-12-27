@@ -19,12 +19,12 @@ test("downloads use portable results, preserve workbook tabs and restore runnabl
     await page.getByRole("button", { name: "New sheet", exact: true }).click();
     await expect(page.getByTestId("grid")).toBeVisible();
     const id = new URL(page.url()).pathname.split("/")[2]!;
-    const base = `/api/v1/sheets/${id}`;
+    const base = `/api/sheets/${id}`;
     const save = await page.request.put(`${base}/functions`, { headers: sameOrigin(), data: { base_version: 0, function: { name: "EXPORT_DOUBLE", parameters: ["v"], code: "return v * 2;" } } });
     expect(save.ok()).toBeTruthy();
     const seed = await page.request.post(`${base}/edits`, { headers: sameOrigin(), data: { edits: [{ type: "set", tab: 1, at: "A1", rows: [["5", "=EXPORT_DOUBLE(A1)", "=B1+1", '=JS("return [[1,2],[3,4]];")', "", "=SUM(D1#)"]] }] } });
     expect(seed.ok()).toBeTruthy();
-    const values = async (sheet: string, tab = 1, range = "A1:F2") => (await (await page.request.get(`/api/v1/sheets/${sheet}/tabs/${tab}/cells?range=${range}&format=values`)).json()).values;
+    const values = async (sheet: string, tab = 1, range = "A1:F2") => (await (await page.request.get(`/api/sheets/${sheet}/tabs/${tab}/cells?range=${range}&format=values`)).json()).values;
     await expect.poll(() => values(id)).toEqual([[5, 10, 11, 1, 2, 10], [null, null, null, 3, 4, null]]);
     const state = await (await page.request.get(`${base}/functions`)).json();
     const command = 'return { columns: ["Input", "Double"], rows: [[await calc.cell(1, "A1"), await calc.cell(1, "B1")]] };';
@@ -58,7 +58,7 @@ test("downloads use portable results, preserve workbook tabs and restore runnabl
     expect(files.get("pdf")!.subarray(0, 5).toString()).toBe("%PDF-");
 
     for (const format of ["xlsx", "ods"]) {
-      const response = await page.request.post(`/api/v1/sheets/import?filename=restored.${format}`, { headers: sameOrigin({ "Content-Type": "application/octet-stream" }), data: files.get(format)! });
+      const response = await page.request.post(`/api/sheets/import?filename=restored.${format}`, { headers: sameOrigin({ "Content-Type": "application/octet-stream" }), data: files.get(format)! });
       const restored = await response.json();
       expect(response.ok(), JSON.stringify(restored)).toBeTruthy();
       expect(restored.warnings ?? []).toEqual([]);
@@ -66,7 +66,7 @@ test("downloads use portable results, preserve workbook tabs and restore runnabl
       expect(restored.tabs[1].code.code).toBe(command);
       await page.goto(`/s/${restored.id}`);
       await expect.poll(() => values(restored.id)).toEqual([[5, 10, 11, 1, 2, 10], [null, null, null, 3, 4, null]]);
-      await page.request.post(`/api/v1/sheets/${restored.id}/edits`, { headers: sameOrigin(), data: { edits: [{ type: "set", tab: 1, at: "A1", rows: [["7"]] }] } });
+      await page.request.post(`/api/sheets/${restored.id}/edits`, { headers: sameOrigin(), data: { edits: [{ type: "set", tab: 1, at: "A1", rows: [["7"]] }] } });
       await expect.poll(() => values(restored.id, 1, "A1:C1")).toEqual([[7, 14, 15]]);
       await page.getByRole("tab", { name: "Analysis", exact: true }).click();
       await page.getByRole("button", { name: "Code", exact: true }).click();
@@ -75,12 +75,12 @@ test("downloads use portable results, preserve workbook tabs and restore runnabl
     }
 
     // A pre-existing tab shifts imported IDs. Literal calc.cell(1, ...) in the command must still read its original input tab.
-    const fresh = await (await page.request.post("/api/v1/sheets", { headers: sameOrigin(), data: { title: "Import into existing workbook" } })).json();
-    const appended = await page.request.post(`/api/v1/sheets/${fresh.id}/tabs/import?filename=restored.xlsx&mode=new_tab`, { headers: sameOrigin({ "Content-Type": "application/octet-stream" }), data: files.get("xlsx")! });
+    const fresh = await (await page.request.post("/api/sheets", { headers: sameOrigin(), data: { title: "Import into existing workbook" } })).json();
+    const appended = await page.request.post(`/api/sheets/${fresh.id}/tabs/import?filename=restored.xlsx&mode=new_tab`, { headers: sameOrigin({ "Content-Type": "application/octet-stream" }), data: files.get("xlsx")! });
     expect(appended.ok()).toBeTruthy();
     await page.goto(`/s/${fresh.id}`);
     await expect.poll(() => values(fresh.id, 2, "A1:C1")).toEqual([[5, 10, 11]]);
-    await page.request.post(`/api/v1/sheets/${fresh.id}/edits`, { headers: sameOrigin(), data: { edits: [{ type: "set", tab: 2, at: "A1", rows: [["9"]] }] } });
+    await page.request.post(`/api/sheets/${fresh.id}/edits`, { headers: sameOrigin(), data: { edits: [{ type: "set", tab: 2, at: "A1", rows: [["9"]] }] } });
     await expect.poll(() => values(fresh.id, 2, "A1:C1")).toEqual([[9, 18, 19]]);
     await page.getByRole("tab", { name: "Analysis", exact: true }).click();
     await page.getByRole("button", { name: "Code", exact: true }).click();

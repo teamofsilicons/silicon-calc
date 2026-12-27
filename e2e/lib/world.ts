@@ -4,7 +4,7 @@
 //   const w = world();
 //   const ada = await w.carbon('Ada');                  // signs up with an email code, signs in to calc
 //   const analyst = await w.silicon(ada, 'Analyst');    // Ada makes it (its custodian); it has an STK
-//   await ada.api.post('/v1/sheets', { json: { title: 'Q3' } });
+//   await ada.api.post('/sheets', { json: { title: 'Q3' } });
 //   await analyst.cli.loginSilicon(analyst.id, analyst.stk);
 //
 // Settings: SILICON_CALC_BACKEND_URL (default e2e/stack.json calc.api_url), MOCK_TING_URL (stack.json ting.url), CALC_CLI (the

@@ -16,7 +16,7 @@ async fn new_job(
     let (status, body) = h
         .put(
             who,
-            &format!("/v1/imports/{id}"),
+            &format!("/imports/{id}"),
             json!({"filename":name,"size":size,"sheet":sheet}),
         )
         .await;
@@ -30,12 +30,12 @@ async fn part(
     n: usize,
     bytes: Vec<u8>,
 ) -> (StatusCode, Value) {
-    h.upload(who, &format!("/v1/imports/{id}/chunks/{n}"), bytes)
+    h.upload(who, &format!("/imports/{id}/chunks/{n}"), bytes)
         .await
 }
 async fn wait(h: &Harness, who: &TestAccount, id: &str, state: &str) -> Value {
     for _ in 0..200 {
-        let (_, body) = h.get(who, &format!("/v1/imports/{id}")).await;
+        let (_, body) = h.get(who, &format!("/imports/{id}")).await;
         if body["state"] == state {
             return body;
         }
@@ -43,7 +43,7 @@ async fn wait(h: &Harness, who: &TestAccount, id: &str, state: &str) -> Value {
     }
     panic!(
         "job never reached {state}: {:?}",
-        h.get(who, &format!("/v1/imports/{id}")).await
+        h.get(who, &format!("/imports/{id}")).await
     );
 }
 /// Takes the turn for imports, as another copy of the service would.
@@ -60,11 +60,11 @@ async fn chunks_survive_restart_and_receipts_prevent_duplicate_sheets() {
     bytes.extend("7\n".repeat(550000).bytes());
     let id = new_job(&h, &a, "recover.csv", bytes.len(), None).await;
     assert_eq!(
-        h.get(&b, &format!("/v1/imports/{id}")).await.0,
+        h.get(&b, &format!("/imports/{id}")).await.0,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        h.post(&a, &format!("/v1/imports/{id}/start"), json!({}))
+        h.post(&a, &format!("/imports/{id}/start"), json!({}))
             .await
             .0,
         StatusCode::CONFLICT
@@ -92,7 +92,7 @@ async fn chunks_survive_restart_and_receipts_prevent_duplicate_sheets() {
         StatusCode::OK
     );
     assert_eq!(
-        h.post(&a, &format!("/v1/imports/{id}/start"), json!({}))
+        h.post(&a, &format!("/imports/{id}/start"), json!({}))
             .await
             .0,
         StatusCode::OK
@@ -111,24 +111,24 @@ async fn chunks_survive_restart_and_receipts_prevent_duplicate_sheets() {
     let finished_at = done["updated_at"].as_i64().unwrap();
     assert!((time::OffsetDateTime::now_utc().unix_timestamp() * 1000 - finished_at).abs() < 10_000);
     assert_eq!(
-        h.get(&a, &format!("/v1/imports/{id}")).await.1["updated_at"],
+        h.get(&a, &format!("/imports/{id}")).await.1["updated_at"],
         done["updated_at"]
     );
     let sheet = done["result"]["sheet"].as_str().unwrap();
     let (_, cells) = h
         .get(
             &a,
-            &format!("/v1/sheets/{sheet}/tabs/1/cells?range=A1:A3&format=values"),
+            &format!("/sheets/{sheet}/tabs/1/cells?range=A1:A3&format=values"),
         )
         .await;
     assert_eq!(cells["values"], json!([["value"], [7.0], [7.0]]));
-    h.post(&a, &format!("/v1/imports/{id}/start"), json!({}))
+    h.post(&a, &format!("/imports/{id}/start"), json!({}))
         .await;
-    h.post(&a, &format!("/v1/imports/{id}/retry"), json!({}))
+    h.post(&a, &format!("/imports/{id}/retry"), json!({}))
         .await;
     calc_api::imports::work_once(&restarted).await.unwrap();
     assert_eq!(
-        h.get(&a, &format!("/v1/imports/{id}")).await.1["result"],
+        h.get(&a, &format!("/imports/{id}")).await.1["result"],
         done["result"]
     );
     let count: i64 = sqlx::query_scalar("select count(*) from sheets where created_by=$1")
@@ -137,7 +137,7 @@ async fn chunks_survive_restart_and_receipts_prevent_duplicate_sheets() {
         .await
         .unwrap();
     assert_eq!(count, 1);
-    let (_, other) = h.get(&b, "/v1/imports").await;
+    let (_, other) = h.get(&b, "/imports").await;
     assert_eq!(other["imports"], json!([]));
 }
 #[tokio::test]
@@ -145,32 +145,32 @@ async fn completion_receipt_and_tab_changes_roll_back_together() {
     let h = Harness::start().await;
     let a = h.carbon("c:importer", "Importer");
     let (_, sheet) = h
-        .post(&a, "/v1/sheets", json!({"title":"Keep editing"}))
+        .post(&a, "/sheets", json!({"title":"Keep editing"}))
         .await;
     let sheet = sheet["id"].as_str().unwrap();
     let lock = hold_worker(&h).await;
     let bytes = b"name,value\nOne,12\n";
     let id = new_job(&h, &a, "atomic.csv", bytes.len(), Some(sheet)).await;
     part(&h, &a, &id, 0, bytes.to_vec()).await;
-    h.post(&a, &format!("/v1/imports/{id}/start"), json!({}))
+    h.post(&a, &format!("/imports/{id}/start"), json!({}))
         .await;
     sqlx::raw_sql("create function fail_import_receipt() returns trigger language plpgsql as $$ begin if new.state='completed' then raise exception 'simulated transaction failure'; end if; return new; end $$; create trigger fail_receipt before update on import_jobs for each row execute function fail_import_receipt();").execute(&h.state.db).await.unwrap();
     lock.end().await;
     calc_api::imports::work_once(&h.state).await.unwrap();
     let queued = wait(&h, &a, &id, "queued").await;
     assert!(queued["error"].is_object());
-    let (_, tabs) = h.get(&a, &format!("/v1/sheets/{sheet}/tabs")).await;
+    let (_, tabs) = h.get(&a, &format!("/sheets/{sheet}/tabs")).await;
     assert_eq!(tabs["tabs"].as_array().unwrap().len(), 1);
     sqlx::raw_sql("drop trigger fail_receipt on import_jobs; drop function fail_import_receipt(); update import_jobs set next_attempt_at=now();").execute(&h.state.db).await.unwrap();
     calc_api::imports::work_once(&h.state).await.unwrap();
     let done = wait(&h, &a, &id, "completed").await;
     assert_eq!(done["result"]["version"], 1);
-    let (_, tabs) = h.get(&a, &format!("/v1/sheets/{sheet}/tabs")).await;
+    let (_, tabs) = h.get(&a, &format!("/sheets/{sheet}/tabs")).await;
     assert_eq!(tabs["tabs"].as_array().unwrap().len(), 2);
-    h.post(&a, &format!("/v1/imports/{id}/start"), json!({}))
+    h.post(&a, &format!("/imports/{id}/start"), json!({}))
         .await;
     calc_api::imports::work_once(&h.state).await.unwrap();
-    let (_, tabs) = h.get(&a, &format!("/v1/sheets/{sheet}/tabs")).await;
+    let (_, tabs) = h.get(&a, &format!("/sheets/{sheet}/tabs")).await;
     assert_eq!(tabs["tabs"].as_array().unwrap().len(), 2);
 }
 #[tokio::test]
@@ -179,7 +179,7 @@ async fn invalid_files_fail_without_sheets_and_cancelled_uploads_stay_cancelled(
     let a = h.carbon("c:importer", "Importer");
     let id = new_job(&h, &a, "broken.xlsx", 6, None).await;
     part(&h, &a, &id, 0, b"broken".to_vec()).await;
-    h.post(&a, &format!("/v1/imports/{id}/start"), json!({}))
+    h.post(&a, &format!("/imports/{id}/start"), json!({}))
         .await;
     wait(&h, &a, &id, "failed").await;
     let count: i64 = sqlx::query_scalar("select count(*) from sheets where created_by=$1")
@@ -191,17 +191,17 @@ async fn invalid_files_fail_without_sheets_and_cancelled_uploads_stay_cancelled(
     let id = new_job(&h, &a, "cancel.csv", 4, None).await;
     part(&h, &a, &id, 0, b"x\n1\n".to_vec()).await;
     assert_eq!(
-        h.delete(&a, &format!("/v1/imports/{id}")).await.0,
+        h.delete(&a, &format!("/imports/{id}")).await.0,
         StatusCode::OK
     );
     assert_eq!(
         part(&h, &a, &id, 0, b"x\n1\n".to_vec()).await.0,
         StatusCode::CONFLICT
     );
-    h.post(&a, &format!("/v1/imports/{id}/start"), json!({}))
+    h.post(&a, &format!("/imports/{id}/start"), json!({}))
         .await;
     assert_eq!(
-        h.get(&a, &format!("/v1/imports/{id}")).await.1["state"],
+        h.get(&a, &format!("/imports/{id}")).await.1["state"],
         "cancelled"
     );
 }
@@ -209,14 +209,14 @@ async fn invalid_files_fail_without_sheets_and_cancelled_uploads_stay_cancelled(
 async fn destination_permissions_are_rechecked_before_processing() {
     let h = Harness::start().await;
     let a = h.carbon("c:importer", "Importer");
-    let (_, sheet) = h.post(&a, "/v1/sheets", json!({})).await;
+    let (_, sheet) = h.post(&a, "/sheets", json!({})).await;
     let sheet = sheet["id"].as_str().unwrap();
     let lock = hold_worker(&h).await;
     let id = new_job(&h, &a, "late.csv", 4, Some(sheet)).await;
     part(&h, &a, &id, 0, b"x\n1\n".to_vec()).await;
-    h.post(&a, &format!("/v1/imports/{id}/start"), json!({}))
+    h.post(&a, &format!("/imports/{id}/start"), json!({}))
         .await;
-    h.delete(&a, &format!("/v1/sheets/{sheet}")).await;
+    h.delete(&a, &format!("/sheets/{sheet}")).await;
     lock.end().await;
     calc_api::imports::work_once(&h.state).await.unwrap();
     wait(&h, &a, &id, "failed").await;
@@ -230,7 +230,7 @@ async fn an_upload_pass_sends_the_parts_of_its_own_import_only() {
     let _lock = hold_worker(&h).await;
     let id = new_job(&h, &a, "direct.csv", 4, None).await;
     let another = new_job(&h, &a, "another.csv", 4, None).await;
-    let route = format!("/v1/imports/{id}/chunks/pass");
+    let route = format!("/imports/{id}/chunks/pass");
     assert_eq!(h.post(&b, &route, json!({})).await.0, StatusCode::NOT_FOUND);
     let (_, body) = h.post(&a, &route, json!({})).await;
     let pass = body["pass"].as_str().unwrap();
@@ -243,12 +243,12 @@ async fn an_upload_pass_sends_the_parts_of_its_own_import_only() {
             .body("a\n1\n")
             .send()
     };
-    for refused in [format!("/v1/imports/{another}/chunks/0"), format!("/v1/imports/{id}/start"), "/v1/sheets".into()] {
+    for refused in [format!("/imports/{another}/chunks/0"), format!("/imports/{id}/start"), "/sheets".into()] {
         assert_eq!(send(refused).await.unwrap().status(), StatusCode::UNAUTHORIZED);
     }
     // Parts are retried after an interrupted connection, so the pass is good for more than one.
     for _ in 0..2 {
-        let sent = send(format!("/v1/imports/{id}/chunks/0")).await.unwrap();
+        let sent = send(format!("/imports/{id}/chunks/0")).await.unwrap();
         assert_eq!(sent.status(), StatusCode::OK);
         assert_eq!(sent.json::<Value>().await.unwrap()["uploaded"], 4);
     }

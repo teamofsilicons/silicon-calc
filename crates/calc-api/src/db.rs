@@ -31,28 +31,42 @@ pub async fn migrate(url: &str) -> anyhow::Result<()> {
 
 /// Newer migrations than this version knows are fine: they only add things.
 async fn check_migrated(pool: &PgPool) -> anyhow::Result<()> {
-    let done: Vec<i64> = if sqlx::query_scalar::<_, bool>("select to_regclass('_sqlx_migrations') is not null").fetch_one(pool).await? {
-        sqlx::query_scalar("select version from _sqlx_migrations where success").fetch_all(pool).await?
-    } else {
-        Vec::new()
-    };
+    let done: Vec<i64> =
+        if sqlx::query_scalar::<_, bool>("select to_regclass('_sqlx_migrations') is not null")
+            .fetch_one(pool)
+            .await?
+        {
+            sqlx::query_scalar("select version from _sqlx_migrations where success")
+                .fetch_all(pool)
+                .await?
+        } else {
+            Vec::new()
+        };
     let missing: Vec<String> = MIGRATIONS
         .iter()
         .filter(|m| !m.migration_type.is_down_migration() && !done.contains(&m.version))
         .map(|m| format!("{} ({})", m.version, m.description))
         .collect();
-    anyhow::ensure!(missing.is_empty(), "the database is not ready for this version: run `calc-api migrate` first. Missing: {}", missing.join(", "));
+    anyhow::ensure!(
+        missing.is_empty(),
+        "the database is not ready for this version: run `calc-api migrate` first. Missing: {}",
+        missing.join(", ")
+    );
     Ok(())
 }
 
 /// A time as every answer shows it: RFC 3339 in UTC.
 pub fn rfc3339(t: OffsetDateTime) -> String {
-    t.to_offset(time::UtcOffset::UTC).format(&Rfc3339).unwrap_or_default()
+    t.to_offset(time::UtcOffset::UTC)
+        .format(&Rfc3339)
+        .unwrap_or_default()
 }
 
 /// `rfc3339` for optional times (`null` when absent).
 pub fn rfc3339_opt(t: Option<OffsetDateTime>) -> serde_json::Value {
-    t.map_or(serde_json::Value::Null, |t| serde_json::Value::String(rfc3339(t)))
+    t.map_or(serde_json::Value::Null, |t| {
+        serde_json::Value::String(rfc3339(t))
+    })
 }
 
 /// Whether an error is a unique-constraint violation (an id or a key that is taken).
@@ -80,7 +94,11 @@ fn quote_ident(name: &str) -> String {
 
 /// Single-column foreign keys that point at `table(column)`: `(referencing table, its column)`. The table comes back
 /// as Postgres writes it (`regclass`), ready to put in SQL.
-async fn references_to(conn: &mut PgConnection, table: &str, column: &str) -> ApiResult<Vec<(String, String)>> {
+async fn references_to(
+    conn: &mut PgConnection,
+    table: &str,
+    column: &str,
+) -> ApiResult<Vec<(String, String)>> {
     let rows: Vec<(String, String)> = sqlx::query_as(
         "select c.conrelid::regclass::text, a.attname::text
          from pg_constraint c
@@ -121,7 +139,9 @@ fn purge_level<'a>(
 ) -> futures::future::BoxFuture<'a, ApiResult<u64>> {
     Box::pin(async move {
         if depth > 12 {
-            return Err(ApiError::internal(format!("deleting rows that point at {table} went more than 12 tables deep")));
+            return Err(ApiError::internal(format!(
+                "deleting rows that point at {table} went more than 12 tables deep"
+            )));
         }
         let mut deleted = 0;
         for (child, child_col) in references_to(conn, table, column).await? {
@@ -143,10 +163,12 @@ fn purge_level<'a>(
                 let sub = format!("select {} from {child} where {rows}", quote_ident(&col));
                 deleted += purge_level(conn, &child, &col, sub, ids, depth + 1).await?;
             }
-            let res = sqlx::query(sqlx::AssertSqlSafe(format!("delete from {child} where {rows}")))
-                .bind(ids)
-                .execute(&mut *conn)
-                .await?;
+            let res = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "delete from {child} where {rows}"
+            )))
+            .bind(ids)
+            .execute(&mut *conn)
+            .await?;
             deleted += res.rows_affected();
         }
         Ok(deleted)
@@ -155,7 +177,10 @@ fn purge_level<'a>(
 
 /// Which of `keys` some row still points at, in any column named `blob` or ending in `_blob` (the convention for
 /// columns holding blob keys), so a blob is only removed when nothing needs it.
-pub async fn blob_keys_in_use(conn: &mut PgConnection, keys: &[String]) -> ApiResult<HashSet<String>> {
+pub async fn blob_keys_in_use(
+    conn: &mut PgConnection,
+    keys: &[String],
+) -> ApiResult<HashSet<String>> {
     let mut used = HashSet::new();
     if keys.is_empty() {
         return Ok(used);

@@ -27,7 +27,7 @@ test("a sheet keeps keyboard edits, formulas, comments, history, copies and publ
   await page.getByTestId("cell-input").focus();
   await page.keyboard.type("12"); await page.keyboard.press("Enter");
   await page.keyboard.type("=A1*2"); await page.keyboard.press("Enter");
-  await expect.poll(async () => { const response = await page.request.get(`/api/v1/sheets/${sheetId}/tabs/1/cells?range=A1:A2&format=values`); return (await response.json()).values; }).toEqual([[12], [24]]);
+  await expect.poll(async () => { const response = await page.request.get(`/api/sheets/${sheetId}/tabs/1/cells?range=A1:A2&format=values`); return (await response.json()).values; }).toEqual([[12], [24]]);
   await page.getByTestId("name-box").fill("A2"); await page.getByTestId("name-box").press("Enter");
   await expect(page.getByTestId("formula-input")).toHaveValue("=A1*2");
   await page.getByRole("button", { name: "Comments", exact: true }).click();
@@ -49,7 +49,7 @@ test("a sheet keeps keyboard edits, formulas, comments, history, copies and publ
   await visitor.goto(`${BASE}${sheetPath}`);
   await expect(visitor).toHaveTitle("Sheet · Calc");
   expect(await visitor.content()).not.toContain("Quarterly");
-  const publicAnswer = await page.request.put(`/api/v1/sheets/${sheetId}/public`, { headers: sameOrigin(), data: { enabled: true, access: "view" } });
+  const publicAnswer = await page.request.put(`/api/sheets/${sheetId}/public`, { headers: sameOrigin(), data: { enabled: true, access: "view" } });
   expect(publicAnswer.ok()).toBe(true);
   await visitor.reload();
   await expect(visitor).toHaveTitle(`${fileName} · Calc`);
@@ -93,7 +93,7 @@ test("charts preserve numeric scatter spacing, grouped measures and negative bar
   await page.getByRole("button", { name: "New sheet", exact: true }).click();
   await expect(page.getByTestId("grid")).toBeVisible();
   const sheetId = new URL(page.url()).pathname.split("/")[2];
-  const response = await page.request.post(`/api/v1/sheets/${sheetId}/edits`, { headers: sameOrigin(), data: {
+  const response = await page.request.post(`/api/sheets/${sheetId}/edits`, { headers: sameOrigin(), data: {
     base_version: 0,
     edits: [
       { type: "set", tab: 1, at: "A1", rows: [["Distance", "Time", "Cost"], ["1", "20", "-3"], ["2", "21", "0"], ["100", "40", "8"]] },

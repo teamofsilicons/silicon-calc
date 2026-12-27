@@ -7,11 +7,11 @@ async fn functions_are_scoped_and_browser_results_require_edit_and_exact_version
     let h=Harness::start().await;
     let owner=h.carbon("c:owner","Owner");let reader=h.carbon("c:reader","Reader");
     let f=json!({"name":"DOUBLE_VALUE","parameters":["value"],"code":"return value * 2;"});
-    let (status,saved)=h.put(&owner,"/v1/me/functions/DOUBLE_VALUE",f.clone()).await;
+    let (status,saved)=h.put(&owner,"/me/functions/DOUBLE_VALUE",f.clone()).await;
     assert_eq!(status,StatusCode::OK,"{saved}");
-    assert_eq!(h.get(&reader,"/v1/me/functions").await.1["functions"],json!([]));
-    assert_eq!(h.get_anon("/v1/me/functions").await.0,StatusCode::UNAUTHORIZED);
-    let (_,s)=h.post(&owner,"/v1/sheets",json!({"title":"JS"})).await;let base=format!("/v1/sheets/{}",s["id"].as_str().unwrap());
+    assert_eq!(h.get(&reader,"/me/functions").await.1["functions"],json!([]));
+    assert_eq!(h.get_anon("/me/functions").await.0,StatusCode::UNAUTHORIZED);
+    let (_,s)=h.post(&owner,"/sheets",json!({"title":"JS"})).await;let base=format!("/sheets/{}",s["id"].as_str().unwrap());
     let (status,body)=h.put(&owner,&format!("{base}/functions"),json!({"function":f,"base_version":0})).await;
     assert_eq!(status,StatusCode::OK,"{body}");
     h.post(&owner,&format!("{base}/edits"),json!({"edits":[{"type":"set","tab":1,"at":"A1","rows":[["5","=DOUBLE_VALUE(A1)","=B1+1"]]}]})).await;

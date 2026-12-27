@@ -8,7 +8,7 @@
 //!
 //! How it talks to Ting (its v1 WebSocket, as every publisher uses it):
 //!
-//! - One WebSocket (`{ting_url}/v1/ws?protocol=v1`), opened on the first send, reused by every later one and closed
+//! - One WebSocket (`{ting_url}/ws?protocol=v1`), opened on the first send, reused by every later one and closed
 //!   after a few idle minutes. Ting greets with `{"op":"ready","protocol":"v1","receiver_id":…}`.
 //! - A send is `{"op":"send","request_id","proof_token","body"}` with the ting as its exact JSON text; Ting answers
 //!   `{"op":"accepted","request_id","id","created_at","status":"accepted","key","silent"}` or
@@ -55,7 +55,7 @@ const QUEUE: usize = 256;
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// Silicon Ting's backend; the WebSocket is `{ting_url}/v1/ws?protocol=v1`.
+    /// Silicon Ting's backend; the WebSocket is `{ting_url}/ws?protocol=v1`.
     pub ting_url: String,
     /// Where Calc reaches the Silicon Accounts API, to issue its proof.
     pub accounts_api_url: String,
@@ -200,7 +200,7 @@ fn is_loopback(url: &Url) -> bool {
     }
 }
 
-/// `https://ting.example` → `wss://ting.example/v1/ws?protocol=v1` (a path on the origin is kept in front).
+/// `https://ting.example` → `wss://ting.example/ws?protocol=v1` (a path on the origin is kept in front).
 fn websocket_url(ting_url: &str, allow_http: bool) -> Result<Url, Error> {
     let mut url = Url::parse(ting_url.trim()).map_err(|e| {
         Error::Invalid(format!("Silicon Ting's URL '{ting_url}' is not a URL ({e}); give its full https address."))
@@ -225,7 +225,7 @@ fn websocket_url(ting_url: &str, allow_http: bool) -> Result<Url, Error> {
     url.set_scheme(if secure { "wss" } else { "ws" })
         .map_err(|()| Error::Invalid(format!("Silicon Ting's URL '{ting_url}' can't be turned into a WebSocket URL.")))?;
     let base = url.path().trim_end_matches('/').to_owned();
-    url.set_path(&format!("{base}/v1/ws"));
+    url.set_path(&format!("{base}/ws"));
     url.set_query(Some("protocol=v1"));
     url.set_fragment(None);
     Ok(url)
@@ -284,7 +284,7 @@ impl Publisher {
         })
     }
 
-    /// Where the publisher connects (`wss://…/v1/ws?protocol=v1`).
+    /// Where the publisher connects (`wss://…/ws?protocol=v1`).
     pub fn websocket_url(&self) -> &str {
         self.inner.ws_url.as_str()
     }
@@ -949,12 +949,12 @@ mod unit {
     #[test]
     fn websocket_urls() {
         let u = |s: &str, http: bool| websocket_url(s, http).map(|u| u.to_string());
-        assert_eq!(u("https://ting.teamofsilicons.com", false).unwrap(), "wss://ting.teamofsilicons.com/v1/ws?protocol=v1");
-        assert_eq!(u("https://ting.teamofsilicons.com/", false).unwrap(), "wss://ting.teamofsilicons.com/v1/ws?protocol=v1");
-        assert_eq!(u("http://127.0.0.1:8735", false).unwrap(), "ws://127.0.0.1:8735/v1/ws?protocol=v1");
-        assert_eq!(u("http://localhost:8735/", false).unwrap(), "ws://localhost:8735/v1/ws?protocol=v1");
-        assert_eq!(u("https://example.com/ting/", false).unwrap(), "wss://example.com/ting/v1/ws?protocol=v1");
-        assert_eq!(u("http://ting.internal:8735", true).unwrap(), "ws://ting.internal:8735/v1/ws?protocol=v1");
+        assert_eq!(u("https://ting.teamofsilicons.com", false).unwrap(), "wss://ting.teamofsilicons.com/ws?protocol=v1");
+        assert_eq!(u("https://ting.teamofsilicons.com/", false).unwrap(), "wss://ting.teamofsilicons.com/ws?protocol=v1");
+        assert_eq!(u("http://127.0.0.1:8735", false).unwrap(), "ws://127.0.0.1:8735/ws?protocol=v1");
+        assert_eq!(u("http://localhost:8735/", false).unwrap(), "ws://localhost:8735/ws?protocol=v1");
+        assert_eq!(u("https://example.com/ting/", false).unwrap(), "wss://example.com/ting/ws?protocol=v1");
+        assert_eq!(u("http://ting.internal:8735", true).unwrap(), "ws://ting.internal:8735/ws?protocol=v1");
         assert!(matches!(u("http://ting.example.com", false), Err(Error::Invalid(_))));
         assert!(matches!(u("ftp://ting.example.com", true), Err(Error::Invalid(_))));
         assert!(matches!(u("not a url", true), Err(Error::Invalid(_))));
@@ -1068,7 +1068,7 @@ mod unit {
             allow_http: true,
         };
         let p = Publisher::new(cfg.clone()).unwrap();
-        assert_eq!(p.websocket_url(), "ws://127.0.0.1:8735/v1/ws?protocol=v1");
+        assert_eq!(p.websocket_url(), "ws://127.0.0.1:8735/ws?protocol=v1");
         assert!(!format!("{p:?}").contains("sa_app_calc_x"));
         assert!(matches!(Publisher::new(Config { app_secret: " ".into(), ..cfg.clone() }), Err(Error::Invalid(_))));
         assert!(matches!(Publisher::new(Config { ting_app_id: "ting, dm".into(), ..cfg.clone() }), Err(Error::Invalid(_))));

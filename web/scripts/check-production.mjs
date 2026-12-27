@@ -50,6 +50,6 @@ assert.match(sandbox.headers.get("content-security-policy"), /worker-src blob:/)
 assert.ok(!sandbox.headers.get("content-security-policy").includes("unsafe-eval"));
 assert.equal(sandbox.headers.get("cache-control"), "no-store");
 
-const rejected = await request("/api/v1/sheets", { method: "POST", headers: { Origin: "https://other.invalid" }, body: "{}" });
+const rejected = await request("/api/sheets", { method: "POST", headers: { Origin: "https://other.invalid" }, body: "{}" });
 assert.equal(rejected.status, 403, "cross-origin writes must be rejected before they reach the API");
 console.log("Production routing passed: canonical redirects, PKCE callback, Secure host cookies, HSTS, page and worker CSP, and CSRF rejection.");

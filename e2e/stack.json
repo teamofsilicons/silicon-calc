@@ -114,7 +114,7 @@
   },
   "ting": {
     "url": "http://127.0.0.1:8735",
-    "ws_url": "ws://127.0.0.1:8735/v1/ws?protocol=v1",
+    "ws_url": "ws://127.0.0.1:8735/ws?protocol=v1",
     "app_id": "ting",
     "issuing_app": "calc",
     "scope": "tings.send"

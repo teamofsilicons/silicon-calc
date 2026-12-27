@@ -396,15 +396,15 @@ def discovery(w, r):
     return {
         "issuer": ISSUER,
         "authorization_endpoint": f"{ISSUER}/authorize",
-        "token_endpoint": f"{BACKEND}/v1/oauth/token",
-        "userinfo_endpoint": f"{BACKEND}/v1/userinfo",
-        "introspection_endpoint": f"{BACKEND}/v1/oauth/introspect",
-        "revocation_endpoint": f"{BACKEND}/v1/oauth/revoke",
+        "token_endpoint": f"{BACKEND}/oauth/token",
+        "userinfo_endpoint": f"{BACKEND}/userinfo",
+        "introspection_endpoint": f"{BACKEND}/oauth/introspect",
+        "revocation_endpoint": f"{BACKEND}/oauth/revoke",
         "jwks_uri": f"{BACKEND}/.well-known/jwks.json",
     }
 
 
-@route("accounts", "POST", r"/v1/oauth/introspect")
+@route("accounts", "POST", r"/oauth/introspect")
 def introspect(w, r):
     r.app()
     token = (parse_qs(r.body.decode()).get("token") or [""])[0]
@@ -425,7 +425,7 @@ def introspect(w, r):
     }
 
 
-@route("accounts", "POST", r"/v1/oauth/revoke")
+@route("accounts", "POST", r"/oauth/revoke")
 def revoke(w, r):
     r.app()
     known = w.tokens.get((parse_qs(r.body.decode()).get("token") or [""])[0])
@@ -434,7 +434,7 @@ def revoke(w, r):
     return {}
 
 
-@route("accounts", "GET", r"/v1/userinfo")
+@route("accounts", "GET", r"/userinfo")
 def userinfo(w, r):
     account = r.someone()
     return {
@@ -446,7 +446,7 @@ def userinfo(w, r):
     }
 
 
-@route("accounts", "GET", r"/v1/accounts/by-id/([^/]+)")
+@route("accounts", "GET", r"/accounts/by-id/([^/]+)")
 def by_id(w, r, public_id):
     r.app()
     account = w.named(public_id)
@@ -455,7 +455,7 @@ def by_id(w, r, public_id):
     return w.summary(account)
 
 
-@route("accounts", "GET", r"/v1/accounts/([^/]+)")
+@route("accounts", "GET", r"/accounts/([^/]+)")
 def by_uuid(w, r, who):
     r.app()
     if who not in w.accounts:
@@ -463,40 +463,40 @@ def by_uuid(w, r, who):
     return w.summary(w.accounts[who])
 
 
-@route("accounts", "POST", r"/v1/proofs/(user-verification|app-verification)")
+@route("accounts", "POST", r"/proofs/(user-verification|app-verification)")
 def proofs(w, r, kind):
     r.app()
     return w.issue_proof(kind, r.json())
 
 
-@route("organizations", "GET", rf"/v1/integrations/{APP}/me")
+@route("organizations", "GET", rf"/integrations/{APP}/me")
 def org_me(w, r):
     return w.context(r.someone())
 
 
-@route("organizations", "GET", rf"/v1/integrations/{APP}/orgs/([^/]+)")
+@route("organizations", "GET", rf"/integrations/{APP}/orgs/([^/]+)")
 def org_detail(w, r, name):
     return w.organization_detail(name, r.someone())
 
 
-@route("organizations", "POST", rf"/v1/integrations/{APP}/orgs/([^/]+)/actions")
+@route("organizations", "POST", rf"/integrations/{APP}/orgs/([^/]+)/actions")
 def org_action(w, r, name):
     return w.organization_action(name, r.someone(), r.headers.get("Idempotency-Key"), r.json())
 
 
-@route("contacts", "GET", r"/v1/contacts")
+@route("contacts", "GET", r"/contacts")
 def contacts(w, r):
     book = w.books.get(r.proof("silicon-contacts", "contacts.read")["uuid"], [])
     offset, limit = int(r.query.get("offset", 0)), int(r.query.get("limit", 25))
     return {"items": book[offset : offset + limit], "total": len(book), "offset": offset, "limit": limit}
 
 
-@route("contacts", "POST", r"/v1/contacts")
+@route("contacts", "POST", r"/contacts")
 def contact_save(w, r):
     return w.save_contact(r.proof("silicon-contacts", "contacts.write")["uuid"], r.json())
 
 
-@route("contacts", "GET", r"/v1/contacts/([^/]+)")
+@route("contacts", "GET", r"/contacts/([^/]+)")
 def contact_one(w, r, who):
     book = w.books.get(r.proof("silicon-contacts", "contacts.read")["uuid"], [])
     found = next((c for c in book if c["account"]["uuid"] == who), None)
@@ -505,7 +505,7 @@ def contact_one(w, r, who):
     return found
 
 
-@route("contacts", "GET", r"/v1/lookup")
+@route("contacts", "GET", r"/lookup")
 def contact_lookup(w, r):
     r.proof("silicon-contacts", "contacts.read")
     account = w.named(r.query.get("q", ""))
@@ -514,7 +514,7 @@ def contact_lookup(w, r):
     return w.summary(account)
 
 
-@route("contacts", "GET", r"/v1/photos/([^/]+)")
+@route("contacts", "GET", r"/photos/([^/]+)")
 def contact_photo(w, r, photo):
     book = w.books.get(r.proof("silicon-contacts", "contacts.read")["uuid"], [])
     if not any(c["photo_id"] == photo for c in book):
@@ -526,7 +526,7 @@ def grant_shown(grant):
     return {k: grant[k] for k in ("id", "app_id", "for", "active")}
 
 
-@route("ting", "POST", r"/v1/subscriptions")
+@route("ting", "POST", r"/subscriptions")
 def ting_register(w, r):
     user, body = r.proof("ting", "subscriptions.register", "Bearer"), r.json()
     if user is None or body.get("for") != user["uuid"] or body.get("app_id") != APP:
@@ -539,14 +539,14 @@ def ting_register(w, r):
     return grant_shown(grant)
 
 
-@route("ting", "POST", r"/v1/subscriptions/query")
+@route("ting", "POST", r"/subscriptions/query")
 def ting_query(w, r):
     r.proof("ting", "subscriptions.read", "Bearer")
     wanted = r.json().get("for")
     return {"items": [grant_shown(g) for g in w.grants.values() if g["for"] == wanted], "next_cursor": None}
 
 
-@route("ting", "POST", r"/v1/subscriptions/revoke")
+@route("ting", "POST", r"/subscriptions/revoke")
 def ting_revoke(w, r):
     r.proof("ting", "subscriptions.revoke", "Bearer")
     grant = w.grants.get(r.json().get("id"))
@@ -634,7 +634,7 @@ class Handler(BaseHTTPRequestHandler):
         self.query = {k: v[0] for k, v in parse_qs(url.query).items()}
         self.body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         w = self.world
-        if path == "/v1/ws":
+        if path == "/ws":
             return self.ting_socket()
         try:
             for service, method, pattern, function in ROUTES:
@@ -800,45 +800,45 @@ def check():
     mine = f"Bearer {ada['token']}"
     ok("discovery", call("GET", "/.well-known/openid-configuration")[1]["issuer"] == ISSUER)
     ok("keys", len(call("GET", "/.well-known/jwks.json")[1]["keys"]) == 1)
-    ok("introspect", call("POST", "/v1/oauth/introspect", f"token={ada['token']}", app)[1]["sub"] == ada["uuid"])
-    ok("introspect needs the app", call("POST", "/v1/oauth/introspect", f"token={ada['token']}")[0] == 401)
-    ok("userinfo", call("GET", "/v1/userinfo", auth=mine)[1]["email"] == "ada@example.test")
-    ok("by uuid", call("GET", f"/v1/accounts/{bot['uuid']}", auth=app)[1]["kind"] == "silicon")
-    ok("by id", call("GET", "/v1/accounts/by-id/c%3Aada", auth=app)[1]["uuid"] == ada["uuid"])
-    ok("nobody", call("GET", "/v1/accounts/by-id/c:nobody", auth=app)[0] == 404)
+    ok("introspect", call("POST", "/oauth/introspect", f"token={ada['token']}", app)[1]["sub"] == ada["uuid"])
+    ok("introspect needs the app", call("POST", "/oauth/introspect", f"token={ada['token']}")[0] == 401)
+    ok("userinfo", call("GET", "/userinfo", auth=mine)[1]["email"] == "ada@example.test")
+    ok("by uuid", call("GET", f"/accounts/{bot['uuid']}", auth=app)[1]["kind"] == "silicon")
+    ok("by id", call("GET", "/accounts/by-id/c%3Aada", auth=app)[1]["uuid"] == ada["uuid"])
+    ok("nobody", call("GET", "/accounts/by-id/c:nobody", auth=app)[0] == 404)
 
     call("POST", "/test/organizations", {"org": "studio", "members": {ada["uuid"]: True}})
-    ok("organizations", call("GET", f"/v1/integrations/{APP}/me", auth=mine)[1]["groups"] == ["organization:studio"])
-    action = f"/v1/integrations/{APP}/orgs/studio/actions"
+    ok("organizations", call("GET", f"/integrations/{APP}/me", auth=mine)[1]["groups"] == ["organization:studio"])
+    action = f"/integrations/{APP}/orgs/studio/actions"
     team = call("POST", action, {"action": "team_create", "name": "Design"}, mine, Idempotency_Key="a")[1]
     ok("the same key", call("POST", action, {"action": "team_create", "name": "Design"}, mine, Idempotency_Key="a")[1] == team)
-    ok("one organization", len(call("GET", f"/v1/integrations/{APP}/orgs/studio", auth=mine)[1]["teams"]) == 1)
-    ok("not a member", call("GET", f"/v1/integrations/{APP}/orgs/studio", auth=f"Bearer {bot['token']}")[0] == 404)
+    ok("one organization", len(call("GET", f"/integrations/{APP}/orgs/studio", auth=mine)[1]["teams"]) == 1)
+    ok("not a member", call("GET", f"/integrations/{APP}/orgs/studio", auth=f"Bearer {bot['token']}")[0] == 404)
 
     def proof(app_id, scope, user=True):
         body = {"receiving_app": app_id, "scopes": [scope]} | ({"subject_token": ada["token"]} if user else {})
-        return call("POST", f"/v1/proofs/{'user' if user else 'app'}-verification", body, app)[1]["proof_token"]
+        return call("POST", f"/proofs/{'user' if user else 'app'}-verification", body, app)[1]["proof_token"]
 
     read, write = (f"Proof {proof('silicon-contacts', s)}" for s in ("contacts.read", "contacts.write"))
-    ok("a wrong proof", call("POST", "/v1/contacts", {"id": bot["uuid"], "name": "Bot"}, read)[0] == 403)
-    ok("a contact", call("POST", "/v1/contacts", {"id": bot["uuid"], "name": "Bot"}, write)[1]["name"] == "Bot")
-    ok("contacts", call("GET", "/v1/contacts", auth=read)[1]["total"] == 1)
-    ok("one contact", call("GET", f"/v1/contacts/{bot['uuid']}", auth=read)[0] == 200)
-    ok("lookup", call("GET", "/v1/lookup?q=si%3Abot", auth=read)[1]["uuid"] == bot["uuid"])
+    ok("a wrong proof", call("POST", "/contacts", {"id": bot["uuid"], "name": "Bot"}, read)[0] == 403)
+    ok("a contact", call("POST", "/contacts", {"id": bot["uuid"], "name": "Bot"}, write)[1]["name"] == "Bot")
+    ok("contacts", call("GET", "/contacts", auth=read)[1]["total"] == 1)
+    ok("one contact", call("GET", f"/contacts/{bot['uuid']}", auth=read)[0] == 200)
+    ok("lookup", call("GET", "/lookup?q=si%3Abot", auth=read)[1]["uuid"] == bot["uuid"])
     photo = call("POST", "/test/contacts", {"owner": ada["uuid"], "uuid": ada["uuid"], "name": "Me", "photo": True})[1]["photo_id"]
-    ok("a photo", call("GET", f"/v1/photos/{photo}", auth=read)[1] == PNG)
+    ok("a photo", call("GET", f"/photos/{photo}", auth=read)[1] == PNG)
 
-    grant = call("POST", "/v1/subscriptions", {"app_id": APP, "for": ada["uuid"]}, "Bearer " + proof("ting", "subscriptions.register"))[1]
+    grant = call("POST", "/subscriptions", {"app_id": APP, "for": ada["uuid"]}, "Bearer " + proof("ting", "subscriptions.register"))[1]
     reading = "Bearer " + proof("ting", "subscriptions.read", False)
-    ok("a subscription", call("POST", "/v1/subscriptions/query", {"for": ada["uuid"]}, reading)[1]["items"] == [grant])
+    ok("a subscription", call("POST", "/subscriptions/query", {"for": ada["uuid"]}, reading)[1]["items"] == [grant])
     revoking = "Bearer " + proof("ting", "subscriptions.revoke", False)
-    ok("its end", call("POST", "/v1/subscriptions/revoke", {"id": grant["id"]}, revoking)[1]["active"] is False)
+    ok("its end", call("POST", "/subscriptions/revoke", {"id": grant["id"]}, revoking)[1]["active"] is False)
 
     class Client(WebSocket):
         def __init__(self):
             self.socket = socket.create_connection(("127.0.0.1", int(base.rsplit(":", 1)[1])))
             self.input, self.output, self.lock = self.socket.makefile("rb"), self.socket.makefile("wb"), threading.Lock()
-            self.output.write(b"GET /v1/ws?protocol=v1 HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: a\r\n\r\n")
+            self.output.write(b"GET /ws?protocol=v1 HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: a\r\n\r\n")
             self.output.flush()
             while self.input.readline().strip():
                 pass
@@ -859,9 +859,9 @@ def check():
     sender.send({"op": "send", "request_id": "4", "proof_token": sending, "body": json.dumps({"type": "calc.sheetShared", "for": ada["uuid"], "key": "off", "data": {}})})
     ok("not to someone who turned it off", sender.receive()["error"]["code"] == "recipient_not_registered" and call("GET", "/test/tings")[1]["refused"] == {ada["uuid"]: 1})
 
-    ok("another app's token", call("GET", "/v1/userinfo", auth="Bearer " + call("POST", "/test/tokens", {"uuid": ada["uuid"], "aud": "x"})[1]["token"])[0] == 401)
+    ok("another app's token", call("GET", "/userinfo", auth="Bearer " + call("POST", "/test/tokens", {"uuid": ada["uuid"], "aud": "x"})[1]["token"])[0] == 401)
     call("POST", "/test/sign-out", {"token": ada["token"]})
-    ok("signing out", call("POST", "/v1/oauth/introspect", f"token={ada['token']}", app)[1] == {"active": False})
+    ok("signing out", call("POST", "/oauth/introspect", f"token={ada['token']}", app)[1] == {"active": False})
     call("POST", "/test/down", {"services": ["accounts"]})
     ok("a service that is down", call("GET", "/.well-known/jwks.json")[0] == 503)
     print(f"ok: the stand-in answers all its {len(ROUTES) + 1} calls as expected")

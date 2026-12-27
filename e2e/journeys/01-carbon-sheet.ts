@@ -23,15 +23,15 @@ export default journey('A Carbon makes a sheet, types formulas and imports a CSV
 
   j.step('a Carbon signs up with an email code and signs in to Calc', async () => {
     ada = await w.carbon('Ada');
-    const me = await ada.api.get('/v1/me');
-    assert.equal(me.account.uuid, ada.uuid, 'GET /v1/me names the signed-in Carbon by uuid');
+    const me = await ada.api.get('/me');
+    assert.equal(me.account.uuid, ada.uuid, 'GET /me names the signed-in Carbon by uuid');
     assert.equal(me.account.id, ada.id);
     assert.equal(me.account.kind, 'carbon');
     j.note(`${ada.id} (${ada.uuid})`);
   });
 
-  j.check('the service says what it is and its limits (GET /v1/meta)', async () => {
-    const meta = await ada.api.get('/v1/meta');
+  j.check('the service says what it is and its limits (GET /meta)', async () => {
+    const meta = await ada.api.get('/meta');
     assert.equal(meta.app_id, 'calc');
     assert.ok(meta.limits?.max_rows >= 1_000_000, `max_rows is ${meta.limits?.max_rows}`);
     assert.ok(meta.limits?.max_cols >= 16384, `max_cols is ${meta.limits?.max_cols}`);
@@ -39,21 +39,21 @@ export default journey('A Carbon makes a sheet, types formulas and imports a CSV
   });
 
   j.check('a signed-out request is refused with signed_out', async () => {
-    const e = await w.anonymous.refused('GET', '/v1/me', {}, 401, 'signed_out');
+    const e = await w.anonymous.refused('GET', '/me', {}, 401, 'signed_out');
     assert.ok(e.hint, `the refusal says what to do (${e.message})`);
-    await w.anonymous.refused('POST', '/v1/sheets', { json: { title: 'x' } }, 401, 'signed_out');
+    await w.anonymous.refused('POST', '/sheets', { json: { title: 'x' } }, 401, 'signed_out');
   });
 
   j.part('typing values and formulas');
 
   j.step('the Carbon makes a blank sheet with one tab', async () => {
-    budget = await ada.api.post<Sheet>('/v1/sheets', { json: { title: 'Household budget' } }, 201);
+    budget = await ada.api.post<Sheet>('/sheets', { json: { title: 'Household budget' } }, 201);
     assert.match(budget.id, /^[a-z0-9]{12}$/, 'sheet ids are 12 characters of a-z and 0-9');
     assert.equal(budget.title, 'Household budget');
     assert.equal(budget.owner.uuid, ada.uuid);
     assert.equal(budget.owner.id, ada.id);
     assert.equal(budget.role, 'owner');
-    const full = await ada.api.get<Sheet>(`/v1/sheets/${budget.id}`);
+    const full = await ada.api.get<Sheet>(`/sheets/${budget.id}`);
     assert.equal(full.tabs?.length, 1, 'a new sheet has one tab');
     assert.equal(full.tabs![0]!.name, 'Tab 1');
     tab1 = full.tabs![0]!.id;
@@ -93,13 +93,13 @@ export default journey('A Carbon makes a sheet, types formulas and imports a CSV
   });
 
   j.check('a formula that can\'t be read is refused with bad_formula', async () => {
-    const tabs = await ada.api.get(`/v1/sheets/${budget.id}/tabs`);
-    const e = await ada.api.refused('POST', `/v1/sheets/${budget.id}/edits`, { json: { base_version: tabs.version, edits: [{ type: 'set', tab: tab1, cells: [{ a: 'D1', input: '=SUM(' }] }] } }, 422, 'bad_formula');
+    const tabs = await ada.api.get(`/sheets/${budget.id}/tabs`);
+    const e = await ada.api.refused('POST', `/sheets/${budget.id}/edits`, { json: { base_version: tabs.version, edits: [{ type: 'set', tab: tab1, cells: [{ a: 'D1', input: '=SUM(' }] }] } }, 422, 'bad_formula');
     assert.match(`${e.message} ${JSON.stringify(e.details ?? {})}`, /D1/, `the refusal names the cell (${e.message})`);
   });
 
   j.check('one cell answers with its history', async () => {
-    const cell = await ada.api.get(`/v1/sheets/${budget.id}/tabs/${tab1}/cells/B3`);
+    const cell = await ada.api.get(`/sheets/${budget.id}/tabs/${tab1}/cells/B3`);
     const c = cell.cell ?? cell;
     assert.equal(plain(c), 500);
     assert.ok(Array.isArray(cell.history), 'the cell answer has history');
@@ -107,7 +107,7 @@ export default journey('A Carbon makes a sheet, types formulas and imports a CSV
   });
 
   j.check('the Carbon renames the sheet', async () => {
-    const renamed = await ada.api.patch<Sheet>(`/v1/sheets/${budget.id}`, { json: { title: 'Budget 2026' } });
+    const renamed = await ada.api.patch<Sheet>(`/sheets/${budget.id}`, { json: { title: 'Budget 2026' } });
     assert.equal(renamed.title, 'Budget 2026');
   });
 
@@ -134,7 +134,7 @@ export default journey('A Carbon makes a sheet, types formulas and imports a CSV
   });
 
   j.check('a range reads as CSV (format=csv)', async () => {
-    const a = await ada.api.raw('GET', `/v1/sheets/${sales.id}/tabs/${salesTab.id}/cells`, { query: { range: 'A1:C3', format: 'csv' }, accept: 'text/csv' });
+    const a = await ada.api.raw('GET', `/sheets/${sales.id}/tabs/${salesTab.id}/cells`, { query: { range: 'A1:C3', format: 'csv' }, accept: 'text/csv' });
     assert.equal(a.status, 200, `answered ${a.status}: ${a.text().slice(0, 200)}`);
     assert.match(a.headers.get('content-type') ?? '', /text\/csv/);
     const lines = a.text().trim().split(/\r?\n/);
@@ -142,7 +142,7 @@ export default journey('A Carbon makes a sheet, types formulas and imports a CSV
   });
 
   j.check('the Carbon adds another CSV to the sheet as a new tab', async () => {
-    const answer = await ada.api.post(`/v1/sheets/${sales.id}/tabs/import`, { query: { filename: 'targets.csv', mode: 'new_tab' }, body: readFileSync(TARGETS_FILE), contentType: 'text/csv' });
+    const answer = await ada.api.post(`/sheets/${sales.id}/tabs/import`, { query: { filename: 'targets.csv', mode: 'new_tab' }, body: readFileSync(TARGETS_FILE), contentType: 'text/csv' });
     assert.ok(Array.isArray(answer.tabs), 'the answer lists the tabs');
     const tabs = await tabsOf(ada.api, sales.id);
     assert.equal(tabs.length, 2);
@@ -152,16 +152,16 @@ export default journey('A Carbon makes a sheet, types formulas and imports a CSV
   });
 
   j.check('the Carbon\'s sheets are listed', async () => {
-    const list = await ada.api.get('/v1/sheets', { query: { scope: 'mine' } });
+    const list = await ada.api.get('/sheets', { query: { scope: 'mine' } });
     const ids = list.sheets.map((s: Sheet) => s.id);
     assert.ok(ids.includes(sales.id), `listed: ${ids.join(', ')}`);
     if (budget) assert.ok(ids.includes(budget.id), `the blank sheet is listed too: ${ids.join(', ')}`);
   });
 
   j.check('search finds sheets by title and by cell text', async () => {
-    const byTitle = await ada.api.get('/v1/search', { query: { q: 'Sales 2026' } });
+    const byTitle = await ada.api.get('/search', { query: { q: 'Sales 2026' } });
     assert.ok(byTitle.results.some((r: any) => r.sheet.id === sales.id), 'found by title');
-    const byCell = await ada.api.get('/v1/search', { query: { q: 'September' } });
+    const byCell = await ada.api.get('/search', { query: { q: 'September' } });
     const hit = byCell.results.find((r: any) => r.sheet.id === sales.id);
     assert.ok(hit, 'the sales sheet is found by a word in its cells');
     assert.ok(hit.matches.some((m: any) => /September/.test(m.text)), 'the match shows the cell text');

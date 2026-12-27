@@ -59,7 +59,11 @@ pub(crate) struct VersionTabPath {
 }
 
 /// Registers `mr` for the main line (`/sheets/{sheet}{suffix}`) and for copies (`/sheets/{sheet}/copies/{copy}{suffix}`).
-pub(crate) fn both(router: Router<AppState>, suffix: &str, mr: MethodRouter<AppState>) -> Router<AppState> {
+pub(crate) fn both(
+    router: Router<AppState>,
+    suffix: &str,
+    mr: MethodRouter<AppState>,
+) -> Router<AppState> {
     router
         .route(&format!("/sheets/{{sheet}}{suffix}"), mr.clone())
         .route(&format!("/sheets/{{sheet}}/copies/{{copy}}{suffix}"), mr)
@@ -74,7 +78,12 @@ pub(crate) struct LineCtx {
 impl LineCtx {
     /// Checks the caller can open the sheet (404 otherwise, 401 for nobody signed in on a sheet that isn't public)
     /// and that the copy belongs to it.
-    pub async fn load(state: &AppState, caller: Option<&Caller>, sheet: &str, copy: Option<&str>) -> ApiResult<Self> {
+    pub async fn load(
+        state: &AppState,
+        caller: Option<&Caller>,
+        sheet: &str,
+        copy: Option<&str>,
+    ) -> ApiResult<Self> {
         let access = perms::sheet_access(state, caller, sheet).await?;
         let line = line_for(state, &access.sheet.id, copy).await?;
         Ok(Self { access, line })
@@ -103,7 +112,11 @@ impl LineCtx {
         Err(ApiError::conflict(
             format!(
                 "The copy \"{name}\" was {}, so it can be read but not changed.",
-                if self.line.status == "merged" { "merged and closed" } else { "deleted" }
+                if self.line.status == "merged" {
+                    "merged and closed"
+                } else {
+                    "deleted"
+                }
             ),
             "Make a new copy (calc copies new) to keep working on it.",
         ))

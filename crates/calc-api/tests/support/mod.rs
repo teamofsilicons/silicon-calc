@@ -5,7 +5,7 @@
 //! mod support;
 //! let h = support::Harness::start().await;
 //! let ada = h.carbon("c:ada", "Ada");
-//! let r = h.post(&ada, "/v1/sheets", json!({"title": "Q3"})).await;
+//! let r = h.post(&ada, "/sheets", json!({"title": "Q3"})).await;
 //! ```
 #![allow(dead_code)]
 
@@ -92,12 +92,12 @@ impl MockAccounts {
         let app = Router::new()
             .route("/.well-known/jwks.json", get(jwks))
             .route("/.well-known/openid-configuration", get(discovery))
-            .route("/v1/accounts/by-id/{id}", get(by_id))
-            .route("/v1/accounts/{uuid}", get(by_uuid))
-            .route("/v1/userinfo", get(userinfo))
-            .route("/v1/oauth/introspect", axum::routing::post(introspect))
-            .route("/v1/integrations/calc/me", get(org_context))
-            .route("/v1/proofs/{kind}", axum::routing::post(issue_proof))
+            .route("/accounts/by-id/{id}", get(by_id))
+            .route("/accounts/{uuid}", get(by_uuid))
+            .route("/userinfo", get(userinfo))
+            .route("/oauth/introspect", axum::routing::post(introspect))
+            .route("/integrations/calc/me", get(org_context))
+            .route("/proofs/{kind}", axum::routing::post(issue_proof))
             .with_state(state.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -267,7 +267,7 @@ async fn org_context(State(s): State<MockState>, headers: HeaderMap) -> Json<Val
 
 async fn discovery() -> Json<Value> {
     Json(json!({"issuer": ISSUER, "authorization_endpoint": format!("{ISSUER}/authorize"),
-        "token_endpoint": "https://backend.accounts.example/v1/oauth/token",
+        "token_endpoint": "https://backend.accounts.example/oauth/token",
         "jwks_uri": "https://backend.accounts.example/.well-known/jwks.json"}))
 }
 

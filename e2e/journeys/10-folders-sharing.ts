@@ -23,20 +23,20 @@ export default journey('Folders, shared folders, Silicons owning sheets, and tra
   let since = 0;
   let hasData = false;
 
-  const head = async (sheet: string) => (await ada.api.get(`/v1/sheets/${sheet}/tabs`)).version;
+  const head = async (sheet: string) => (await ada.api.get(`/sheets/${sheet}/tabs`)).version;
 
   j.step('a Carbon keeps a sheet in a folder, in a folder tree', async () => {
     ada = await w.carbon('Ada');
     grace = await w.carbon('Grace');
     si = await w.silicon(ada, 'Analyst');
-    finance = await ada.api.post('/v1/folders', { json: { name: 'Finance' } }, 201);
-    const sub = await ada.api.post('/v1/folders', { json: { name: '2026', parent_id: finance.id } }, 201);
-    budget = await ada.api.post<Sheet>('/v1/sheets', { json: { title: 'Q3 budget', folder_id: sub.id } }, 201);
-    tab = (await ada.api.get<Sheet>(`/v1/sheets/${budget.id}`)).tabs![0]!.id;
-    const f = await ada.api.get(`/v1/folders/${sub.id}`);
+    finance = await ada.api.post('/folders', { json: { name: 'Finance' } }, 201);
+    const sub = await ada.api.post('/folders', { json: { name: '2026', parent_id: finance.id } }, 201);
+    budget = await ada.api.post<Sheet>('/sheets', { json: { title: 'Q3 budget', folder_id: sub.id } }, 201);
+    tab = (await ada.api.get<Sheet>(`/sheets/${budget.id}`)).tabs![0]!.id;
+    const f = await ada.api.get(`/folders/${sub.id}`);
     assert.deepEqual(f.path.map((x: any) => x.name), ['Finance'], 'the folder knows its path');
     assert.ok(f.sheets.some((s: Sheet) => s.id === budget.id));
-    const top = await ada.api.get(`/v1/folders/${finance.id}`);
+    const top = await ada.api.get(`/folders/${finance.id}`);
     assert.ok(top.folders.some((x: any) => x.id === sub.id));
   });
 
@@ -47,25 +47,25 @@ export default journey('Folders, shared folders, Silicons owning sheets, and tra
 
   j.step('the Carbon shares the folder with the Silicon as a viewer; the Silicon is told', async () => {
     since = await w.ting.seq();
-    const sharing = await ada.api.post(`/v1/folders/${finance.id}/sharing`, { json: { invite: [si.id], role: 'viewer', notify: true } });
+    const sharing = await ada.api.post(`/folders/${finance.id}/sharing`, { json: { invite: [si.id], role: 'viewer', notify: true } });
     assert.equal(sharing.members.find((m: any) => m.account.uuid === si.uuid)?.role, 'viewer');
     const t = await w.ting.wait({ for: si.uuid, type: 'calc.sheetShared', after: since });
     assert.ok(JSON.stringify(t.data).includes(finance.id), `the ting names the folder (${JSON.stringify(t.data).slice(0, 300)})`);
   });
 
   j.step('the Silicon reads the sheet in the folder, as a viewer', async () => {
-    const s = await si.api.get<Sheet>(`/v1/sheets/${budget.id}`);
+    const s = await si.api.get<Sheet>(`/sheets/${budget.id}`);
     assert.equal(s.role, 'viewer', 'the folder\'s role reaches the sheets in it, in its subfolders too');
     if (hasData) assert.equal(plain(at(await si.api.cells(budget.id, tab, 'B2'), 'B2')), 1200);
   });
 
   j.check('as a viewer through the folder, the Silicon can\'t change the sheet', async () => {
-    await si.api.refused('POST', `/v1/sheets/${budget.id}/edits`, { json: { base_version: await head(budget.id), edits: [{ type: 'set', tab, cells: [{ a: 'B2', input: '1' }] }] } }, 403, 'not_allowed');
+    await si.api.refused('POST', `/sheets/${budget.id}/edits`, { json: { base_version: await head(budget.id), edits: [{ type: 'set', tab, cells: [{ a: 'B2', input: '1' }] }] } }, 403, 'not_allowed');
   });
 
   j.step('as an editor of the folder, the Silicon is an editor of the sheet, and the sheet\'s sharing says where its role comes from', async () => {
-    await ada.api.patch(`/v1/folders/${finance.id}/sharing/${si.uuid}`, { json: { role: 'editor' } });
-    const sharing = await ada.api.get(`/v1/sheets/${budget.id}/sharing`);
+    await ada.api.patch(`/folders/${finance.id}/sharing/${si.uuid}`, { json: { role: 'editor' } });
+    const sharing = await ada.api.get(`/sheets/${budget.id}/sharing`);
     const m = sharing.members.find((x: any) => x.account.uuid === si.uuid);
     assert.equal(m?.role, 'editor');
     assert.equal(m?.via?.folder?.id, finance.id, `the role comes through the folder (${JSON.stringify(m?.via)})`);
@@ -78,80 +78,80 @@ export default journey('Folders, shared folders, Silicons owning sheets, and tra
   });
 
   j.step('a sheet the Silicon makes in the Carbon\'s folder belongs to the folder\'s owner', async () => {
-    const made = await si.api.post<Sheet>('/v1/sheets', { json: { title: 'Made by the Silicon', folder_id: finance.id } }, 201);
+    const made = await si.api.post<Sheet>('/sheets', { json: { title: 'Made by the Silicon', folder_id: finance.id } }, 201);
     assert.equal(made.owner.uuid, ada.uuid, 'owned by the folder\'s owner');
     assert.equal(made.created_by.uuid, si.uuid, 'made by the Silicon');
   });
 
   j.check('the higher of two roles wins', async () => {
-    await ada.api.post(`/v1/sheets/${budget.id}/sharing`, { json: { invite: [si.id], role: 'viewer', notify: false } });
-    assert.equal((await si.api.get<Sheet>(`/v1/sheets/${budget.id}`)).role, 'editor', 'editor through the folder beats viewer on the sheet');
+    await ada.api.post(`/sheets/${budget.id}/sharing`, { json: { invite: [si.id], role: 'viewer', notify: false } });
+    assert.equal((await si.api.get<Sheet>(`/sheets/${budget.id}`)).role, 'editor', 'editor through the folder beats viewer on the sheet');
   });
 
   j.step('a Silicon owns its own sheet and invites a Carbon as a commenter', async () => {
     since = await w.ting.seq();
-    notes = await si.api.post<Sheet>('/v1/sheets', { json: { title: 'Analyst notes' } }, 201);
+    notes = await si.api.post<Sheet>('/sheets', { json: { title: 'Analyst notes' } }, 201);
     assert.equal(notes.owner.uuid, si.uuid);
     assert.equal(notes.role, 'owner');
-    await si.api.post(`/v1/sheets/${notes.id}/sharing`, { json: { invite: [grace.id], role: 'commenter', notify: true } });
+    await si.api.post(`/sheets/${notes.id}/sharing`, { json: { invite: [grace.id], role: 'commenter', notify: true } });
     const t = await w.ting.wait({ for: grace.uuid, type: 'calc.sheetShared', after: since });
     assert.equal(t.data.sheet?.id, notes.id);
   });
 
   let ntab = 0;
   j.step('the Carbon comments on the Silicon\'s sheet, and the Silicon, its owner, is told', async () => {
-    ntab = (await grace.api.get<Sheet>(`/v1/sheets/${notes.id}`)).tabs![0]!.id;
-    await grace.api.post(`/v1/sheets/${notes.id}/comments`, { json: { tab: ntab, range: 'A1', body: 'Can you add the Q3 totals here?' } }, 201);
+    ntab = (await grace.api.get<Sheet>(`/sheets/${notes.id}`)).tabs![0]!.id;
+    await grace.api.post(`/sheets/${notes.id}/comments`, { json: { tab: ntab, range: 'A1', body: 'Can you add the Q3 totals here?' } }, 201);
     const t = await w.ting.wait({ for: si.uuid, type: 'calc.commentCreated', after: since });
     assert.equal(t.data.comment?.author?.id, grace.id);
   });
 
   j.check('as a commenter, the Carbon can\'t edit the Silicon\'s sheet', async () => {
-    const v = (await grace.api.get(`/v1/sheets/${notes.id}/tabs`)).version;
-    await grace.api.refused('POST', `/v1/sheets/${notes.id}/edits`, { json: { base_version: v, edits: [{ type: 'set', tab: ntab, cells: [{ a: 'A1', input: 'x' }] }] } }, 403, 'not_allowed');
+    const v = (await grace.api.get(`/sheets/${notes.id}/tabs`)).version;
+    await grace.api.refused('POST', `/sheets/${notes.id}/edits`, { json: { base_version: v, edits: [{ type: 'set', tab: ntab, cells: [{ a: 'A1', input: 'x' }] }] } }, 403, 'not_allowed');
   });
 
   j.check('a member leaves a sheet', async () => {
-    await grace.api.del(`/v1/sheets/${notes.id}/sharing/${grace.uuid}`, {}, [200, 204]);
-    await grace.api.refused('GET', `/v1/sheets/${notes.id}`, {}, [403, 404]);
+    await grace.api.del(`/sheets/${notes.id}/sharing/${grace.uuid}`, {}, [200, 204]);
+    await grace.api.refused('GET', `/sheets/${notes.id}`, {}, [403, 404]);
   });
 
   j.check('an email with no account yet becomes membership when that Carbon first signs in', async () => {
     const email = `newcomer${tag(6)}@calc-e2e.test`;
-    const s = await ada.api.post(`/v1/sheets/${budget.id}/sharing`, { json: { invite: [email], role: 'commenter', notify: true } });
+    const s = await ada.api.post(`/sheets/${budget.id}/sharing`, { json: { invite: [email], role: 'commenter', notify: true } });
     assert.ok(s.invites.some((i: any) => i.email === email), 'the email is waiting as an invite');
     const newcomer = await w.carbon('Newcomer', { email });
-    await newcomer.api.get('/v1/me');
-    const shared = await newcomer.api.get('/v1/sheets', { query: { scope: 'shared' } });
+    await newcomer.api.get('/me');
+    const shared = await newcomer.api.get('/sheets', { query: { scope: 'shared' } });
     assert.ok(shared.sheets.some((x: Sheet) => x.id === budget.id), 'the sheet is shared with the new Carbon');
-    const after = await ada.api.get(`/v1/sheets/${budget.id}/sharing`);
+    const after = await ada.api.get(`/sheets/${budget.id}/sharing`);
     assert.equal(after.members.find((m: any) => m.account.uuid === newcomer.uuid)?.role, 'commenter');
     assert.ok(!after.invites.some((i: any) => i.email === email), 'the invite turned into membership');
   });
 
   j.step('ownership moves only when the new owner accepts', async () => {
-    const t = await ada.api.post(`/v1/sheets/${budget.id}/transfer`, { json: { to: grace.id } }, 201);
+    const t = await ada.api.post(`/sheets/${budget.id}/transfer`, { json: { to: grace.id } }, 201);
     assert.equal(t.status, 'pending');
     assert.equal(t.to.uuid, grace.uuid);
-    assert.equal((await ada.api.get<Sheet>(`/v1/sheets/${budget.id}`)).owner.uuid, ada.uuid, 'still the Carbon\'s until accepted');
-    const incoming = await grace.api.get('/v1/transfers');
+    assert.equal((await ada.api.get<Sheet>(`/sheets/${budget.id}`)).owner.uuid, ada.uuid, 'still the Carbon\'s until accepted');
+    const incoming = await grace.api.get('/transfers');
     assert.ok(incoming.incoming.some((x: any) => x.id === t.id));
-    const outgoing = await ada.api.get('/v1/transfers');
+    const outgoing = await ada.api.get('/transfers');
     assert.ok(outgoing.outgoing.some((x: any) => x.id === t.id));
-    const accepted = await grace.api.post(`/v1/transfers/${t.id}/accept`, {});
+    const accepted = await grace.api.post(`/transfers/${t.id}/accept`, {});
     assert.equal(accepted.status, 'accepted');
-    const s = await grace.api.get<Sheet>(`/v1/sheets/${budget.id}`);
+    const s = await grace.api.get<Sheet>(`/sheets/${budget.id}`);
     assert.equal(s.owner.uuid, grace.uuid);
     assert.equal(s.role, 'owner');
   });
 
   j.check('a transfer can be declined, or cancelled by who offered it', async () => {
-    const other = await ada.api.post<Sheet>('/v1/sheets', { json: { title: 'Keep this' } }, 201);
-    const t1 = await ada.api.post(`/v1/sheets/${other.id}/transfer`, { json: { to: grace.id } }, 201);
-    assert.equal((await grace.api.post(`/v1/transfers/${t1.id}/decline`, {})).status, 'declined');
-    const t2 = await ada.api.post(`/v1/sheets/${other.id}/transfer`, { json: { to: si.id } }, 201);
-    assert.equal((await ada.api.post(`/v1/transfers/${t2.id}/cancel`, {})).status, 'cancelled');
-    assert.equal((await ada.api.get<Sheet>(`/v1/sheets/${other.id}`)).owner.uuid, ada.uuid);
+    const other = await ada.api.post<Sheet>('/sheets', { json: { title: 'Keep this' } }, 201);
+    const t1 = await ada.api.post(`/sheets/${other.id}/transfer`, { json: { to: grace.id } }, 201);
+    assert.equal((await grace.api.post(`/transfers/${t1.id}/decline`, {})).status, 'declined');
+    const t2 = await ada.api.post(`/sheets/${other.id}/transfer`, { json: { to: si.id } }, 201);
+    assert.equal((await ada.api.post(`/transfers/${t2.id}/cancel`, {})).status, 'cancelled');
+    assert.equal((await ada.api.get<Sheet>(`/sheets/${other.id}`)).owner.uuid, ada.uuid);
   });
 
   j.check('the Silicon sees its sheets and who has them with the CLI (calc ls, calc share ls)', async () => {

@@ -86,7 +86,7 @@ async fn import_completion_targets_observers_and_reconnects_with_a_fresh_session
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let router = Router::new()
-        .route("/v1/ws", get(socket))
+        .route("/ws", get(socket))
         .with_state(ting.clone());
     tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();
@@ -95,12 +95,12 @@ async fn import_completion_targets_observers_and_reconnects_with_a_fresh_session
     let a = h.carbon("c:importer", "Importer");
     let b = h.carbon("c:other", "Other");
     assert_eq!(
-        h.get_anon("/v1/imports/events").await.0,
+        h.get_anon("/imports/events").await.0,
         axum::http::StatusCode::UNAUTHORIZED
     );
     let open = |token: String| {
         h.http
-            .get(format!("{}/v1/imports/events", h.url))
+            .get(format!("{}/imports/events", h.url))
             .bearer_auth(token)
             .send()
     };
@@ -117,17 +117,17 @@ async fn import_completion_targets_observers_and_reconnects_with_a_fresh_session
     let id = Uuid::new_v4();
     h.put(
         &a,
-        &format!("/v1/imports/{id}"),
+        &format!("/imports/{id}"),
         json!({"filename":"secret.csv","size":4}),
     )
     .await;
     h.upload(
         &a,
-        &format!("/v1/imports/{id}/chunks/0"),
+        &format!("/imports/{id}/chunks/0"),
         b"a\n1\n".to_vec(),
     )
     .await;
-    h.post(&a, &format!("/v1/imports/{id}/start"), json!({}))
+    h.post(&a, &format!("/imports/{id}/start"), json!({}))
         .await;
     assert_eq!(event(&mut first, "import").await, json!({"import_id":id}));
     let sent = ting.sent.lock().unwrap().clone();
@@ -139,30 +139,30 @@ async fn import_completion_targets_observers_and_reconnects_with_a_fresh_session
     assert_eq!(sent[0]["data"], json!({"import_id":id}));
     assert!(!sent[0].to_string().contains("secret.csv"));
     assert_eq!(
-        h.get(&b, &format!("/v1/imports/{id}")).await.0,
+        h.get(&b, &format!("/imports/{id}")).await.0,
         axum::http::StatusCode::NOT_FOUND
     );
     let failed_id = Uuid::new_v4();
     h.put(
         &a,
-        &format!("/v1/imports/{failed_id}"),
+        &format!("/imports/{failed_id}"),
         json!({"filename":"broken.xlsx","size":4}),
     )
     .await;
     h.upload(
         &a,
-        &format!("/v1/imports/{failed_id}/chunks/0"),
+        &format!("/imports/{failed_id}/chunks/0"),
         b"bad!".to_vec(),
     )
     .await;
-    h.post(&a, &format!("/v1/imports/{failed_id}/start"), json!({}))
+    h.post(&a, &format!("/imports/{failed_id}/start"), json!({}))
         .await;
     assert_eq!(
         event(&mut first, "import").await,
         json!({"import_id":failed_id})
     );
     assert_eq!(
-        h.get(&a, &format!("/v1/imports/{failed_id}")).await.1["state"],
+        h.get(&a, &format!("/imports/{failed_id}")).await.1["state"],
         "failed"
     );
     drop(first);
@@ -173,7 +173,7 @@ async fn import_completion_targets_observers_and_reconnects_with_a_fresh_session
         .to_owned();
     assert_ne!(first_id, second_id);
     assert_eq!(
-        h.get(&a, &format!("/v1/imports/{id}")).await.1["state"],
+        h.get(&a, &format!("/imports/{id}")).await.1["state"],
         "completed"
     );
     drop(second);
@@ -198,7 +198,7 @@ async fn expired_observers_are_excluded_and_hints_roll_back_with_the_receipt() {
     let id = Uuid::new_v4();
     h.put(
         &a,
-        &format!("/v1/imports/{id}"),
+        &format!("/imports/{id}"),
         json!({"filename":"private.csv","size":4}),
     )
     .await;

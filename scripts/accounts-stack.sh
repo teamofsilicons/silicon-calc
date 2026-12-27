@@ -67,7 +67,7 @@ accounts_env() {
 
 is_up() {
   curl -fsS -o /dev/null --max-time 3 "$API_URL/readyz" 2>/dev/null \
-    && curl -fsS -o /dev/null --max-time 20 "$PUBLIC_URL/v1/meta" 2>/dev/null \
+    && curl -fsS -o /dev/null --max-time 20 "$PUBLIC_URL/meta" 2>/dev/null \
     && curl -fsS -o /dev/null --max-time 3 "http://127.0.0.1:$MOCK_MESSAGING_PORT/_messages?limit=1" 2>/dev/null \
     && [ -s "$A_RUN/testkit.json" ]
 }

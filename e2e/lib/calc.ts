@@ -1,8 +1,8 @@
 // The Silicon Calc service over HTTP (docs/API.md), as one account (or signed out), for the journeys.
 //
 //   const api = new CalcApi('http://127.0.0.1:8780', () => tokens(), 'c:ada');
-//   const sheet = await api.post('/v1/sheets', { json: { title: 'Q3' } }, 201);
-//   const answer = await api.raw('GET', `/v1/sheets/${id}/download`, { query: { format: 'xlsx' } });
+//   const sheet = await api.post('/sheets', { json: { title: 'Q3' } }, 201);
+//   const answer = await api.raw('GET', `/sheets/${id}/download`, { query: { format: 'xlsx' } });
 //
 // `get`/`post`/… answer the parsed JSON and throw a CalcError (with the service's error code, message and hint)
 // when the status isn't the expected one; `raw` answers everything, bytes included.
@@ -184,9 +184,9 @@ export class CalcApi {
 
   // ---------------------------------------------------------------------------------------- the API's shapes
 
-  /** `/v1/sheets/{sheet}` or `/v1/sheets/{sheet}/copies/{copy}`: where a line's routes live. */
+  /** `/sheets/{sheet}` or `/sheets/{sheet}/copies/{copy}`: where a line's routes live. */
   static line(sheet: string, copy?: string | null): string {
-    return copy ? `/v1/sheets/${sheet}/copies/${copy}` : `/v1/sheets/${sheet}`;
+    return copy ? `/sheets/${sheet}/copies/${copy}` : `/sheets/${sheet}`;
   }
 
   /** One edit request on a line, at the line's current version unless `base` is given. */

@@ -82,7 +82,9 @@ pub(crate) async fn state_at(
         let shared = h.shared.clone();
         let now = h
             .shared
-            .read(move |st| (st.version == version && shared.version() == version).then(|| st.wb.clone()))
+            .read(move |st| {
+                (st.version == version && shared.version() == version).then(|| st.wb.clone())
+            })
             .await?;
         if let Some(wb) = now {
             let wb = Arc::new(wb);

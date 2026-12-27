@@ -22,17 +22,17 @@ for (const width of [1440, 390]) test(`Indian formats and personal custom format
   try {
     await signIn(page, runAccounts().carbon.email);
     const create = async (title: string) => {
-      const response = await page.request.post("/api/v1/sheets", { headers: sameOrigin(), data: { title } });
+      const response = await page.request.post("/api/sheets", { headers: sameOrigin(), data: { title } });
       expect(response.ok()).toBeTruthy();
       const id = (await response.json()).id as string;
       sheetIds.push(id);
-      const edits = await page.request.post(`/api/v1/sheets/${id}/edits`, { headers: sameOrigin(), data: { edits: [{ type: "set", tab: 1, at: "A1", rows: [["1234567.89"], ["-1234567.89"], ["99999.999"]] }] } });
+      const edits = await page.request.post(`/api/sheets/${id}/edits`, { headers: sameOrigin(), data: { edits: [{ type: "set", tab: 1, at: "A1", rows: [["1234567.89"], ["-1234567.89"], ["99999.999"]] }] } });
       expect(edits.ok()).toBeTruthy();
       await page.goto(`/s/${id}`);
       await expect(page.getByTestId("grid")).toBeVisible();
       return id;
     };
-    const shown = async (id: string, address: string) => (await (await page.request.get(`/api/v1/sheets/${id}/tabs/1/cells?range=${address}`)).json()).cells[0]?.t;
+    const shown = async (id: string, address: string) => (await (await page.request.get(`/api/sheets/${id}/tabs/1/cells?range=${address}`)).json()).cells[0]?.t;
     const first = await create("Indian format verification");
     await select(page, "A1:A3");
     await page.getByRole("button", { name: /^Number format / }).click();
@@ -53,7 +53,7 @@ for (const width of [1440, 390]) test(`Indian formats and personal custom format
     await page.getByRole("button", { name: "Save and apply", exact: true }).click();
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect.poll(() => shown(first, "A1")).toBe("₹12,34,567.89");
-    const library = await (await page.request.get("/api/v1/me/formats")).json();
+    const library = await (await page.request.get("/api/me/formats")).json();
     savedId = library.formats.find((format: { name: string }) => format.name === name)?.id;
     expect(savedId).toBeTruthy();
     const second = await create("Reuse saved format verification");
@@ -70,10 +70,10 @@ for (const width of [1440, 390]) test(`Indian formats and personal custom format
     await page.getByRole("textbox", { name: "Format", exact: true }).fill("#,##,##0");
     await page.getByRole("button", { name: "Save format", exact: true }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
-    await expect.poll(async () => (await (await page.request.get("/api/v1/me/formats")).json()).formats.find((format: { id: string }) => format.id === savedId)?.code).toBe("#,##,##0");
+    await expect.poll(async () => (await (await page.request.get("/api/me/formats")).json()).formats.find((format: { id: string }) => format.id === savedId)?.code).toBe("#,##,##0");
     expect(await shown(second, "A1")).toBe("₹12,34,567.89");
     await page.getByRole("button", { name: "Delete saved format", exact: true }).click();
-    await expect.poll(async () => (await (await page.request.get("/api/v1/me/formats")).json()).formats.some((format: { id: string }) => format.id === savedId)).toBe(false);
+    await expect.poll(async () => (await (await page.request.get("/api/me/formats")).json()).formats.some((format: { id: string }) => format.id === savedId)).toBe(false);
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.reload();
     await expect(page.getByTestId("grid")).toBeVisible();
@@ -81,8 +81,8 @@ for (const width of [1440, 390]) test(`Indian formats and personal custom format
     expect(await shown(first, "A1")).toBe("₹12,34,567.89");
     expect(errors).toEqual([]);
   } finally {
-    if (savedId) await page.request.delete(`/api/v1/me/formats/${savedId}`, { headers: sameOrigin() });
-    for (const id of sheetIds) await page.request.delete(`/api/v1/sheets/${id}`, { headers: sameOrigin() });
+    if (savedId) await page.request.delete(`/api/me/formats/${savedId}`, { headers: sameOrigin() });
+    for (const id of sheetIds) await page.request.delete(`/api/sheets/${id}`, { headers: sameOrigin() });
     await context.close();
   }
 });

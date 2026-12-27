@@ -7,7 +7,7 @@ A small library that sends Calc's notifications through Silicon Ting, and hears 
 
 ## How it works
 
-- **Sending** (`Publisher`). The first `send` opens one WebSocket to `{ting_url}/v1/ws`, and later ones reuse it. Each
+- **Sending** (`Publisher`). The first `send` opens one WebSocket to `{ting_url}/ws`, and later ones reuse it. Each
   message carries a short-lived proof from Silicon Accounts that Calc is the sender. The proof is reused until shortly
   before it ends, and replaced once if Ting refuses it.
 - **Failures.** If the connection breaks, the messages waiting for an answer fail, and the next one reconnects after a
