@@ -157,7 +157,7 @@ export async function carbonCalcTokens(
   const code = back.searchParams.get('code');
   if (!code) throw new Error(`calc's sign-in came back without a code: ${flow.redirect_to}`);
   if (opts.confidential === false) {
-    const res = await env.accounts.http.post('/oauth/token', {
+    const res = await env.accounts.http.post('/v1/oauth/token', {
       form: { grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: pkce.code_verifier, client_id: env.calc.app_id },
     });
     if (res.status !== 200) throw new Error(`exchanging calc's code as the public client failed: HTTP ${res.status} ${res.text.slice(0, 300)}`);
@@ -168,16 +168,16 @@ export async function carbonCalcTokens(
 
 /** Starts calc's device flow the way the calc CLI does (`client_id=calc`, no secret). */
 export async function startCalcDevice(env: Env, label = 'calc e2e'): Promise<{ device_code: string; user_code: string; verification_uri: string; interval: number }> {
-  const res = await env.accounts.http.post('/device/authorize', { json: { client_id: env.calc.app_id, scope: 'email', client_label: label } });
+  const res = await env.accounts.http.post('/v1/device/authorize', { json: { client_id: env.calc.app_id, scope: 'email', client_label: label } });
   if (res.status !== 200) throw new Error(`calc's device sign-in did not start: HTTP ${res.status} ${res.text.slice(0, 300)}`);
   return res.body as { device_code: string; user_code: string; verification_uri: string; interval: number };
 }
 
 /** The Carbon approves a device sign-in (what it does on the account site's /device page). */
 export async function approveDevice(carbon: Carbon, userCode: string): Promise<void> {
-  const shown = await carbon.browser.http.get(`/device/${encodeURIComponent(userCode)}`);
+  const shown = await carbon.browser.http.get(`/v1/device/${encodeURIComponent(userCode)}`);
   if (shown.status !== 200) throw new Error(`device code ${userCode} can't be looked at: HTTP ${shown.status} ${shown.text.slice(0, 300)}`);
-  const res = await carbon.browser.http.post(`/device/${encodeURIComponent(userCode)}/approve`);
+  const res = await carbon.browser.http.post(`/v1/device/${encodeURIComponent(userCode)}/approve`);
   if (res.status !== 204) throw new Error(`approving device code ${userCode} failed: HTTP ${res.status} ${res.text.slice(0, 300)}`);
 }
 
@@ -185,7 +185,7 @@ export async function approveDevice(carbon: Carbon, userCode: string): Promise<v
 export async function pollCalcDevice(env: Env, deviceCode: string, timeoutMs = 60_000): Promise<CalcTokens> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const res = await env.accounts.http.post('/oauth/token', {
+    const res = await env.accounts.http.post('/v1/oauth/token', {
       form: { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: deviceCode, client_id: env.calc.app_id },
     });
     if (res.status === 200) return calcTokens(res.body as TokenResponse);
@@ -231,7 +231,7 @@ export async function siliconSlt(env: Env, silicon: Pick<Silicon, 'id' | 'stk'>,
 
 /** Exchanges a Silicon's SLT at calc as the public client (`client_id=calc`, no secret), like the calc CLI. */
 export async function exchangeSltPublic(env: Env, slt: string): Promise<CalcTokens> {
-  const res = await env.accounts.http.post('/oauth/token', {
+  const res = await env.accounts.http.post('/v1/oauth/token', {
     form: { grant_type: 'urn:silicon:params:oauth:grant-type:slt', slt, client_id: env.calc.app_id },
   });
   if (res.status !== 200) throw new Error(`exchanging the SLT at calc failed: HTTP ${res.status} ${res.text.slice(0, 300)}`);
@@ -245,7 +245,7 @@ export async function siliconCalcTokens(env: Env, silicon: Pick<Silicon, 'id' | 
 
 /** Rotates a refresh token of calc's public client (the CLI's way to stay signed in). */
 export async function refreshCalcTokens(env: Env, refreshToken: string): Promise<CalcTokens> {
-  const res = await env.accounts.http.post('/oauth/token', {
+  const res = await env.accounts.http.post('/v1/oauth/token', {
     form: { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: env.calc.app_id },
   });
   if (res.status !== 200) throw new Error(`refreshing calc's tokens failed: HTTP ${res.status} ${res.text.slice(0, 300)}`);

@@ -1,4 +1,4 @@
-//! Search: `GET /search`, over the titles and cell text of every sheet the caller can read (owned, or shared
+//! Search: `GET /v1/search`, over the titles and cell text of every sheet the caller can read (owned, or shared
 //! with them directly or through a folder; not public sheets they merely have the link to, and nothing in the
 //! trash). See docs/API.md, Search.
 //!

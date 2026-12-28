@@ -1,4 +1,4 @@
-//! Sheets: listing, creating, renaming, moving, the trash, deleting forever, `GET /me`, `/meta`,
+//! Sheets: listing, creating, renaming, moving, the trash, deleting forever, `GET /v1/me`, `/v1/meta`,
 //! account lookups. See docs/API.md.
 //!
 //! Sheets are personal: each belongs to the Carbon or Silicon who made it, except that a sheet made inside someone

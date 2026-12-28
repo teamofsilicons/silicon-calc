@@ -793,11 +793,11 @@ Repeat `--tab` for each tab name or ID. Invitations default to all tabs; role an
 Use `calc api PATH` with your current Calc sign-in for JSON interface operations. The path starts with `/`. Supply `--method POST|PUT|PATCH|DELETE` and `--data FILE` or `--data -` when writing. Use the same `--idempotency-key KEY` for retries of an organization action. Successful empty responses produce `null` with `--json`.
 
 ```sh
-calc api '/people?q=research'
-calc api /contacts --method POST --data contact.json
-calc api /organizations
-calc api /organizations/studio/actions -X POST --data team.json --idempotency-key create-design-1
-calc api /folders/FOLDER_ID/group-shares -X PUT --data grant.json
+calc api '/v1/people?q=research'
+calc api /v1/contacts --method POST --data contact.json
+calc api /v1/organizations
+calc api /v1/organizations/studio/actions -X POST --data team.json --idempotency-key create-design-1
+calc api /v1/folders/FOLDER_ID/group-shares -X PUT --data grant.json
 ```
 
 See the request shapes, permissions, pagination and examples in the [Calc interface API guide](https://backend.calc.teamofsilicons.com/docs/interface-api.md).

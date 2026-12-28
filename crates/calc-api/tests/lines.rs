@@ -31,7 +31,7 @@ async fn edits_are_atomic_recalculate_and_survive_reload() {
     let ada = h.carbon("c:ada", "Ada");
     let bob = h.silicon("si:bob", "Bob");
     let id = new_sheet_id(&h, &ada, "Ledger", None).await;
-    let line = format!("/sheets/{id}");
+    let line = format!("/v1/sheets/{id}");
     share(&h, &ada, &format!("sheets/{id}"), &["si:bob"], "editor").await;
     let written = edit(
         &h,
@@ -82,7 +82,7 @@ async fn versions_named_compared_restored_and_selective_undo() {
     let ada = h.carbon("c:ada", "Ada");
     let bob = h.silicon("si:bob", "Bob");
     let id = new_sheet_id(&h, &ada, "Versions", None).await;
-    let line = format!("/sheets/{id}");
+    let line = format!("/v1/sheets/{id}");
     share(&h, &ada, &format!("sheets/{id}"), &["si:bob"], "editor").await;
     edit(
         &h,
@@ -195,7 +195,7 @@ async fn versions_named_compared_restored_and_selective_undo() {
         values(
             &h,
             &ada,
-            &format!("/sheets/{}", copied["id"].as_str().unwrap()),
+            &format!("/v1/sheets/{}", copied["id"].as_str().unwrap()),
             "A1:B1"
         )
         .await,
@@ -214,7 +214,7 @@ async fn copies_conflicts_partial_merge_nested_and_closed_history() {
     let ada = h.carbon("c:ada", "Ada");
     let bob = h.silicon("si:bob", "Bob");
     let id = new_sheet_id(&h, &ada, "Copies", None).await;
-    let line = format!("/sheets/{id}");
+    let line = format!("/v1/sheets/{id}");
     share(&h, &ada, &format!("sheets/{id}"), &["si:bob"], "editor").await;
     edit(
         &h,
@@ -330,7 +330,7 @@ async fn comments_follow_moved_cells_and_protections_enforce_roles() {
     let ada = h.carbon("c:ada", "Ada");
     let bob = h.silicon("si:bob", "Bob");
     let id = new_sheet_id(&h, &ada, "Comments", None).await;
-    let line = format!("/sheets/{id}");
+    let line = format!("/v1/sheets/{id}");
     share(&h, &ada, &format!("sheets/{id}"), &["si:bob"], "editor").await;
     edit(
         &h,
@@ -358,12 +358,12 @@ async fn comments_follow_moved_cells_and_protections_enforce_roles() {
         json!([{"type":"insert_rows","tab":1,"at":0,"count":1}]),
     )
     .await;
-    let moved = expect(&h.get(&ada, &format!("/comments/{tid}")).await, 200).clone();
+    let moved = expect(&h.get(&ada, &format!("/v1/comments/{tid}")).await, 200).clone();
     assert_eq!(moved["range"], "A3");
     let reply = expect(
         &h.post(
             &bob,
-            &format!("/comments/{tid}/replies"),
+            &format!("/v1/comments/{tid}/replies"),
             json!({"body":"Checked"}),
         )
         .await,
@@ -373,19 +373,19 @@ async fn comments_follow_moved_cells_and_protections_enforce_roles() {
     expect(
         &h.post(
             &ada,
-            &format!("/comments/{}/reactions", reply["id"].as_str().unwrap()),
+            &format!("/v1/comments/{}/reactions", reply["id"].as_str().unwrap()),
             json!({"emoji":"👍"}),
         )
         .await,
         200,
     );
     expect(
-        &h.post(&bob, &format!("/comments/{tid}/resolve"), json!({}))
+        &h.post(&bob, &format!("/v1/comments/{tid}/resolve"), json!({}))
             .await,
         200,
     );
     expect(
-        &h.post(&ada, &format!("/comments/{tid}/reopen"), json!({}))
+        &h.post(&ada, &format!("/v1/comments/{tid}/reopen"), json!({}))
             .await,
         200,
     );
@@ -454,7 +454,7 @@ async fn selective_undo_keeps_later_edits_in_created_rows_and_tabs() {
     let ada = h.carbon("c:ada", "Ada");
     let bob = h.silicon("si:bob", "Bob");
     let id = new_sheet_id(&h, &ada, "Selective", None).await;
-    let line = format!("/sheets/{id}");
+    let line = format!("/v1/sheets/{id}");
     share(&h, &ada, &format!("sheets/{id}"), &["si:bob"], "editor").await;
     edit(&h,&bob,&line,json!([{"type":"set","tab":1,"at":"A1","rows":[["10","20"]]},{"type":"add_tab","name":"New"}])).await;
     edit(&h,&ada,&line,json!([{"type":"set","tab":1,"cells":[{"a":"B1","input":"20"}]},{"type":"set","tab":"New","cells":[{"a":"A1","input":"Keep"}]}])).await;
@@ -500,7 +500,7 @@ async fn historical_mutations_obey_roles_and_restores_keep_layout() {
     let editor = h.silicon("si:editor", "Editor");
     let viewer = h.carbon("c:viewer", "Viewer");
     let id = new_sheet_id(&h, &owner, "Roles", None).await;
-    let line = format!("/sheets/{id}");
+    let line = format!("/v1/sheets/{id}");
     share(
         &h,
         &owner,
@@ -557,7 +557,7 @@ async fn historical_mutations_obey_roles_and_restores_keep_layout() {
     let moved = expect(
         &h.get(
             &owner,
-            &format!("/comments/{}", thread["id"].as_str().unwrap()),
+            &format!("/v1/comments/{}", thread["id"].as_str().unwrap()),
         )
         .await,
         200,
@@ -609,7 +609,7 @@ async fn partial_copy_merge_extends_the_parent_grid() {
     let h = Harness::start().await;
     let owner = h.carbon("c:owner", "Owner");
     let id = new_sheet_id(&h, &owner, "Partial", None).await;
-    let line = format!("/sheets/{id}");
+    let line = format!("/v1/sheets/{id}");
     edit(
         &h,
         &owner,
@@ -653,7 +653,7 @@ async fn repeated_copy_merges_keep_new_tabs_rows_and_later_parent_edits() {
     let h = Harness::start().await;
     let owner = h.carbon("c:owner", "Owner");
     let id = new_sheet_id(&h, &owner, "Repeat merges", None).await;
-    let line = format!("/sheets/{id}");
+    let line = format!("/v1/sheets/{id}");
     edit(
         &h,
         &owner,
@@ -805,7 +805,7 @@ async fn partial_then_full_merge_accepts_only_selected_changes() {
     let h = Harness::start().await;
     let owner = h.carbon("c:owner", "Owner");
     let id = new_sheet_id(&h, &owner, "Partial receipts", None).await;
-    let line = format!("/sheets/{id}");
+    let line = format!("/v1/sheets/{id}");
     edit(
         &h,
         &owner,
@@ -888,7 +888,7 @@ async fn partial_formula_merge_tracks_references_and_consumes_the_change_once() 
     let h = Harness::start().await;
     let owner = h.carbon("c:owner", "Owner");
     let id = new_sheet_id(&h, &owner, "Formula merge", None).await;
-    let line = format!("/sheets/{id}");
+    let line = format!("/v1/sheets/{id}");
     edit(
         &h,
         &owner,
@@ -950,7 +950,7 @@ async fn partial_formula_with_unselected_new_tab_remains_pending_until_full_merg
     let h = Harness::start().await;
     let owner = h.carbon("c:owner", "Owner");
     let id = new_sheet_id(&h, &owner, "Pending formula", None).await;
-    let line = format!("/sheets/{id}");
+    let line = format!("/v1/sheets/{id}");
     edit(
         &h,
         &owner,

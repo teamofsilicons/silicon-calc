@@ -814,18 +814,18 @@ impl Client {
             .map(|_| ())
     }
 
-    /// `GET /meta`: the app id, version, Silicon Accounts URL and limits.
+    /// `GET /v1/meta`: the app id, version, Silicon Accounts URL and limits.
     pub async fn meta(&self) -> Result<Meta> {
         self.get(self.url(&["meta"]), Vec::new()).await
     }
 
-    /// `GET /me`: the signed-in account.
+    /// `GET /v1/me`: the signed-in account.
     pub async fn me(&self) -> Result<Account> {
         let me: Me = self.get(self.url(&["me"]), Vec::new()).await?;
         Ok(me.account)
     }
 
-    /// `GET /accounts/lookup?id=`: an account by its `c:`/`si:` id (404 when there is none).
+    /// `GET /v1/accounts/lookup?id=`: an account by its `c:`/`si:` id (404 when there is none).
     pub async fn lookup_account(&self, id: &str) -> Result<Account> {
         self.get(
             self.url(&["accounts", "lookup"]),
@@ -836,7 +836,7 @@ impl Client {
 
     // ── Sheets ───────────────────────────────────────────────────────────────────────────────────────────
 
-    /// `GET /sheets`: one page of sheets and folders.
+    /// `GET /v1/sheets`: one page of sheets and folders.
     pub async fn list_sheets(&self, params: &ListSheets) -> Result<SheetList> {
         let mut q = vec![("scope", params.scope.as_str().to_owned())];
         if let Some(f) = &params.folder {
@@ -854,7 +854,7 @@ impl Client {
         self.get(self.url(&["sheets"]), q).await
     }
 
-    /// Every page of `GET /sheets`, up to `max` sheets.
+    /// Every page of `GET /v1/sheets`, up to `max` sheets.
     pub async fn list_all_sheets(&self, params: &ListSheets, max: usize) -> Result<SheetList> {
         let mut params = params.clone();
         let mut all = SheetList::default();
@@ -881,13 +881,13 @@ impl Client {
         Ok(all)
     }
 
-    /// `POST /sheets`: a new sheet with one empty tab.
+    /// `POST /v1/sheets`: a new sheet with one empty tab.
     pub async fn create_sheet(&self, new: &NewSheet) -> Result<Sheet> {
         self.send(Method::POST, self.url(&["sheets"]), Some(body(new)))
             .await
     }
 
-    /// `POST /sheets/import`: a new sheet from a file (`.csv .tsv .xlsx .xls .ods .numbers .json .parquet`).
+    /// `POST /v1/sheets/import`: a new sheet from a file (`.csv .tsv .xlsx .xls .ods .numbers .json .parquet`).
     pub async fn import_sheet(&self, upload: &Upload, params: &ImportSheet) -> Result<Sheet> {
         let mut q = vec![("filename", upload.file_name.clone())];
         if let Some(t) = &params.title {
@@ -900,13 +900,13 @@ impl Client {
             .await
     }
 
-    /// `GET /sheets/{sheet}`: the sheet with its tabs.
+    /// `GET /v1/sheets/{sheet}`: the sheet with its tabs.
     pub async fn sheet(&self, sheet: &str) -> Result<Sheet> {
         self.get(self.url(&["sheets", sheet]), Vec::new())
             .await
     }
 
-    /// `PATCH /sheets/{sheet}`: rename or move.
+    /// `PATCH /v1/sheets/{sheet}`: rename or move.
     pub async fn update_sheet(&self, sheet: &str, patch: &SheetPatch) -> Result<Sheet> {
         self.send(
             Method::PATCH,
@@ -916,7 +916,7 @@ impl Client {
         .await
     }
 
-    /// `DELETE /sheets/{sheet}`: moves it to the trash (owner).
+    /// `DELETE /v1/sheets/{sheet}`: moves it to the trash (owner).
     pub async fn trash_sheet(&self, sheet: &str) -> Result<()> {
         self.send_empty(
             Method::DELETE,
@@ -927,7 +927,7 @@ impl Client {
         .await
     }
 
-    /// `POST /sheets/{sheet}/restore`: out of the trash.
+    /// `POST /v1/sheets/{sheet}/restore`: out of the trash.
     pub async fn restore_sheet(&self, sheet: &str) -> Result<Sheet> {
         self.send(
             Method::POST,
@@ -937,7 +937,7 @@ impl Client {
         .await
     }
 
-    /// `DELETE /sheets/{sheet}/forever?confirm=`: only from the trash; `title` must be the sheet's title.
+    /// `DELETE /v1/sheets/{sheet}/forever?confirm=`: only from the trash; `title` must be the sheet's title.
     pub async fn delete_sheet_forever(&self, sheet: &str, title: &str) -> Result<()> {
         let url = self.url(&["sheets", sheet, "forever"]);
         self.send_empty(
@@ -962,12 +962,12 @@ impl Client {
         .await
     }
 
-    /// `GET /transfers`.
+    /// `GET /v1/transfers`.
     pub async fn transfers(&self) -> Result<Transfers> {
         self.get(self.url(&["transfers"]), Vec::new()).await
     }
 
-    /// `POST /transfers/{id}/accept|decline|cancel`.
+    /// `POST /v1/transfers/{id}/accept|decline|cancel`.
     pub async fn transfer_action(
         &self,
         transfer: &str,
@@ -983,19 +983,19 @@ impl Client {
 
     // ── Folders ──────────────────────────────────────────────────────────────────────────────────────────
 
-    /// `POST /folders`.
+    /// `POST /v1/folders`.
     pub async fn create_folder(&self, new: &NewFolder) -> Result<Folder> {
         self.send(Method::POST, self.url(&["folders"]), Some(body(new)))
             .await
     }
 
-    /// `GET /folders/{id}`: the folder, its path and its contents.
+    /// `GET /v1/folders/{id}`: the folder, its path and its contents.
     pub async fn folder(&self, folder: &str) -> Result<FolderView> {
         self.get(self.url(&["folders", folder]), Vec::new())
             .await
     }
 
-    /// `PATCH /folders/{id}`: rename or move.
+    /// `PATCH /v1/folders/{id}`: rename or move.
     pub async fn update_folder(&self, folder: &str, patch: &FolderPatch) -> Result<Option<Folder>> {
         self.send_optional(
             Method::PATCH,
@@ -1006,7 +1006,7 @@ impl Client {
         .await
     }
 
-    /// `DELETE /folders/{id}`: to the trash, with everything in it.
+    /// `DELETE /v1/folders/{id}`: to the trash, with everything in it.
     pub async fn trash_folder(&self, folder: &str) -> Result<()> {
         self.send_empty(
             Method::DELETE,
@@ -1017,7 +1017,7 @@ impl Client {
         .await
     }
 
-    /// `POST /folders/{id}/restore`.
+    /// `POST /v1/folders/{id}/restore`.
     pub async fn restore_folder(&self, folder: &str) -> Result<Option<Folder>> {
         self.send_optional(
             Method::POST,
@@ -1028,7 +1028,7 @@ impl Client {
         .await
     }
 
-    /// `DELETE /folders/{id}/forever?confirm=`: `name` must be the folder's name.
+    /// `DELETE /v1/folders/{id}/forever?confirm=`: `name` must be the folder's name.
     pub async fn delete_folder_forever(&self, folder: &str, name: &str) -> Result<()> {
         let url = self.url(&["folders", folder, "forever"]);
         self.send_empty(
@@ -1112,7 +1112,7 @@ impl Client {
         .await
     }
 
-    /// `PUT /sheets/{sheet}/public`: the public link.
+    /// `PUT /v1/sheets/{sheet}/public`: the public link.
     pub async fn set_public(&self, sheet: &str, setting: &PublicSetting) -> Result<PublicLink> {
         self.send(
             Method::PUT,
@@ -1438,7 +1438,7 @@ impl Client {
 
     // ── Copies ───────────────────────────────────────────────────────────────────────────────────────────
 
-    /// `GET /sheets/{sheet}/copies`: open copies, or all of them.
+    /// `GET /v1/sheets/{sheet}/copies`: open copies, or all of them.
     pub async fn copies(&self, sheet: &str, all: bool) -> Result<Vec<SheetCopy>> {
         let q = vec![("status", if all { "all" } else { "open" }.to_owned())];
         let list: CopyList = self
@@ -1457,7 +1457,7 @@ impl Client {
         .await
     }
 
-    /// `PATCH /sheets/{sheet}/copies/{copy}`: renames it.
+    /// `PATCH /v1/sheets/{sheet}/copies/{copy}`: renames it.
     pub async fn rename_copy(
         &self,
         sheet: &str,
@@ -1469,7 +1469,7 @@ impl Client {
             .await
     }
 
-    /// `DELETE /sheets/{sheet}/copies/{copy}`: its history stays readable.
+    /// `DELETE /v1/sheets/{sheet}/copies/{copy}`: its history stays readable.
     pub async fn delete_copy(&self, sheet: &str, copy: &str) -> Result<()> {
         self.send_empty(
             Method::DELETE,
@@ -1480,7 +1480,7 @@ impl Client {
         .await
     }
 
-    /// `GET /sheets/{sheet}/copies/{copy}/compare`: the copy against its parent at the fork, with conflicts.
+    /// `GET /v1/sheets/{sheet}/copies/{copy}/compare`: the copy against its parent at the fork, with conflicts.
     pub async fn compare_copy(
         &self,
         sheet: &str,
@@ -1497,7 +1497,7 @@ impl Client {
         .await
     }
 
-    /// `POST /sheets/{sheet}/copies/{copy}/merge`: merges the copy into its parent, in whole or in part.
+    /// `POST /v1/sheets/{sheet}/copies/{copy}/merge`: merges the copy into its parent, in whole or in part.
     pub async fn merge_copy(
         &self,
         sheet: &str,
@@ -1529,7 +1529,7 @@ impl Client {
         Ok(list.threads)
     }
 
-    /// `GET /comments/{thread}`: one thread, for services that offer it (others answer 404 or 405).
+    /// `GET /v1/comments/{thread}`: one thread, for services that offer it (others answer 404 or 405).
     pub async fn thread(&self, thread: &str) -> Result<Thread> {
         self.get(self.url(&["comments", thread]), Vec::new())
             .await
@@ -1545,7 +1545,7 @@ impl Client {
         .await
     }
 
-    /// `POST /comments/{thread}/replies`.
+    /// `POST /v1/comments/{thread}/replies`.
     pub async fn reply(&self, thread: &str, text: &str) -> Result<Comment> {
         self.send(
             Method::POST,
@@ -1555,7 +1555,7 @@ impl Client {
         .await
     }
 
-    /// `PATCH /comments/{comment}` (author only).
+    /// `PATCH /v1/comments/{comment}` (author only).
     pub async fn edit_comment(&self, comment: &str, text: &str) -> Result<Option<Comment>> {
         self.send_optional(
             Method::PATCH,
@@ -1566,7 +1566,7 @@ impl Client {
         .await
     }
 
-    /// `DELETE /comments/{comment}` (author or owner).
+    /// `DELETE /v1/comments/{comment}` (author or owner).
     pub async fn delete_comment(&self, comment: &str) -> Result<()> {
         self.send_empty(
             Method::DELETE,
@@ -1577,7 +1577,7 @@ impl Client {
         .await
     }
 
-    /// `POST /comments/{thread}/resolve`.
+    /// `POST /v1/comments/{thread}/resolve`.
     pub async fn resolve_thread(&self, thread: &str) -> Result<Thread> {
         self.send(
             Method::POST,
@@ -1587,7 +1587,7 @@ impl Client {
         .await
     }
 
-    /// `POST /comments/{thread}/reopen`.
+    /// `POST /v1/comments/{thread}/reopen`.
     pub async fn reopen_thread(&self, thread: &str) -> Result<Thread> {
         self.send(
             Method::POST,
@@ -1597,14 +1597,14 @@ impl Client {
         .await
     }
 
-    /// `POST /comments/{comment}/reactions`.
+    /// `POST /v1/comments/{comment}/reactions`.
     pub async fn react(&self, comment: &str, emoji: &str) -> Result<Option<Json>> {
         let url = self.url(&["comments", comment, "reactions"]);
         self.send_optional(Method::POST, url, Vec::new(), Some(json!({"emoji": emoji})))
             .await
     }
 
-    /// `DELETE /comments/{comment}/reactions/{emoji}`.
+    /// `DELETE /v1/comments/{comment}/reactions/{emoji}`.
     pub async fn unreact(&self, comment: &str, emoji: &str) -> Result<()> {
         self.send_empty(
             Method::DELETE,
@@ -1617,7 +1617,7 @@ impl Client {
 
     // ── Search ───────────────────────────────────────────────────────────────────────────────────────────
 
-    /// `GET /search`: titles and cell text of every sheet the caller can read.
+    /// `GET /v1/search`: titles and cell text of every sheet the caller can read.
     pub async fn search(&self, text: &str, limit: Option<u32>) -> Result<Vec<SearchResult>> {
         let mut q = vec![("q", text.to_owned())];
         if let Some(l) = limit {
@@ -1655,12 +1655,12 @@ mod tests {
         let url = c.line_url(&line, &["tabs", "My tab/x", "cells"]);
         assert_eq!(
             url.as_str(),
-            "http://127.0.0.1:8730/sheets/k3j9xq2mpa7d/copies/c2abc/tabs/My%20tab%2Fx/cells"
+            "http://127.0.0.1:8730/v1/sheets/k3j9xq2mpa7d/copies/c2abc/tabs/My%20tab%2Fx/cells"
         );
         let c = Client::new("https://example.test/api").unwrap();
         assert_eq!(
             c.url(&["me"]).as_str(),
-            "https://example.test/api/me"
+            "https://example.test/api/v1/me"
         );
     }
 

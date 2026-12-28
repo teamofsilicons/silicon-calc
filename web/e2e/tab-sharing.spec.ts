@@ -13,7 +13,7 @@ test("sharing selects tabs, keeps dependencies current, and explains exported va
     await page.getByRole("button", { name: "New sheet", exact: true }).click();
     await expect(page.getByTestId("grid")).toBeVisible();
     const sheet = new URL(page.url()).pathname.split("/")[2]!;
-    const base = `/api/sheets/${sheet}`;
+    const base = `/api/v1/sheets/${sheet}`;
     expect((await page.request.post(`${base}/edits`, { headers: sameOrigin(), data: { edits: [
       { type: "rename_tab", tab: 1, name: "Overview" },
       { type: "add_tab", name: "Private costs" },

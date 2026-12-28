@@ -13,12 +13,12 @@ import { needs } from '../lib/steps.ts';
 import { type CarbonPerson, type SiliconPerson, world } from '../lib/world.ts';
 
 async function versions(api: CalcApi, sheet: string): Promise<Version[]> {
-  return (await api.get<{ versions: Version[] }>(`/sheets/${sheet}/versions`, { query: { limit: 100 } })).versions;
+  return (await api.get<{ versions: Version[] }>(`/v1/sheets/${sheet}/versions`, { query: { limit: 100 } })).versions;
 }
 
 async function value(api: CalcApi, sheet: string, tab: number, a: string, version?: number): Promise<unknown> {
   if (version !== undefined) {
-    const c = await api.get(`/sheets/${sheet}/versions/${version}/tabs/${tab}/cells`, { query: { range: a } });
+    const c = await api.get(`/v1/sheets/${sheet}/versions/${version}/tabs/${tab}/cells`, { query: { range: a } });
     return plain(at(c, a));
   }
   return plain(at(await api.cells(sheet, tab, a), a));
@@ -31,7 +31,7 @@ function plainOf(v: unknown): unknown {
 }
 
 async function head(api: CalcApi, sheet: string): Promise<number> {
-  return (await api.get(`/sheets/${sheet}/tabs`)).version;
+  return (await api.get(`/v1/sheets/${sheet}/tabs`)).version;
 }
 
 export default journey('Versions: name, open, compare, undo one account, restore', (j) => {
@@ -63,12 +63,12 @@ export default journey('Versions: name, open, compare, undo one account, restore
   j.step('the sheet as it was opened is a version; the Carbon shares it with the Silicon as an editor', async () => {
     vImport = await head(ada.api, sheet.id);
     assert.ok(vImport >= 1, 'opening a file (or typing the table) is a version');
-    await ada.api.post(`/sheets/${sheet.id}/sharing`, { json: { invite: [si.id], role: 'editor', notify: false } });
+    await ada.api.post(`/v1/sheets/${sheet.id}/sharing`, { json: { invite: [si.id], role: 'editor', notify: false } });
   });
 
   j.step('the Carbon reviews the data and names that version', async () => {
     vNamed = (await ada.api.edit(sheet.id, [{ type: 'set', tab, cells: [{ a: 'A39', input: 'Checked by Ada' }] }])).version;
-    await ada.api.post(`/sheets/${sheet.id}/versions/${vNamed}/name`, { json: { name: 'Before the Silicon' } });
+    await ada.api.post(`/v1/sheets/${sheet.id}/versions/${vNamed}/name`, { json: { name: 'Before the Silicon' } });
     const named = (await versions(ada.api, sheet.id)).find((v) => v.name === 'Before the Silicon');
     assert.ok(named, 'the versions list shows the name');
     assert.equal(named.version, vNamed);
@@ -109,12 +109,12 @@ export default journey('Versions: name, open, compare, undo one account, restore
     assert.equal(await value(ada.api, sheet.id, tab, 'E2', vNamed), E2);
     assert.equal(await value(ada.api, sheet.id, tab, 'A39', vNamed), 'Checked by Ada');
     assert.equal(await value(ada.api, sheet.id, tab, 'A40', vNamed), null);
-    const tabs = await ada.api.get(`/sheets/${sheet.id}/versions/${vNamed}/tabs`);
+    const tabs = await ada.api.get(`/v1/sheets/${sheet.id}/versions/${vNamed}/tabs`);
     assert.ok(Array.isArray(tabs.tabs) && tabs.tabs.length === 1);
   });
 
   j.step('the named version compares with now', async () => {
-    const cmp = await ada.api.get(`/sheets/${sheet.id}/compare`, { query: { from: vNamed, to: 'head' } });
+    const cmp = await ada.api.get(`/v1/sheets/${sheet.id}/compare`, { query: { from: vNamed, to: 'head' } });
     const cells = new Map<string, any>((cmp.cells ?? []).map((c: any) => [c.address, c]));
     for (const a of ['E2', 'E3', 'G1', 'A40']) assert.ok(cells.has(a), `${a} changed (the comparison shows ${[...cells.keys()].join(', ')})`);
     const by = (a: string) => {
@@ -127,7 +127,7 @@ export default journey('Versions: name, open, compare, undo one account, restore
   });
 
   j.step('everything the Silicon changed since the named version is undone; the Carbon\'s changes stay', async () => {
-    const r = await ada.api.post(`/sheets/${sheet.id}/versions/${vNamed}/undo-account`, { json: { account: si.id } });
+    const r = await ada.api.post(`/v1/sheets/${sheet.id}/versions/${vNamed}/undo-account`, { json: { account: si.id } });
     assert.equal(r.cells_changed, 3, 'E2, E3 and G1');
     assert.ok(r.version > vBeforeUndo, 'the undo is a new version');
     assert.equal(await value(ada.api, sheet.id, tab, 'E2'), E2);
@@ -145,7 +145,7 @@ export default journey('Versions: name, open, compare, undo one account, restore
 
   j.step('restoring a version makes a new version; nothing after it is lost', async () => {
     vBeforeRestore = await head(ada.api, sheet.id);
-    const r = await ada.api.post(`/sheets/${sheet.id}/versions/${vImport}/restore`, { json: {} });
+    const r = await ada.api.post(`/v1/sheets/${sheet.id}/versions/${vImport}/restore`, { json: {} });
     assert.ok(r.version > vBeforeRestore, 'the restore is a new version');
     assert.equal(await value(ada.api, sheet.id, tab, 'A39'), null, 'the sheet is as it was when the file was opened');
     assert.equal(await value(ada.api, sheet.id, tab, 'A40'), null);
@@ -154,21 +154,21 @@ export default journey('Versions: name, open, compare, undo one account, restore
   });
 
   j.check('one range is restored on its own', async () => {
-    await ada.api.post(`/sheets/${sheet.id}/versions/${vBeforeRestore}/restore`, { json: { tab, range: 'A40' } });
+    await ada.api.post(`/v1/sheets/${sheet.id}/versions/${vBeforeRestore}/restore`, { json: { tab, range: 'A40' } });
     assert.equal(await value(ada.api, sheet.id, tab, 'A40'), 'Ada again');
     assert.equal(await value(ada.api, sheet.id, tab, 'A39'), null, 'only A40 came back');
   });
 
   j.check('a version becomes a new sheet', async () => {
-    const s = await ada.api.post<Sheet>(`/sheets/${sheet.id}/versions/${vNamed}/new-sheet`, { json: { title: 'Sales at review' } }, 201);
+    const s = await ada.api.post<Sheet>(`/v1/sheets/${sheet.id}/versions/${vNamed}/new-sheet`, { json: { title: 'Sales at review' } }, 201);
     assert.equal(s.title, 'Sales at review');
-    const t = (await ada.api.get<Sheet>(`/sheets/${s.id}`)).tabs![0]!.id;
+    const t = (await ada.api.get<Sheet>(`/v1/sheets/${s.id}`)).tabs![0]!.id;
     assert.equal(await value(ada.api, s.id, t, 'A39'), 'Checked by Ada');
     assert.equal(await value(ada.api, s.id, t, 'E2'), E2);
   });
 
   j.check('a name is taken off a version', async () => {
-    await ada.api.del(`/sheets/${sheet.id}/versions/${vNamed}/name`);
+    await ada.api.del(`/v1/sheets/${sheet.id}/versions/${vNamed}/name`);
     assert.ok(!(await versions(ada.api, sheet.id)).some((v) => v.name === 'Before the Silicon'));
   });
 
@@ -183,7 +183,7 @@ export default journey('Versions: name, open, compare, undo one account, restore
   });
 
   j.check('a cell shows its own history', async () => {
-    const c = await ada.api.get(`/sheets/${sheet.id}/tabs/${tab}/cells/E2`);
+    const c = await ada.api.get(`/v1/sheets/${sheet.id}/tabs/${tab}/cells/E2`);
     const history = c.history as Array<{ by: any }>;
     assert.ok(Array.isArray(history) && history.length >= 2, `E2 changed at least twice (history: ${JSON.stringify(history).slice(0, 200)})`);
     const who = history.map((h) => (typeof h.by === 'string' ? h.by : h.by?.uuid));
@@ -216,7 +216,7 @@ export default journey('Versions: name, open, compare, undo one account, restore
     assert.equal(o.by?.uuid, si.uuid, 'it names whose change was replaced');
     assert.equal(plainOf(o.before), "the Silicon's value", 'and what it was');
     assert.equal(await value(ada.api, sheet.id, tab, 'H5'), "the Carbon's value");
-    const c = await ada.api.get(`/sheets/${sheet.id}/tabs/${tab}/cells/H5`);
+    const c = await ada.api.get(`/v1/sheets/${sheet.id}/tabs/${tab}/cells/H5`);
     const before = (c.history as Array<{ after: unknown }>).map((h) => plainOf(h.after));
     assert.ok(before.includes("the Silicon's value"), 'the replaced value stays in the cell\'s history');
   });

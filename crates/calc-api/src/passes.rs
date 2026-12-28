@@ -248,27 +248,27 @@ mod tests {
             Opens::asked(&method, path).map(|(o, route)| (o.name(), route.to_owned()))
         };
         assert_eq!(
-            asked(Method::GET, "/sheets/a/events"),
-            Some(("stream", "/sheets/a/events".into()))
+            asked(Method::GET, "/v1/sheets/a/events"),
+            Some(("stream", "/v1/sheets/a/events".into()))
         );
         assert_eq!(
-            asked(Method::POST, "/imports/a/chunks/12"),
-            Some(("parts", "/imports/a/chunks".into()))
+            asked(Method::POST, "/v1/imports/a/chunks/12"),
+            Some(("parts", "/v1/imports/a/chunks".into()))
         );
         for path in [
-            "/imports/a/chunks/",
-            "/imports/a/chunks/pass",
-            "/imports/a/chunks/1/x",
-            "/imports/a/start",
+            "/v1/imports/a/chunks/",
+            "/v1/imports/a/chunks/pass",
+            "/v1/imports/a/chunks/1/x",
+            "/v1/imports/a/start",
         ] {
             assert_eq!(asked(Method::POST, path), None, "{path}");
         }
-        assert_eq!(asked(Method::DELETE, "/imports/a/chunks/1"), None);
+        assert_eq!(asked(Method::DELETE, "/v1/imports/a/chunks/1"), None);
     }
 
     #[test]
     fn what_a_pass_carries_opens_only_with_its_key_for_its_route() {
-        let (key, route) = ([7u8; 32], "/sheets/a/events");
+        let (key, route) = ([7u8; 32], "/v1/sheets/a/events");
         let carried = Carried {
             token: Some("a.b.c".into()),
             view_grants: None,
@@ -284,7 +284,7 @@ mod tests {
             "another key"
         );
         assert!(
-            open(&key, "/sheets/b/events", sealed.clone()).is_none(),
+            open(&key, "/v1/sheets/b/events", sealed.clone()).is_none(),
             "another route"
         );
         let mut changed = sealed;

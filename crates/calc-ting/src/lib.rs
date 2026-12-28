@@ -8,7 +8,7 @@
 //!
 //! How it talks to Ting (its v1 WebSocket, as every publisher uses it):
 //!
-//! - One WebSocket (`{ting_url}/ws?protocol=v1`), opened on the first send, reused by every later one and closed
+//! - One WebSocket (`{ting_url}/v1/ws?protocol=v1`), opened on the first send, reused by every later one and closed
 //!   after a few idle minutes. Ting greets with `{"op":"ready","protocol":"v1","receiver_id":…}`.
 //! - A send is `{"op":"send","request_id","proof_token","body"}` with the ting as its exact JSON text; Ting answers
 //!   `{"op":"accepted","request_id","id","created_at","status":"accepted","key","silent"}` or
@@ -55,7 +55,7 @@ const QUEUE: usize = 256;
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// Silicon Ting's backend; the WebSocket is `{ting_url}/ws?protocol=v1`.
+    /// Silicon Ting's backend; the WebSocket is `{ting_url}/v1/ws?protocol=v1`.
     pub ting_url: String,
     /// Where Calc reaches the Silicon Accounts API, to issue its proof.
     pub accounts_api_url: String,
@@ -225,7 +225,7 @@ fn websocket_url(ting_url: &str, allow_http: bool) -> Result<Url, Error> {
     url.set_scheme(if secure { "wss" } else { "ws" })
         .map_err(|()| Error::Invalid(format!("Silicon Ting's URL '{ting_url}' can't be turned into a WebSocket URL.")))?;
     let base = url.path().trim_end_matches('/').to_owned();
-    url.set_path(&format!("{base}/ws"));
+    url.set_path(&format!("{base}/v1/ws"));
     url.set_query(Some("protocol=v1"));
     url.set_fragment(None);
     Ok(url)
@@ -284,7 +284,7 @@ impl Publisher {
         })
     }
 
-    /// Where the publisher connects (`wss://…/ws?protocol=v1`).
+    /// Where the publisher connects (`wss://…/v1/ws?protocol=v1`).
     pub fn websocket_url(&self) -> &str {
         self.inner.ws_url.as_str()
     }

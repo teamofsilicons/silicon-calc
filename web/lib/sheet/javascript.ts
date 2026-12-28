@@ -9,9 +9,9 @@ export interface JavascriptAnswer { rows: Value[][]; error?: string; dependencie
 export interface JavascriptCall { id: number; name: string; tab: number; row: number; col: number; args: unknown[]; result?: JavascriptAnswer | null }
 export interface JavascriptState { version: number; epoch: number; functions: JavascriptFunction[]; names: string[]; calls: JavascriptCall[] }
 export const getFunctions = (line: LineRef, signal?: AbortSignal) => api.get<JavascriptState>(`${linePath(line)}/functions`, { signal });
-export const getLibrary = (signal?: AbortSignal) => api.get<{ functions: JavascriptFunction[] }>("/me/functions", { signal });
-export const saveLibrary = (f: JavascriptFunction) => api.put<JavascriptFunction>(`/me/functions/${encodeURIComponent(f.name)}`, f);
-export const removeLibrary = (name: string) => api.delete(`/me/functions/${encodeURIComponent(name)}`);
+export const getLibrary = (signal?: AbortSignal) => api.get<{ functions: JavascriptFunction[] }>("/v1/me/functions", { signal });
+export const saveLibrary = (f: JavascriptFunction) => api.put<JavascriptFunction>(`/v1/me/functions/${encodeURIComponent(f.name)}`, f);
+export const removeLibrary = (name: string) => api.delete(`/v1/me/functions/${encodeURIComponent(name)}`);
 export const saveFunction = (line: LineRef, f: JavascriptFunction, base_version: number, remove = false) => api.put<{ version: number }>(`${linePath(line)}/functions`, { function: f, base_version, remove });
 export const commitResults = (line: LineRef, state: JavascriptState, results: Array<[number, JavascriptAnswer]>, signal?: AbortSignal) => api.post<{ version: number }>(`${linePath(line)}/javascript/results`, { base_version: state.version, epoch: state.epoch, results }, { signal });
 

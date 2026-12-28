@@ -81,7 +81,7 @@ pub fn threads() -> anyhow::Result<usize> {
         .with_context(|| format!("CALC_THREADS={given} is not a number from 1 to 256"))
 }
 
-/// The most cells one edit request may change (docs/API.md, `/meta` limits).
+/// The most cells one edit request may change (docs/API.md, `/v1/meta` limits).
 pub const MAX_CELLS_PER_EDIT: usize = 200_000;
 
 impl Config {

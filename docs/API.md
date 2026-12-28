@@ -43,7 +43,7 @@ async function example(accessToken) {
 
 - Paths are rooted at the backend address. JSON is the default media type. File bodies, CSV, private PNGs and SSE streams use the media types in their sections. Times are RFC 3339 UTC unless a field specifies another representation.
 - Library pages take `limit` (1–500, default 100) and an opaque `cursor`. Pass the previous `next_cursor` unchanged and stop at null. People and Contacts use numeric offsets. History and live events use their respective version cursors.
-- Inspect `GET /meta` for configured operation limits. Rate-limited responses use HTTP 429. Respect `Retry-After` when supplied. Back off with jitter on a temporary 503 or interrupted read. Read the current resource before retrying a create, edit, invitation, transfer or comment with an uncertain outcome. Repeating a write can create another object or version. `client_id` identifies a collaborating client and provides no generic write deduplication.
+- Inspect `GET /v1/meta` for configured operation limits. Rate-limited responses use HTTP 429. Respect `Retry-After` when supplied. Back off with jitter on a temporary 503 or interrupted read. Read the current resource before retrying a create, edit, invitation, transfer or comment with an uncertain outcome. Repeating a write can create another object or version. `client_id` identifies a collaborating client and provides no generic write deduplication.
 - A group-grant PUT or DELETE can be repeated. For organization actions send one `Idempotency-Key` per intended mutation and reuse it with the identical body on retry. Resumable import creation, chunk upload and retry use the same client-generated job UUID. Reconnect sheet streams from the last known version and reconcile saved import state after reconnecting.
 - JSON errors have the shape `{"error":{"code":"invalid_field","message":"…","hint":"…","details":{}}}`. Common statuses are 400 (invalid request), 401 (sign-in required), 403 (permission denied), 404 (resource unavailable), 405 (`method_not_allowed`), 409 (conflict; `changed_elsewhere` means that others were changing the sheet all the time and nothing was saved, so send it again), 413 (payload too large: a JSON body holds at most 16 MB, less on some calls), 422 (invalid field), 429 (rate limit) and 503 (temporary service failure, such as `storage_unavailable`).
 - Report integration issues with the HTTP method, route pattern, status, error code and UTC time. Remove access credentials and private sheet or contact content. [Team of Silicons support](mailto:hello@teamofsilicons.com)
@@ -91,7 +91,7 @@ async function example(accessToken) {
 ```
 
 A **line** is the main sheet or one of its copies. Every route under `{line}` exists twice:
-`/sheets/{sheet}/…` (main) and `/sheets/{sheet}/copies/{copy}/…` (a copy). Permissions are the sheet's.
+`/v1/sheets/{sheet}/…` (main) and `/v1/sheets/{sheet}/copies/{copy}/…` (a copy). Permissions are the sheet's.
 
 Tabs in requests may be named by id (`1`) or by name (`"Sales"`). Ranges are A1 text: `B7`, `A1:C9`, `A:C`, `3:5`.
 
@@ -111,37 +111,37 @@ Access through a folder is inherited; the higher role wins. A public sheet gives
 ## Meta
 
 - `GET /healthz` → `200 ok` (no auth, outside the API routes).
-- `GET /meta` → `{"app_id": "calc", "version": "0.2.0", "accounts_backend_url": "…", "limits": {"max_rows": 10485760,
+- `GET /v1/meta` → `{"app_id": "calc", "version": "0.2.0", "accounts_backend_url": "…", "limits": {"max_rows": 10485760,
   "max_cols": 16384, "max_upload_bytes": 524288000, "max_cells_per_edit": 200000, "browser_command_timeout_seconds": 60, "conversion_timeout_seconds": 60}}`.
   The browser enforces the command timeout; the service enforces the separate trusted conversion timeout.
-- `GET /me` → `{"account": Account}`.
-- `GET /accounts/lookup?id=c:ada` → `Account` (resolves an id for sharing pickers; 404 when no such account).
+- `GET /v1/me` → `{"account": Account}`.
+- `GET /v1/accounts/lookup?id=c:ada` → `Account` (resolves an id for sharing pickers; 404 when no such account).
 
 ## Sheets and folders
 
-- `GET /sheets?scope=all|mine|shared|trash&folder={id}&q={text}&cursor={c}&limit={n}` →
+- `GET /v1/sheets?scope=all|mine|shared|trash&folder={id}&q={text}&cursor={c}&limit={n}` →
   `{"sheets": [Sheet], "folders": [Folder], "next_cursor": null}`. `mine` (the API default) without `folder` is
   your top level. `all`, used by the Sheets home page, combines that with sheets and folders shared with you,
   preserving each item's role and sorting sheets together by last update. Search includes accessible items
   inside folders; results are deduplicated and exclude trash. `shared` remains the shared-only view.
-- `POST /sheets` `{"title": "…", "folder_id"?}` → 201 `Sheet` (one empty tab, "Tab 1"). Title defaults to
+- `POST /v1/sheets` `{"title": "…", "folder_id"?}` → 201 `Sheet` (one empty tab, "Tab 1"). Title defaults to
   "Untitled sheet".
-- `POST /sheets/import?filename={name}&title={t}&folder_id={f}` with the file as the raw body (any content
+- `POST /v1/sheets/import?filename={name}&title={t}&folder_id={f}` with the file as the raw body (any content
   type) → 201 `Sheet` with tabs and an import operation at version 1. Formats:
   `.csv .tsv .xlsx .xls .ods .numbers .json .parquet`. Optional `warnings` describes file content that could not be kept.
-- `GET /sheets/{sheet}` → `Sheet` with `tabs`.
-- `PATCH /sheets/{sheet}` `{"title"?, "folder_id"?}` → `Sheet`.
-- `DELETE /sheets/{sheet}` → 204: moves it to the trash (owner).
-- `POST /sheets/{sheet}/restore` → `Sheet`: out of the trash.
-- `DELETE /sheets/{sheet}/forever?confirm={title}` → 204: only from the trash, `confirm` must equal the title.
-- `POST /sheets/{sheet}/transfer` `{"to": "c:ada"}` → 201 `Transfer`. `GET /transfers` → `{"incoming":
-  [Transfer], "outgoing": [Transfer]}`; `POST /transfers/{id}/accept|decline|cancel` → `Transfer`.
+- `GET /v1/sheets/{sheet}` → `Sheet` with `tabs`.
+- `PATCH /v1/sheets/{sheet}` `{"title"?, "folder_id"?}` → `Sheet`.
+- `DELETE /v1/sheets/{sheet}` → 204: moves it to the trash (owner).
+- `POST /v1/sheets/{sheet}/restore` → `Sheet`: out of the trash.
+- `DELETE /v1/sheets/{sheet}/forever?confirm={title}` → 204: only from the trash, `confirm` must equal the title.
+- `POST /v1/sheets/{sheet}/transfer` `{"to": "c:ada"}` → 201 `Transfer`. `GET /v1/transfers` → `{"incoming":
+  [Transfer], "outgoing": [Transfer]}`; `POST /v1/transfers/{id}/accept|decline|cancel` → `Transfer`.
   Transfer: `{"id", "kind": "sheet"|"folder", "item_id", "title", "from": Account, "to": Account, "status":
   "pending"|"accepted"|"declined"|"cancelled", "created_at"}`.
-- `POST /folders` `{"name", "parent_id"?}` → 201 `Folder`; `GET /folders/{id}` → `{"folder": Folder,
-  "path": [Folder], "sheets": [Sheet], "folders": [Folder]}`; `PATCH /folders/{id}` `{"name"?, "parent_id"?}`;
-  `DELETE /folders/{id}` (trash, with everything in it); `POST /folders/{id}/restore`;
-  `DELETE /folders/{id}/forever?confirm={name}`; `POST /folders/{id}/transfer`.
+- `POST /v1/folders` `{"name", "parent_id"?}` → 201 `Folder`; `GET /v1/folders/{id}` → `{"folder": Folder,
+  "path": [Folder], "sheets": [Sheet], "folders": [Folder]}`; `PATCH /v1/folders/{id}` `{"name"?, "parent_id"?}`;
+  `DELETE /v1/folders/{id}` (trash, with everything in it); `POST /v1/folders/{id}/restore`;
+  `DELETE /v1/folders/{id}/forever?confirm={name}`; `POST /v1/folders/{id}/transfer`.
   A sheet or folder created inside someone else's shared folder belongs to that folder's owner (`created_by` stays).
 
 ## Contacts and recipient suggestions
@@ -150,26 +150,26 @@ These routes use the selected account's Silicon Contacts address book. All requi
 
 | Operation | Request and result |
 | --- | --- |
-| `GET /people?q=ann&limit=25&offset=0` | Fuzzy recipient suggestions ordered by descending trust, then display name and ID. Includes saved contacts, previous collaborators, visible organization colleagues and exact Carbon or Silicon ID resolution. Blocked saved contacts and the caller are omitted. |
-| `GET /contacts?q=&offset=0&limit=25` | Search the caller's own saved contacts. Same page shape and ordering. |
-| `POST /contacts` | Send `{"id":"si:analyst","name":"Research partner","trust":2}`. Returns the saved profile. Repeating the same addition returns the saved profile. A conflicting existing entry returns 409. |
-| `GET /contacts/photos/{photo_id}` | Private PNG for the caller's saved contact picture. Fetch with the bearer and display the resulting blob URL. Fall back to `pfp_url`, then initials. |
+| `GET /v1/people?q=ann&limit=25&offset=0` | Fuzzy recipient suggestions ordered by descending trust, then display name and ID. Includes saved contacts, previous collaborators, visible organization colleagues and exact Carbon or Silicon ID resolution. Blocked saved contacts and the caller are omitted. |
+| `GET /v1/contacts?q=&offset=0&limit=25` | Search the caller's own saved contacts. Same page shape and ordering. |
+| `POST /v1/contacts` | Send `{"id":"si:analyst","name":"Research partner","trust":2}`. Returns the saved profile. Repeating the same addition returns the saved profile. A conflicting existing entry returns 409. |
+| `GET /v1/contacts/photos/{photo_id}` | Private PNG for the caller's saved contact picture. Fetch with the bearer and display the resulting blob URL. Fall back to `pfp_url`, then initials. |
 
 Pages return `{"items":[{"uuid":"…","kind":"silicon","id":"si:analyst","display_name":"Research partner","pfp_url":"…","photo_id":null,"trust":2}],"offset":0,"limit":25,"total":1}`. A caller-saved email can also be present. A person chip stores the ID or email in the cell. Resolve its display name and photo for the viewing account. Limits are 1–200. Advance by the count of returned items. An exact ID or unique saved email also returns a top-level `resolved` profile independently of pagination. Suggestions include `contacts_status` (`available` or `unavailable`). A partial response can still resolve an exact ID or a previous collaborator during a Contacts outage. Calc requests account-bound `contacts.read` and `contacts.write` proofs as needed. [Silicon Contacts API](https://contacts.teamofsilicons.com/docs/api.md)
 
 ## Work accounts, organization settings and team sharing
 
-Use the token for the work account chosen during Accounts sign-in. Read `GET /organizations` for its `account_uuid`, `organizations`, `groups` and `share_targets`. An account with no memberships receives empty arrays. Build an administrator settings entry from the returned capabilities. Team administrators can have authority over individual teams. Use only the targets provided for the current account.
+Use the token for the work account chosen during Accounts sign-in. Read `GET /v1/organizations` for its `account_uuid`, `organizations`, `groups` and `share_targets`. An account with no memberships receives empty arrays. Build an administrator settings entry from the returned capabilities. Team administrators can have authority over individual teams. Use only the targets provided for the current account.
 
-- `GET /organizations/{org}` returns the caller-visible `org`, `members`, `teams` and `capabilities`.
-- `POST /organizations/{org}/actions` forwards an authorized Organizations operation using a required `Idempotency-Key` header. For example, send `{"action":"team_create","name":"Design"}` or `{"action":"team_member_add","team":"TEAM_ID","member":"WORK_ACCOUNT_UUID"}`. Read the organization again to refresh settings or members. The Organizations service enforces work-account membership, capability, and the organization's policy for Calc. [Organizations app actions](https://organizations.teamofsilicons.com/docs/app-integrations)
-- For a sheet or folder, `GET {item}/group-shares` returns `{"items":[{"principal":"team:studio/TEAM_ID","name":"Design","role":"viewer"}]}`. Here `{item}` is `/sheets/{sheet}` or `/folders/{folder}`. Grant management requires whole-resource sharing permission.
+- `GET /v1/organizations/{org}` returns the caller-visible `org`, `members`, `teams` and `capabilities`.
+- `POST /v1/organizations/{org}/actions` forwards an authorized Organizations operation using a required `Idempotency-Key` header. For example, send `{"action":"team_create","name":"Design"}` or `{"action":"team_member_add","team":"TEAM_ID","member":"WORK_ACCOUNT_UUID"}`. Read the organization again to refresh settings or members. The Organizations service enforces work-account membership, capability, and the organization's policy for Calc. [Organizations app actions](https://organizations.teamofsilicons.com/docs/app-integrations)
+- For a sheet or folder, `GET {item}/group-shares` returns `{"items":[{"principal":"team:studio/TEAM_ID","name":"Design","role":"viewer"}]}`. Here `{item}` is `/v1/sheets/{sheet}` or `/v1/folders/{folder}`. Grant management requires whole-resource sharing permission.
 - Construct the principal as `target.type + ":" + target.id` from a returned target. Use `PUT {item}/group-shares` with `{"principal":"team:studio/TEAM_ID","role":"editor"}` to add or change a grant. Roles are `viewer`, `commenter`, and `editor`. An organization-wide target uses `organization:studio`. Success returns 204. Revoke with `DELETE {item}/group-shares?principal=ENCODED_PRINCIPAL` (204).
 - Team and organization grants apply to the entire resource. Folder access flows to its descendants. The library, search, editing, export and live reads use current membership. Removing a member withdraws that group's access. Independent direct grants, other groups and public links retain their own permissions. A queued import into a group-shared destination can be retried from an active work session after a restart.
 
 ## Sharing
 
-Same routes for `/sheets/{sheet}` and `/folders/{folder}` (written `{item}`):
+Same routes for `/v1/sheets/{sheet}` and `/v1/folders/{folder}` (written `{item}`):
 
 - `GET {item}/sharing` → `{"owner": Account, "members": [{"account": Account, "role": "editor"|"commenter"|"viewer",
   "via": "direct" | {"folder": Folder}}], "invites": [{"email", "role", "invited_by": Account, "created_at"}],
@@ -281,9 +281,9 @@ Calc's own pages keep the access token on their server. Two things go from the b
 they are too long or too large for the pages' server: live streams and the parts of an imported file. For these the
 pages' server asks for a pass, which opens one of them for a short time.
 
-- `POST {line}/events/pass` and `POST /imports/events/pass` → `{"pass": "…", "expires_in": 60}`. Open the stream
+- `POST {line}/events/pass` and `POST /v1/imports/events/pass` → `{"pass": "…", "expires_in": 60}`. Open the stream
   with `?pass=…`. It works once. A visitor of a public sheet can ask for one without signing in.
-- `POST /imports/{id}/chunks/pass` → `{"pass": "…", "expires_in": 600}`. Send it as `X-Calc-Pass` with each part of
+- `POST /v1/imports/{id}/chunks/pass` → `{"pass": "…", "expires_in": 600}`. Send it as `X-Calc-Pass` with each part of
   that import.
 
 A pass speaks for the account that asked, and works only from Calc's own pages (their exact `Origin`): from anywhere
@@ -333,12 +333,12 @@ never executed by the service.
 
 The web app uses durable imports. These are account-owned jobs; no authentication tokens are retained:
 
-- `PUT /imports/{uuid}` with `{filename,size,title?,folder_id?,sheet?,copy?}` creates an upload, or returns the existing job for the same id and request. Omit `sheet` to create a new workbook; otherwise the file adds tabs to that sheet/copy.
-- `POST /imports/{uuid}/chunks/{index}` uploads a raw chunk of the returned `chunk_size` (1 MiB), except the final shorter chunk. Identical retries succeed; changing an acknowledged chunk is rejected.
-- `POST /imports/{uuid}/start` verifies all bytes have arrived and queues processing. The request returns immediately; processing survives browser closure and service restarts.
-- `GET /imports` lists this account's undismissed imports. `GET /imports/{uuid}` reads one job. Answers contain `id`, `request`, `state`, `updated_at` (Unix milliseconds), `chunks` (acknowledged indexes), `uploaded` (bytes), `chunk_size`, `result`, and `error`. The web panel shows active jobs and completed/failed results from the last two minutes; older receipts remain available through the API.
+- `PUT /v1/imports/{uuid}` with `{filename,size,title?,folder_id?,sheet?,copy?}` creates an upload, or returns the existing job for the same id and request. Omit `sheet` to create a new workbook; otherwise the file adds tabs to that sheet/copy.
+- `POST /v1/imports/{uuid}/chunks/{index}` uploads a raw chunk of the returned `chunk_size` (1 MiB), except the final shorter chunk. Identical retries succeed; changing an acknowledged chunk is rejected.
+- `POST /v1/imports/{uuid}/start` verifies all bytes have arrived and queues processing. The request returns immediately; processing survives browser closure and service restarts.
+- `GET /v1/imports` lists this account's undismissed imports. `GET /v1/imports/{uuid}` reads one job. Answers contain `id`, `request`, `state`, `updated_at` (Unix milliseconds), `chunks` (acknowledged indexes), `uploaded` (bytes), `chunk_size`, `result`, and `error`. The web panel shows active jobs and completed/failed results from the last two minutes; older receipts remain available through the API.
 - States: `uploading`, `queued`, `processing`, `completed`, `failed`, `cancelled`. Completed results contain `{sheet,copy,tabs,version,warnings}`. A new workbook starts at version 0 with the imported data; adding tabs to an existing workbook records one undoable import version.
-- `POST /imports/{uuid}/retry` retries a failed conversion using the retained upload. `DELETE /imports/{uuid}` cancels an uploading/queued job or dismisses a completed/failed job. Processing jobs finish in the background and cannot be cancelled mid-commit.
+- `POST /v1/imports/{uuid}/retry` retries a failed conversion using the retained upload. `DELETE /v1/imports/{uuid}` cancels an uploading/queued job or dismisses a completed/failed job. Processing jobs finish in the background and cannot be cancelled mid-commit.
 
 The browser retains source files in account-scoped IndexedDB until the service owns the complete upload. Refreshing or reopening Calc resumes missing chunks; a Web Lock coordinates browser tabs. If local storage is unavailable, the progress panel explains that Calc must stay open until upload completes. Already uploaded jobs are independent of browser storage. Deleting browser data can require selecting the original file again; acknowledged chunks are verified when reselecting. Original upload blobs are released after completion or cancellation. Failed sources remain until retry or dismissal.
 
@@ -394,15 +394,15 @@ PDF and HTML are download-only. Conversion failures answer 422 `code_failed` wit
 
 ## Copies
 
-- `GET /sheets/{sheet}/copies?status=open|all` → `{"copies": [Copy]}` (the tree is given by `parent_id`).
+- `GET /v1/sheets/{sheet}/copies?status=open|all` → `{"copies": [Copy]}` (the tree is given by `parent_id`).
 - `POST {line}/copies` `{"name"}` → 201 `Copy`: a copy of that line as it is now (a copy of a copy nests).
-- `PATCH /sheets/{sheet}/copies/{copy}` `{"name"}`; `DELETE /sheets/{sheet}/copies/{copy}` → 204 (status
+- `PATCH /v1/sheets/{sheet}/copies/{copy}` `{"name"}`; `DELETE /v1/sheets/{sheet}/copies/{copy}` → 204 (status
   `deleted`; its history stays readable).
-- `GET /sheets/{sheet}/copies/{copy}/compare?limit=` → `{"diff": WorkbookDiff (accepted source baseline → copy now),
+- `GET /v1/sheets/{sheet}/copies/{copy}/compare?limit=` → `{"diff": WorkbookDiff (accepted source baseline → copy now),
   "conflicts": [Conflict], "parent_changed": bool}`. The initial baseline is the parent at the fork; later
   comparisons use the accepted-source snapshot saved by merges. `parent_changed` compares the parent's current
   version with the version accepted by the last merge (or the fork version before the first merge).
-- `POST /sheets/{sheet}/copies/{copy}/merge` `{"tabs"?: [ids], "range"?: {"tab", "range"}, "resolutions"?:
+- `POST /v1/sheets/{sheet}/copies/{copy}/merge` `{"tabs"?: [ids], "range"?: {"tab", "range"}, "resolutions"?:
   [{"tab", "a": "B2", "take": "copy"|"sheet"}], "default"?: "copy"|"sheet", "dry_run"?: false}` → `{"version",
   "cells_taken", "conflicts": [Conflict], "tabs_added", "tabs_removed", "rows_added", "rows_removed"}`. Merges into
   the copy's parent; the copy stays open unless `"close": true`.
@@ -420,10 +420,10 @@ PDF and HTML are download-only. Conversion failures answer 422 `code_failed` wit
 - `GET {line}/comments?status=open|resolved|all&tab={tab}` → `{"threads": [Thread]}`.
 - `POST {line}/comments` `{"tab": 1, "range": "B2:B9" | "B:B" | "3:3" | null (the whole tab), "body": "…"}` → 201
   `Thread`. Mentions are `@c:ada` / `@si:analyst` in the body.
-- `POST /comments/{thread}/replies` `{"body"}` → 201 `Comment`.
-- `PATCH /comments/{comment}` `{"body"}` (author only); `DELETE /comments/{comment}` (author or owner).
-- `POST /comments/{thread}/resolve` / `POST /comments/{thread}/reopen` → `Thread`.
-- `POST /comments/{comment}/reactions` `{"emoji": "👍"}`; `DELETE /comments/{comment}/reactions/{emoji}`.
+- `POST /v1/comments/{thread}/replies` `{"body"}` → 201 `Comment`.
+- `PATCH /v1/comments/{comment}` `{"body"}` (author only); `DELETE /v1/comments/{comment}` (author or owner).
+- `POST /v1/comments/{thread}/resolve` / `POST /v1/comments/{thread}/reopen` → `Thread`.
+- `POST /v1/comments/{comment}/reactions` `{"emoji": "👍"}`; `DELETE /v1/comments/{comment}/reactions/{emoji}`.
 
 ```jsonc
 // Thread
@@ -446,11 +446,11 @@ Carbons and Silicons can receive Calc events in their Ting inbox after enabling 
 Notification delivery requires the recipient's explicit consent in Calc's **Notifications** account setting.
 All three routes require a signed-in account and act only on that account:
 
-- `GET /me/notifications` → `{"enabled": boolean}` queries the current Calc grant in Ting. It does not enable delivery.
-- `POST /me/notifications` with `{}` → `{"enabled": true}` is the explicit Enable action. Calc exchanges the
+- `GET /v1/me/notifications` → `{"enabled": boolean}` queries the current Calc grant in Ting. It does not enable delivery.
+- `POST /v1/me/notifications` with `{}` → `{"enabled": true}` is the explicit Enable action. Calc exchanges the
   caller's Accounts access token for a User verification proof scoped to Ting's `subscriptions.register`, then registers that recipient.
   Somebody who switched Calc off in Ting gets 409 `switched_off_in_ting`: only they can allow it again, in Ting's **Connections**.
-- `DELETE /me/notifications` → `{"enabled": false}` revokes the caller's Calc grant. It does not change other apps' grants.
+- `DELETE /v1/me/notifications` → `{"enabled": false}` revokes the caller's Calc grant. It does not change other apps' grants.
 
 Status queries and revocation use Calc App verification proofs with `subscriptions.read` and `subscriptions.revoke` respectively.
 An unavailable or unconfigured service returns `503 unavailable`, not an assumed disabled state. No proof, token, or grant ID is
@@ -477,10 +477,10 @@ The six collaboration notifications above remain account-wide: `for` reaches eve
 with durable account history when Calc is closed. `from` comes from the verified commenting, resolving, sharing,
 or merging account so Ting can apply sender preferences. No caller can supply attribution.
 
-`GET /imports/events` is an authenticated SSE stream for saved imports. It opens one anonymous Ting receiver
+`GET /v1/imports/events` is an authenticated SSE stream for saved imports. It opens one anonymous Ting receiver
 registered for Calc and binds that live session to the caller server-side. `ready` carries `{session_id}`;
 `import` carries only `{import_id}`; `ping` keeps the stream active. On ready, on every hint, and after reconnection,
-read `GET /imports` with normal Calc authentication. Events are hints, never proof of completion or access.
+read `GET /v1/imports` with normal Calc authentication. Events are hints, never proof of completion or access.
 
 An import completion or final failure queues `calc.importFinished` in the same transaction as its receipt, once
 for each currently connected observer of that account. Its body has `session_id` and `{data:{import_id}}`, with
@@ -504,24 +504,24 @@ before any deliberate resend. This avoids duplicating an acceptance whose origin
 
 ## Search
 
-- `GET /search?q={text}&limit=` → `{"results": [{"sheet": Sheet, "matches": [{"tab", "tab_name", "a",
+- `GET /v1/search?q={text}&limit=` → `{"results": [{"sheet": Sheet, "matches": [{"tab", "tab_name", "a",
   "text"}]}]}`: titles and cell text of every sheet the caller can read.
 
 
 ### Optional email requirement for public sheets
 
-`PUT /sheets/{sheet}/public` accepts `require_email` (boolean, default false). Only the owner may change it. Its value is included in sheet and sharing responses. Private sheets keep their existing account permissions. The setting is remembered when a public link is switched off.
+`PUT /v1/sheets/{sheet}/public` accepts `require_email` (boolean, default false). Only the owner may change it. Its value is included in sheet and sharing responses. Private sheets keep their existing account permissions. The setting is remembered when a public link is switched off.
 
 With a public link and this option enabled, every non-owner content request needs either the signed-in account's email or a guest viewing receipt. A missing receipt answers `403 email_required`. This covers copies, history, downloads and live streams; changing the policy rechecks existing readers. Search omits gated content until the requirement is met.
 
-`POST /sheets/{sheet}/visits` accepts `{ "email": "reader@example.com" }` without sign-in. The address is syntax-checked, not verified, and never grants account identity, membership, commenting or editing. If the caller has an account email, Calc uses that instead. Otherwise the response contains an opaque `view_grant`; API callers send it as `x-calc-view-grants`. The browser proxy keeps it in a per-file HttpOnly cookie and returns only `{ "ok": true }`. Receipts expire after 30 days and become invalid when public access or the requirement changes.
+`POST /v1/sheets/{sheet}/visits` accepts `{ "email": "reader@example.com" }` without sign-in. The address is syntax-checked, not verified, and never grants account identity, membership, commenting or editing. If the caller has an account email, Calc uses that instead. Otherwise the response contains an opaque `view_grant`; API callers send it as `x-calc-view-grants`. The browser proxy keeps it in a per-file HttpOnly cookie and returns only `{ "ok": true }`. Receipts expire after 30 days and become invalid when public access or the requirement changes.
 
-`GET /sheets/{sheet}/viewers?offset=0` is owner-only. It returns `viewers`, `total`, and `next_offset`, in pages of 50 ordered by latest view. Each viewer has `email`, `email_source` (`account` or `entered`), `first_viewed_at`, and `last_viewed_at`. Repeated reads are grouped; last view is refreshed at most once a minute. The owner is excluded. History is collected while the requirement is enabled and remains available when it is turned off; prior anonymous views cannot be identified.
+`GET /v1/sheets/{sheet}/viewers?offset=0` is owner-only. It returns `viewers`, `total`, and `next_offset`, in pages of 50 ordered by latest view. Each viewer has `email`, `email_source` (`account` or `entered`), `first_viewed_at`, and `last_viewed_at`. Repeated reads are grouped; last view is refreshed at most once a minute. The owner is excluded. History is collected while the requirement is enabled and remains available when it is turned off; prior anonymous views cannot be identified.
 # JavaScript functions and formatting (0.2)
 
 The complete browser guide is `/docs/javascript` on the Calc website. JavaScript is evaluated only in an isolated browser worker. The service never evaluates submitted source. Functions calculate while an editor has the sheet open; saved results remain available to readers. A formula awaiting browser calculation shows `#BUSY!`.
 
-`GET /me/functions` lists only the caller's account library as `{functions:[...]}`. `PUT /me/functions/{name}` upserts `{name,parameters:["value"],code:"return value * 2;"}`. Names are canonical uppercase. The response adds `account`, the caller's UUID. `DELETE /me/functions/{name}` removes that library entry; existing sheet copies remain intact. Maximum 256 functions per account, 32 parameters, 64 KB of source per definition.
+`GET /v1/me/functions` lists only the caller's account library as `{functions:[...]}`. `PUT /v1/me/functions/{name}` upserts `{name,parameters:["value"],code:"return value * 2;"}`. Names are canonical uppercase. The response adds `account`, the caller's UUID. `DELETE /v1/me/functions/{name}` removes that library entry; existing sheet copies remain intact. Maximum 256 functions per account, 32 parameters, 64 KB of source per definition.
 
 `GET {line}/functions` requires sheet read access and returns `{version,epoch,functions,names,calls}`. `names` lists non-built-in function names referenced in formulas. A sheet definition has `account:null`; an imported account definition identifies its originating account. Local definitions take precedence. Definitions and completed calculations are included in Calc snapshots, versions and copies.
 
@@ -533,16 +533,16 @@ Each pending `calls` entry has `{id,name,tab,row,col,args,result:null}`. Row and
 
 Cell styles now include `clip:boolean`, `rotation:-90..90` (or `255` for stacked text) and `control`. Controls are `{kind:"checkbox",checked?:"Yes",unchecked?:"No"}`, `{kind:"dropdown",options:["Open","Done"]}`, `{kind:"person"}`, `{kind:"file"}`, and `{kind:"rating"}`. Default checkboxes store booleans; custom values store literal text. Dropdown selections always use typed `values` edits, even when their text begins with `=`. Ratings store numbers from zero through five. Empty new checkbox/rating cells initialize to false/zero. Clearing formats preserves controls; set `control:null` to remove them. Formatting with `num_fmt:"@"` makes subsequent entered content literal text.
 
-`POST /formats/preview` takes `{value:Value,code:"#,##0.00"}` and returns `{text,color}` from the same formatter used for saved cells. Formatting does not change underlying values. Cell JSON can include `tc`, a text colour chosen by a number format, and `cs`, the complete effective style after dynamic rules; `s` remains the stored base style ID.
+`POST /v1/formats/preview` takes `{value:Value,code:"#,##0.00"}` and returns `{text,color}` from the same formatter used for saved cells. Formatting does not change underlying values. Cell JSON can include `tc`, a text colour chosen by a number format, and `cs`, the complete effective style after dynamic rules; `s` remains the stored base style ID.
 
 Indian grouping uses `#,##,##0.00` (for example `12,34,567.89`). The Indian number and INR presets include `[$-en-IN]`; existing rupee formats also use Indian grouping unless an explicit different locale is specified. Decimal places, negative/zero sections, colours and trailing-comma scaling continue to work.
 
 Personal saved number formats are available across all sheets for the signed-in account:
 
-- `GET /me/formats` → `{formats:[{id,name,code}]}`, sorted by name.
-- `POST /me/formats` with `{name,code}` → `201 {id,name,code}`.
-- `PUT /me/formats/{id}` with `{name,code}` → the updated format.
-- `DELETE /me/formats/{id}` → `204`.
+- `GET /v1/me/formats` → `{formats:[{id,name,code}]}`, sorted by name.
+- `POST /v1/me/formats` with `{name,code}` → `201 {id,name,code}`.
+- `PUT /v1/me/formats/{id}` with `{name,code}` → the updated format.
+- `DELETE /v1/me/formats/{id}` → `204`.
 
 Names are trimmed, 1–80 characters, unique per account ignoring case; codes preserve their spacing and contain 1–512 UTF-8 bytes. Neither field allows control characters. An account can save 256 formats; duplicate names return `409`. Another account cannot list, edit or remove them. Apply a saved format by copying its `code` to a cell's `num_fmt` style. Editing or deleting the saved entry does not change cells that already use it. The web custom number, currency and date dialogs can save named formats; the number-format menu offers the saved library and its management dialog.
 
@@ -557,9 +557,9 @@ Excel exports include native checkbox controls, supported inline dropdown valida
 
 ### Sharing selected tabs
 
-Sheet invites (`POST /sheets/{id}/sharing`) accept `tab_ids: [1, 3]` to share only those stable tab IDs, or `null`/omitted to share every tab, including future tabs. A selected list must be nonempty and contain current tabs. Folder grants continue to cover whole sheets.
+Sheet invites (`POST /v1/sheets/{id}/sharing`) accept `tab_ids: [1, 3]` to share only those stable tab IDs, or `null`/omitted to share every tab, including future tabs. A selected list must be nonempty and contain current tabs. Folder grants continue to cover whole sheets.
 
-`PATCH /sheets/{id}/sharing/{account}` accepts `role`, `tab_ids`, or both. Omitted fields stay unchanged; explicit `tab_ids: null` restores all-tab access. Pending email invitations retain their scope when accepted. Reinviting an address updates its scope. `PUT /sheets/{id}/public` accepts the same `tab_ids` field, with omission preserving the current scope. Sharing answers include scoped members' and invitations' `tab_ids` and the public link's `tab_ids`.
+`PATCH /v1/sheets/{id}/sharing/{account}` accepts `role`, `tab_ids`, or both. Omitted fields stay unchanged; explicit `tab_ids: null` restores all-tab access. Pending email invitations retain their scope when accepted. Reinviting an address updates its scope. `PUT /v1/sheets/{id}/public` accepts the same `tab_ids` field, with omission preserving the current scope. Sharing answers include scoped members' and invitations' `tab_ids` and the public link's `tab_ids`.
 
 An explicit direct tab selection limits that account even if a folder or public link also grants access. Without a direct membership, folder members retain full access and link-only readers receive the public link's selection. Owners always retain all tabs. Tab selections do not automatically include tabs added later. A deleted selected tab is unavailable; restoring that same stable ID restores its grant.
 

@@ -60,13 +60,13 @@ def main():
             raise RuntimeError("Catalog request failed or returned invalid JSON.") from None
 
     basic = base64.b64encode(f"{app}:{secret}".encode()).decode()
-    issued = call(accounts, "/proofs/app-verification", "Basic " + basic,
+    issued = call(accounts, "/v1/proofs/app-verification", "Basic " + basic,
                   {"receiving_app": audience, "scopes": ["types.manage"], "access_ttl_seconds": 60},
                   "calc-ting-types-" + str(uuid.uuid4()))
     if issued.get("receiving_app") != audience or issued.get("issuing_app") != app or "types.manage" not in issued.get("scopes", []) or not issued.get("proof_token"):
         raise RuntimeError("Accounts did not return a matching types.manage proof.")
     bearer = "Bearer " + issued["proof_token"]
-    path = "/apps/" + urllib.parse.quote(app, safe="") + "/types"
+    path = "/v1/apps/" + urllib.parse.quote(app, safe="") + "/types"
     existing = {entry["type"]: entry for entry in call(ting, path, bearer)["items"]}
     catalog = json.loads((ROOT / "deploy/ting-types.json").read_text())
     for entry in catalog:

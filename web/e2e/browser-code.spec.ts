@@ -20,7 +20,7 @@ async function enterCommand(page: Page, code: string) {
 test("JavaScript previews in the browser and saves literal table results with rerunnable provenance", async ({ browser }) => {
   const { context, page, sheet } = await openCommands(browser);
   await expect(page.getByRole("combobox", { name: "Language", exact: true })).toHaveCount(0);
-  const seeded = await page.request.post(`/api/sheets/${sheet}/edits`, { headers: sameOrigin(), data: { base_version: 0, edits: [{ type: "set", tab: 1, at: "A1", rows: [["Region", "Amount"], ["East", "12"], ["West", "24"]] }] } });
+  const seeded = await page.request.post(`/api/v1/sheets/${sheet}/edits`, { headers: sameOrigin(), data: { base_version: 0, edits: [{ type: "set", tab: 1, at: "A1", rows: [["Region", "Amount"], ["East", "12"], ["West", "24"]] }] } });
   expect(seeded.ok()).toBe(true);
   let commits = 0;
   page.on("request", request => { if (request.url().endsWith(`/sheets/${sheet}/run`)) commits++; });
@@ -34,12 +34,12 @@ test("JavaScript previews in the browser and saves literal table results with re
   await page.getByRole("button", { name: "Run command", exact: true }).click();
   await expect(page.getByRole("tab", { name: /Browser result/ })).toHaveAttribute("aria-selected", "true");
   expect(commits).toBe(1);
-  const tabsResponse = await page.request.get(`/api/sheets/${sheet}/tabs`);
+  const tabsResponse = await page.request.get(`/api/v1/sheets/${sheet}/tabs`);
   const tabs = (await tabsResponse.json()).tabs as Array<{ id: number; name: string; code: { language: string; code: string } | null }>;
   const result = tabs.find(tab => tab.name === "Browser result")!;
   expect(result.code?.language).toBe("javascript");
   expect(result.code?.code).toContain("calc.values");
-  const cellsResponse = await page.request.get(`/api/sheets/${sheet}/tabs/${result.id}/cells?range=A1:B2&format=values`);
+  const cellsResponse = await page.request.get(`/api/v1/sheets/${sheet}/tabs/${result.id}/cells?range=A1:B2&format=values`);
   expect((await cellsResponse.json()).values).toEqual([["Count", "Literal"], [3, "=1+1"]]);
   await page.getByRole("button", { name: "Rerun this tab", exact: true }).click();
   await expect.poll(() => commits).toBe(2);

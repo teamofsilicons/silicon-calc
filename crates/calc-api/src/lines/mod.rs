@@ -351,7 +351,7 @@ pub async fn resolve_tab_accounts(state: &AppState, tabs: &mut Value) {
     view::resolve_tab_accounts(state, tabs).await
 }
 
-/// Contract: the main line's version and tabs (docs/API.md `Tab`) for `GET /sheets/{id}`.
+/// Contract: the main line's version and tabs (docs/API.md `Tab`) for `GET /v1/sheets/{id}`.
 pub async fn sheet_tabs(state: &AppState, sheet_id: &str) -> ApiResult<(i64, Vec<Value>)> {
     let line = state
         .lines

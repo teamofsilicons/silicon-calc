@@ -394,7 +394,7 @@ impl TokenSource for SessionProvider {
 pub async fn revoke(accounts_backend_url: &str, app_id: &str, token: &str) -> CliResult<()> {
     let base = silicon_calc_client::endpoints::address("The Silicon Accounts address saved with the sign-in", accounts_backend_url)
         .map_err(|e| CliError::new("revoke_failed", e, "It can be ended on the account site under Apps."))?;
-    let url = format!("{base}/oauth/revoke");
+    let url = format!("{base}/v1/oauth/revoke");
     let hint = if token.starts_with("sar_") { "refresh_token" } else { "access_token" };
     // No redirects: the token goes to this backend only.
     let http = reqwest::Client::builder()

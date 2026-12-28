@@ -1292,7 +1292,7 @@ async fn create_copy(
 // Routes on a thread or a comment
 // ------------------------------------------------------------------------------------------------
 
-/// `GET /comments/{id}`: a thread by its id (or by the id of a comment in it), for `calc comments show`.
+/// `GET /v1/comments/{id}`: a thread by its id (or by the id of a comment in it), for `calc comments show`.
 async fn get_thread(
     State(state): State<AppState>,
     MaybeCaller(caller): MaybeCaller,
