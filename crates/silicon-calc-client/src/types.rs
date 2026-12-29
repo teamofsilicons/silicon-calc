@@ -868,18 +868,13 @@ impl Item {
 }
 
 /// How a member has their role.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Via {
     /// Invited to the item itself.
+    #[default]
     Direct,
     /// Through a folder it is in.
     Folder(Folder),
-}
-
-impl Default for Via {
-    fn default() -> Self {
-        Self::Direct
-    }
 }
 
 impl Serialize for Via {

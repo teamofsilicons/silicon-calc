@@ -556,9 +556,10 @@ fn protection(wb: &Workbook, op: &Op, ctx: &Ctx) -> ApiResult<()> {
             continue;
         }
         if let Some(t) = op_tab(o)
-            && let Some(p) = wb.protections.iter().find(|p| {
-                p.tab == t && p.area.is_none() && !p.editors.iter().any(|e| *e == ctx.author)
-            })
+            && let Some(p) = wb
+                .protections
+                .iter()
+                .find(|p| p.tab == t && p.area.is_none() && !p.editors.contains(&ctx.author))
         {
             return Err(protected(wb, p));
         }

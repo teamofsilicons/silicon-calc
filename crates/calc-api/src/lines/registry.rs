@@ -47,12 +47,19 @@ pub(crate) struct StateCache {
 
 /// Roughly how much memory a workbook takes.
 pub(crate) fn approx_bytes(wb: &Workbook) -> u64 {
-    wb.tabs.iter().map(|t| t.rows.len() as u64 * t.cols.len().max(1) as u64 * 12 + 4096).sum::<u64>() + 4096
+    wb.tabs
+        .iter()
+        .map(|t| t.rows.len() as u64 * t.cols.len().max(1) as u64 * 12 + 4096)
+        .sum::<u64>()
+        + 4096
 }
 
 impl StateCache {
     pub(crate) fn get(&mut self, line: &str, version: i64) -> Option<Arc<Workbook>> {
-        let i = self.entries.iter().position(|((l, v), _, _)| l == line && *v == version)?;
+        let i = self
+            .entries
+            .iter()
+            .position(|((l, v), _, _)| l == line && *v == version)?;
         let e = self.entries.remove(i)?;
         let wb = e.1.clone();
         self.entries.push_back(e);
@@ -60,7 +67,12 @@ impl StateCache {
     }
 
     /// The cached state of `line` nearest below or at `version` and at or above `floor`.
-    pub(crate) fn nearest(&self, line: &str, version: i64, floor: i64) -> Option<(i64, Arc<Workbook>)> {
+    pub(crate) fn nearest(
+        &self,
+        line: &str,
+        version: i64,
+        floor: i64,
+    ) -> Option<(i64, Arc<Workbook>)> {
         self.entries
             .iter()
             .filter(|((l, v), _, _)| l == line && *v <= version && *v >= floor)
@@ -70,10 +82,16 @@ impl StateCache {
 
     pub(crate) fn put(&mut self, line: &str, version: i64, wb: Arc<Workbook>) {
         let size = approx_bytes(&wb);
-        if size > STATE_MAX_BYTES || self.entries.iter().any(|((l, v), _, _)| l == line && *v == version) {
+        if size > STATE_MAX_BYTES
+            || self
+                .entries
+                .iter()
+                .any(|((l, v), _, _)| l == line && *v == version)
+        {
             return;
         }
-        self.entries.push_back(((line.to_owned(), version), wb, size));
+        self.entries
+            .push_back(((line.to_owned(), version), wb, size));
         self.bytes += size;
         while self.bytes > STATES_BYTES {
             match self.entries.pop_front() {
@@ -100,7 +118,11 @@ pub(crate) struct Inner {
 
 impl Default for Inner {
     fn default() -> Self {
-        Self { slots: Mutex::new(HashMap::new()), states: Mutex::new(StateCache::default()), epoch: Instant::now() }
+        Self {
+            slots: Mutex::new(HashMap::new()),
+            states: Mutex::new(StateCache::default()),
+            epoch: Instant::now(),
+        }
     }
 }
 
@@ -115,7 +137,11 @@ pub(crate) struct LineState {
 
 impl LineState {
     pub fn new(wb: Workbook, version: i64) -> Self {
-        Self { wb, version, used: Mutex::new(HashMap::new()) }
+        Self {
+            wb,
+            version,
+            used: Mutex::new(HashMap::new()),
+        }
     }
 
     /// The used area of a tab (cached).
@@ -189,7 +215,8 @@ impl Shared {
     }
 
     pub(crate) fn touch(&self) {
-        self.touched.store(self.epoch.elapsed().as_millis() as u64, Ordering::Relaxed);
+        self.touched
+            .store(self.epoch.elapsed().as_millis() as u64, Ordering::Relaxed);
     }
 
     pub(crate) fn idle_for(&self) -> Duration {
@@ -198,7 +225,10 @@ impl Shared {
     }
 
     /// Runs `f` on the line's state on a blocking thread, while no change is being written into it.
-    pub(crate) async fn read<R: Send + 'static>(&self, f: impl FnOnce(&LineState) -> R + Send + 'static) -> ApiResult<R> {
+    pub(crate) async fn read<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&LineState) -> R + Send + 'static,
+    ) -> ApiResult<R> {
         self.touch();
         let guard = self.state.clone().read_owned().await;
         tokio::task::spawn_blocking(move || f(&guard))
@@ -210,7 +240,9 @@ impl Shared {
     pub(crate) async fn run(&self, job: task::Job) -> ApiResult<ApplyOutcome> {
         self.touch();
         let (tx, rx) = oneshot::channel();
-        self.cmds.send(task::Cmd::Job(Box::new(job), tx)).map_err(|_| closed())?;
+        self.cmds
+            .send(task::Cmd::Job(Box::new(job), tx))
+            .map_err(|_| closed())?;
         rx.await.map_err(|_| closed())?
     }
 
@@ -224,14 +256,24 @@ impl Shared {
     ) -> ApiResult<ApplyOutcome> {
         self.touch();
         let (tx, rx) = oneshot::channel();
-        self.cmds.send(task::Cmd::Undo { author, redo, base_version, client_id, reply: tx }).map_err(|_| closed())?;
+        self.cmds
+            .send(task::Cmd::Undo {
+                author,
+                redo,
+                base_version,
+                client_id,
+                reply: tx,
+            })
+            .map_err(|_| closed())?;
         rx.await.map_err(|_| closed())?
     }
 
     /// Writes a snapshot of the line now and waits for it; answers its version.
     pub(crate) async fn snapshot(&self) -> ApiResult<i64> {
         let (tx, rx) = oneshot::channel();
-        self.cmds.send(task::Cmd::Snapshot(tx)).map_err(|_| closed())?;
+        self.cmds
+            .send(task::Cmd::Snapshot(tx))
+            .map_err(|_| closed())?;
         rx.await.map_err(|_| closed())?
     }
 
@@ -243,7 +285,8 @@ impl Shared {
             let mut recent = self.recent.lock().expect("recent lock");
             recent.0.push_back((version, Arc::new(v.clone()), size));
             recent.1 += size;
-            while recent.0.len() > RECENT_EVENTS || (recent.1 > RECENT_BYTES && recent.0.len() > 1) {
+            while recent.0.len() > RECENT_EVENTS || (recent.1 > RECENT_BYTES && recent.0.len() > 1)
+            {
                 if let Some((_, _, s)) = recent.0.pop_front() {
                     recent.1 = recent.1.saturating_sub(s);
                 }
@@ -262,8 +305,12 @@ impl Shared {
         if first > since + 1 {
             return None;
         }
-        let out: Vec<Arc<Value>> =
-            recent.0.iter().filter(|(v, _, _)| *v > since && *v <= head).map(|(_, e, _)| e.clone()).collect();
+        let out: Vec<Arc<Value>> = recent
+            .0
+            .iter()
+            .filter(|(v, _, _)| *v > since && *v <= head)
+            .map(|(_, e, _)| e.clone())
+            .collect();
         // Every version must be there (a change that failed to save is never published).
         (out.len() as i64 == head - since).then_some(out)
     }
@@ -280,14 +327,26 @@ fn closed() -> ApiError {
 pub(crate) async fn open(reg: &Registry, state: &AppState, line_id: &str) -> ApiResult<LineHandle> {
     for _ in 0..3 {
         let handle = open_here(reg, state, line_id).await?;
-        let Some(head) = sqlx::query_scalar::<_, i64>("select head from lines where id = $1").bind(line_id).fetch_optional(&state.db).await? else {
-            return Err(ApiError::not_found(if line_id.starts_with("main:") { "This sheet" } else { "This copy" }));
+        let Some(head) = sqlx::query_scalar::<_, i64>("select head from lines where id = $1")
+            .bind(line_id)
+            .fetch_optional(&state.db)
+            .await?
+        else {
+            return Err(ApiError::not_found(if line_id.starts_with("main:") {
+                "This sheet"
+            } else {
+                "This copy"
+            }));
         };
         if head <= handle.version() {
             return Ok(handle);
         }
         let (tx, rx) = oneshot::channel();
-        if handle.shared.cmds.send(task::Cmd::CatchUp(head, Some(tx))).is_ok()
+        if handle
+            .shared
+            .cmds
+            .send(task::Cmd::CatchUp(head, Some(tx)))
+            .is_ok()
             && let Ok(caught_up) = rx.await
         {
             caught_up?;
@@ -380,12 +439,21 @@ pub(crate) async fn shutdown(reg: &Registry) {
     let mut waits = Vec::new();
     for (id, tx) in open_senders(reg) {
         let (rtx, rrx) = oneshot::channel();
-        if tx.send(task::Cmd::Stop { save: true, reply: Some(rtx) }).is_ok() {
+        if tx
+            .send(task::Cmd::Stop {
+                save: true,
+                reply: Some(rtx),
+            })
+            .is_ok()
+        {
             waits.push((id, rrx));
         }
     }
     for (id, rx) in waits {
-        if tokio::time::timeout(Duration::from_secs(120), rx).await.is_err() {
+        if tokio::time::timeout(Duration::from_secs(120), rx)
+            .await
+            .is_err()
+        {
             tracing::warn!(line = %id, "saving a line on shutdown took too long");
         }
     }
@@ -415,9 +483,19 @@ pub(crate) async fn discard(reg: &Registry, line_id: &str) {
             _ => return,
         }
     };
-    reg.inner.states.lock().expect("states lock").forget(line_id);
+    reg.inner
+        .states
+        .lock()
+        .expect("states lock")
+        .forget(line_id);
     let (rtx, rrx) = oneshot::channel();
-    if tx.send(task::Cmd::Stop { save: false, reply: Some(rtx) }).is_ok() {
+    if tx
+        .send(task::Cmd::Stop {
+            save: false,
+            reply: Some(rtx),
+        })
+        .is_ok()
+    {
         let _ = rrx.await;
     }
 }
@@ -428,9 +506,12 @@ pub(crate) fn spawn_maintenance(state: AppState) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(5));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        for round in 0u64.. {
+        let mut round = 0;
+        loop {
             tick.tick().await;
-            if round % 3 == 0 {
+            let third = round == 0;
+            round = (round + 1) % 3;
+            if third {
                 for (_, tx) in open_senders(&state.lines) {
                     let _ = tx.send(task::Cmd::Tick);
                 }
@@ -438,13 +519,26 @@ pub(crate) fn spawn_maintenance(state: AppState) {
                     tracing::warn!(error = %e.message, "cleaning up failed; the next round tries again");
                 }
             }
-            let watched: Vec<String> = open_lines(&state.lines).into_iter().filter(|id| super::watched(&state, id).is_some()).collect();
+            let watched: Vec<String> = open_lines(&state.lines)
+                .into_iter()
+                .filter(|id| super::watched(&state, id).is_some())
+                .collect();
             if watched.is_empty() {
                 continue;
             }
-            match sqlx::query_as::<_, (String, i64)>("select id, head from lines where id = any($1)").bind(&watched).fetch_all(&state.db).await {
-                Ok(heads) => heads.iter().for_each(|(id, head)| super::catch_up_watched(&state, id, *head)),
-                Err(e) => tracing::warn!(error = %e, "checking the open lines failed; the next round tries again"),
+            match sqlx::query_as::<_, (String, i64)>(
+                "select id, head from lines where id = any($1)",
+            )
+            .bind(&watched)
+            .fetch_all(&state.db)
+            .await
+            {
+                Ok(heads) => heads
+                    .iter()
+                    .for_each(|(id, head)| super::catch_up_watched(&state, id, *head)),
+                Err(e) => {
+                    tracing::warn!(error = %e, "checking the open lines failed; the next round tries again")
+                }
             }
         }
     });

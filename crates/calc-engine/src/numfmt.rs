@@ -13,11 +13,13 @@ pub fn format_value(v: &Value, code: Option<&str>) -> (String, Option<&'static s
         Value::Text(s) => {
             // A text section (the fourth) or @ formats text.
             let sections = split_sections(code);
-            if let Some(sec) = sections.get(3).or_else(|| sections.iter().find(|s| s.contains('@'))) {
-                if sec.contains('@') {
-                    let (body, color) = take_color(sec);
-                    return (render_literal_with(body, s), color);
-                }
+            if let Some(sec) = sections
+                .get(3)
+                .or_else(|| sections.iter().find(|s| s.contains('@')))
+                && sec.contains('@')
+            {
+                let (body, color) = take_color(sec);
+                return (render_literal_with(body, s), color);
             }
             (s.to_string(), None)
         }
@@ -28,7 +30,12 @@ pub fn format_value(v: &Value, code: Option<&str>) -> (String, Option<&'static s
 /// True when a format code shows dates or times.
 pub fn is_date_format(code: &str) -> bool {
     let first = split_sections(code).into_iter().next().unwrap_or_default();
-    if ["[h]", "[hh]", "[m]", "[mm]", "[s]", "[ss]"].iter().any(|tag| first.to_ascii_lowercase().contains(tag)) { return true; }
+    if ["[h]", "[hh]", "[m]", "[mm]", "[s]", "[ss]"]
+        .iter()
+        .any(|tag| first.to_ascii_lowercase().contains(tag))
+    {
+        return true;
+    }
     let mut in_quote = false;
     let mut prev_backslash = false;
     let mut in_bracket = false;
@@ -42,7 +49,11 @@ pub fn is_date_format(code: &str) -> bool {
             '"' => in_quote = !in_quote,
             '[' if !in_quote => in_bracket = true,
             ']' if !in_quote => in_bracket = false,
-            'y' | 'Y' | 'd' | 'D' | 'h' | 'H' | 's' | 'S' | 'm' | 'M' if !in_quote && !in_bracket => return true,
+            'y' | 'Y' | 'd' | 'D' | 'h' | 'H' | 's' | 'S' | 'm' | 'M'
+                if !in_quote && !in_bracket =>
+            {
+                return true;
+            }
             _ => {}
         }
     }
@@ -96,12 +107,20 @@ fn take_color(sec: &str) -> (&str, Option<&'static str>) {
         };
         if known.is_some() {
             color = known;
-        } else if lower.starts_with('$') || lower.starts_with('h') || lower.starts_with('m') || lower.starts_with('s') {
+        } else if lower.starts_with('$')
+            || lower.starts_with('h')
+            || lower.starts_with('m')
+            || lower.starts_with('s')
+        {
             // [$-409] locale tags are dropped; [h] elapsed time stays in the body.
             if !lower.starts_with('$') {
                 break;
             }
-        } else if !(lower.starts_with('<') || lower.starts_with('>') || lower.starts_with('=') || lower.starts_with("color")) {
+        } else if !(lower.starts_with('<')
+            || lower.starts_with('>')
+            || lower.starts_with('=')
+            || lower.starts_with("color"))
+        {
             break;
         }
         s = &rest[end + 1..];
@@ -154,7 +173,15 @@ pub fn format_number(n: f64, code: &str) -> (String, Option<&'static str>) {
         }
         match chosen {
             Some(s) => (s, false),
-            None => (sections.iter().take(3).find(|s| condition(s).is_none()).cloned().unwrap_or_default(), false),
+            None => (
+                sections
+                    .iter()
+                    .take(3)
+                    .find(|s| condition(s).is_none())
+                    .cloned()
+                    .unwrap_or_default(),
+                false,
+            ),
         }
     } else if n < 0.0 && sections.len() >= 2 {
         (sections[1].clone(), true)
@@ -168,7 +195,9 @@ pub fn format_number(n: f64, code: &str) -> (String, Option<&'static str>) {
     if body.eq_ignore_ascii_case("general") {
         return (format_general(value), color);
     }
-    if body.is_empty() { return (String::new(), color); }
+    if body.is_empty() {
+        return (String::new(), color);
+    }
     if is_date_format(body) {
         return (format_date(value, body), color);
     }
@@ -183,7 +212,10 @@ fn indian_grouping(section: &str) -> bool {
         if let Some(currency) = rest[..end].strip_prefix('$')
             && let Some((_, locale)) = currency.split_once('-')
         {
-            return matches!(locale.to_ascii_lowercase().as_str(), "en-in" | "hi-in" | "4009" | "439");
+            return matches!(
+                locale.to_ascii_lowercase().as_str(),
+                "en-in" | "hi-in" | "4009" | "439"
+            );
         }
         remaining = &rest[end + 1..];
     }
@@ -192,10 +224,22 @@ fn indian_grouping(section: &str) -> bool {
 
 fn digit_groups(pattern: &str, indian: bool) -> Option<(usize, usize)> {
     let groups: Vec<_> = pattern.split(',').collect();
-    if groups.len() < 2 { return None; }
-    let width = |part: &str| part.chars().filter(|c| matches!(c, '0' | '#' | '?')).count();
+    if groups.len() < 2 {
+        return None;
+    }
+    let width = |part: &str| {
+        part.chars()
+            .filter(|c| matches!(c, '0' | '#' | '?'))
+            .count()
+    };
     let primary = width(groups[groups.len() - 1]).max(1);
-    let secondary = if groups.len() > 2 { width(groups[groups.len() - 2]).max(1) } else if indian { 2 } else { primary };
+    let secondary = if groups.len() > 2 {
+        width(groups[groups.len() - 2]).max(1)
+    } else if indian {
+        2
+    } else {
+        primary
+    };
     Some((primary, secondary))
 }
 
@@ -233,7 +277,9 @@ fn render_literal_with(body: &str, text: &str) -> String {
 }
 
 fn format_numeric(n: f64, body: &str, indian: bool) -> String {
-    if let Some(fraction) = format_fraction(n, body) { return fraction; }
+    if let Some(fraction) = format_fraction(n, body) {
+        return fraction;
+    }
     // Split the body into the numeric pattern and the literal text around it.
     let mut pattern = String::new();
     let mut prefix = String::new();
@@ -330,15 +376,32 @@ fn format_numeric(n: f64, body: &str, indian: bool) -> String {
         let exp_part = &pattern[epos + 1..];
         let decimals = mant.split_once('.').map(|(_, f)| f.len()).unwrap_or(0);
         let exp_digits = exp_part.trim_start_matches(['+', '-']).len().max(1);
-        let mut exp = if v == 0.0 { 0 } else { v.log10().floor() as i32 };
+        let mut exp = if v == 0.0 {
+            0
+        } else {
+            v.log10().floor() as i32
+        };
         let mut m = if v == 0.0 { 0.0 } else { v / 10f64.powi(exp) };
         let rounded: f64 = format!("{:.*}", decimals, m).parse().unwrap_or(m);
         if rounded >= 10.0 {
             exp += 1;
             m = v / 10f64.powi(exp);
         }
-        let sign = if exp < 0 { "-" } else if exp_part.starts_with('+') { "+" } else { "" };
-        format!("{:.*}E{}{:0width$}", decimals, m, sign, exp.abs(), width = exp_digits)
+        let sign = if exp < 0 {
+            "-"
+        } else if exp_part.starts_with('+') {
+            "+"
+        } else {
+            ""
+        };
+        format!(
+            "{:.*}E{}{:0width$}",
+            decimals,
+            m,
+            sign,
+            exp.abs(),
+            width = exp_digits
+        )
     } else {
         let (int_pat, frac_pat) = match pattern.split_once('.') {
             Some((a, b)) => (a.to_owned(), b.to_owned()),
@@ -357,14 +420,26 @@ fn format_numeric(n: f64, body: &str, indian: bool) -> String {
         while frac.len() > min_dec && frac.ends_with('0') {
             frac.pop();
         }
-        let padding = frac_pat.chars().skip(frac.len()).filter(|&c| c == '?').count();
+        let padding = frac_pat
+            .chars()
+            .skip(frac.len())
+            .filter(|&c| c == '?')
+            .count();
         frac.push_str(&" ".repeat(padding));
         let min_int = int_pat.chars().filter(|&c| c == '0').count();
-        let mut int_digits = if int_s == "0" && min_int == 0 { String::new() } else { int_s };
+        let mut int_digits = if int_s == "0" && min_int == 0 {
+            String::new()
+        } else {
+            int_s
+        };
         while int_digits.len() < min_int {
             int_digits.insert(0, '0');
         }
-        let spaces = int_pat.chars().filter(|&c| c == '?').count().saturating_sub(int_digits.len());
+        let spaces = int_pat
+            .chars()
+            .filter(|&c| c == '?')
+            .count()
+            .saturating_sub(int_digits.len());
         if let Some((primary, secondary)) = grouping {
             let mut g = String::new();
             for (i, ch) in int_digits.chars().enumerate() {
@@ -394,17 +469,27 @@ fn format_numeric(n: f64, body: &str, indian: bool) -> String {
 fn format_fraction(n: f64, body: &str) -> Option<String> {
     let slash = body.find('/')?;
     let before = &body[..slash];
-    let num_start = before.rfind(|c: char| !matches!(c, '0' | '#' | '?')).map_or(0, |i| i + 1);
-    if num_start == before.len() { return None; }
-    let den_end = body[slash + 1..].find(|c: char| !matches!(c, '0'..='9' | '#' | '?')).map_or(body.len(), |i| slash + 1 + i);
+    let num_start = before
+        .rfind(|c: char| !matches!(c, '0' | '#' | '?'))
+        .map_or(0, |i| i + 1);
+    if num_start == before.len() {
+        return None;
+    }
+    let den_end = body[slash + 1..]
+        .find(|c: char| !matches!(c, '0'..='9' | '#' | '?'))
+        .map_or(body.len(), |i| slash + 1 + i);
     let denominator = &body[slash + 1..den_end];
-    if denominator.is_empty() { return None; }
+    if denominator.is_empty() {
+        return None;
+    }
     let first = body[..num_start].find(['0', '#', '?']).unwrap_or(num_start);
     let mixed = first < num_start;
     let prefix = render_literal_with(&body[..first], "");
     let suffix = render_literal_with(&body[den_end..], "");
     let abs = n.abs();
-    if !abs.is_finite() || abs > 1e12 { return None; }
+    if !abs.is_finite() || abs > 1e12 {
+        return None;
+    }
     let mut whole = if mixed { abs.floor() as u64 } else { 0 };
     let value = if mixed { abs.fract() } else { abs };
     let fixed = denominator.parse::<u64>().ok().filter(|&v| v > 0);
@@ -418,30 +503,58 @@ fn format_fraction(n: f64, body: &str) -> Option<String> {
         loop {
             let a = x.floor() as u64;
             let q2 = q0.saturating_add(a.saturating_mul(q1));
-            if q2 > limit { break; }
+            if q2 > limit {
+                break;
+            }
             let p2 = p0.saturating_add(a.saturating_mul(p1));
             (p0, q0, p1, q1) = (p1, q1, p2, q2);
             let rem = x - a as f64;
-            if rem.abs() < 1e-12 { break; }
+            if rem.abs() < 1e-12 {
+                break;
+            }
             x = 1.0 / rem;
         }
-        if q1 == 0 { (value.round() as u64, 1) } else {
-            let k = (limit - q0) / q1;
+        if let Some(k) = limit.saturating_sub(q0).checked_div(q1) {
             let (p, q) = (p0 + k * p1, q0 + k * q1);
-            if q > 0 && (p as f64 / q as f64 - value).abs() < (p1 as f64 / q1 as f64 - value).abs() { (p, q) } else { (p1, q1) }
+            if q > 0 && (p as f64 / q as f64 - value).abs() < (p1 as f64 / q1 as f64 - value).abs()
+            {
+                (p, q)
+            } else {
+                (p1, q1)
+            }
+        } else {
+            (value.round() as u64, 1)
         }
     };
-    if mixed && numerator >= divisor { whole += numerator / divisor; numerator %= divisor; }
+    if mixed && numerator >= divisor {
+        whole += numerator / divisor;
+        numerator %= divisor;
+    }
     let digits = if mixed {
-        if numerator == 0 { whole.to_string() }
-        else if whole == 0 { format!("{numerator}/{divisor}") }
-        else { format!("{whole} {numerator}/{divisor}") }
-    } else { format!("{numerator}/{divisor}") };
-    Some(format!("{}{prefix}{digits}{suffix}", if n < 0.0 && (whole > 0 || numerator > 0) { "-" } else { "" }))
+        if numerator == 0 {
+            whole.to_string()
+        } else if whole == 0 {
+            format!("{numerator}/{divisor}")
+        } else {
+            format!("{whole} {numerator}/{divisor}")
+        }
+    } else {
+        format!("{numerator}/{divisor}")
+    };
+    Some(format!(
+        "{}{prefix}{digits}{suffix}",
+        if n < 0.0 && (whole > 0 || numerator > 0) {
+            "-"
+        } else {
+            ""
+        }
+    ))
 }
 
 fn format_date(serial: f64, body: &str) -> String {
-    if serial < 0.0 && body.contains('[') { return format!("-{}", format_date(-serial, body)); }
+    if serial < 0.0 && body.contains('[') {
+        return format!("-{}", format_date(-serial, body));
+    }
     let Some((y, mo, d)) = ymd_from_serial(serial) else {
         return "#".repeat(8);
     };
@@ -500,8 +613,15 @@ fn format_date(serial: f64, body: &str) -> String {
             }
             '[' => {
                 // [h] elapsed hours, [mm] elapsed minutes
-                let end = chars[i..].iter().position(|&x| x == ']').map(|p| i + p).unwrap_or(chars.len() - 1);
-                let tag: String = chars[i + 1..end].iter().collect::<String>().to_ascii_lowercase();
+                let end = chars[i..]
+                    .iter()
+                    .position(|&x| x == ']')
+                    .map(|p| i + p)
+                    .unwrap_or(chars.len() - 1);
+                let tag: String = chars[i + 1..end]
+                    .iter()
+                    .collect::<String>()
+                    .to_ascii_lowercase();
                 let total_secs = (serial * 86400.0).round() as i64;
                 match tag.chars().next() {
                     Some('h') => out.push_str(&format!("{:0w$}", total_secs / 3600, w = tag.len())),
@@ -526,7 +646,11 @@ fn format_date(serial: f64, body: &str) -> String {
                 let n = run(i, 'm');
                 let minutes = (last_was_hour || next_is_seconds(i + n)) && n <= 2;
                 if minutes {
-                    out.push_str(&if n == 1 { mi.to_string() } else { format!("{mi:02}") });
+                    out.push_str(&if n == 1 {
+                        mi.to_string()
+                    } else {
+                        format!("{mi:02}")
+                    });
                 } else {
                     match n {
                         1 => out.push_str(&mo.to_string()),
@@ -552,13 +676,21 @@ fn format_date(serial: f64, body: &str) -> String {
             }
             'h' => {
                 let n = run(i, 'h');
-                out.push_str(&if n == 1 { h.to_string() } else { format!("{h:02}") });
+                out.push_str(&if n == 1 {
+                    h.to_string()
+                } else {
+                    format!("{h:02}")
+                });
                 i += n;
                 last_was_hour = true;
             }
             's' => {
                 let n = run(i, 's');
-                out.push_str(&if n == 1 { s.to_string() } else { format!("{s:02}") });
+                out.push_str(&if n == 1 {
+                    s.to_string()
+                } else {
+                    format!("{s:02}")
+                });
                 i += n;
                 // .0, .00 fractional seconds
                 if i < chars.len() && chars[i] == '.' {
@@ -643,6 +775,9 @@ mod tests {
 
     #[test]
     fn text_section() {
-        assert_eq!(format_value(&Value::from("x"), Some("0;0;0;\"[\"@\"]\"")).0, "[x]");
+        assert_eq!(
+            format_value(&Value::from("x"), Some("0;0;0;\"[\"@\"]\"")).0,
+            "[x]"
+        );
     }
 }

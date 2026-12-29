@@ -30,7 +30,13 @@ pub struct Account {
 impl Account {
     /// What to show for an account Accounts no longer knows.
     pub fn unknown(uuid: Uuid) -> Self {
-        Self { uuid, id: String::new(), kind: "carbon".into(), display_name: "Deleted account".into(), pfp_url: String::new() }
+        Self {
+            uuid,
+            id: String::new(),
+            kind: "carbon".into(),
+            display_name: "Deleted account".into(),
+            pfp_url: String::new(),
+        }
     }
 }
 
@@ -69,7 +75,12 @@ fn accounts_unreachable() -> ApiError {
 }
 
 impl Accounts {
-    pub fn new(backend_url: &str, app_id: &str, app_secret: &str, allow_http: bool) -> anyhow::Result<Self> {
+    pub fn new(
+        backend_url: &str,
+        app_id: &str,
+        app_secret: &str,
+        allow_http: bool,
+    ) -> anyhow::Result<Self> {
         let client = AccountsClient::builder()
             .base_url(backend_url)
             .allow_insecure_http(allow_http)
@@ -81,9 +92,16 @@ impl Accounts {
             app_id: app_id.to_owned(),
             app_secret: Arc::from(app_secret),
             issuer: Arc::default(),
-            jwks: Arc::new(RwLock::new(Jw { jwks: None, fetched: None })),
-            cache: Arc::new(Mutex::new(lru::LruCache::new(NonZeroUsize::new(20_000).expect("non-zero")))),
-            by_id: Arc::new(Mutex::new(lru::LruCache::new(NonZeroUsize::new(20_000).expect("non-zero")))),
+            jwks: Arc::new(RwLock::new(Jw {
+                jwks: None,
+                fetched: None,
+            })),
+            cache: Arc::new(Mutex::new(lru::LruCache::new(
+                NonZeroUsize::new(20_000).expect("non-zero"),
+            ))),
+            by_id: Arc::new(Mutex::new(lru::LruCache::new(
+                NonZeroUsize::new(20_000).expect("non-zero"),
+            ))),
         })
     }
 
@@ -125,10 +143,11 @@ impl Accounts {
             if let (Some(k), false) = (&j.jwks, force) {
                 return Ok(k.clone());
             }
-            if force && j.fetched.is_some_and(|t| t.elapsed() < JWKS_MIN_REFRESH) {
-                if let Some(k) = &j.jwks {
-                    return Ok(k.clone());
-                }
+            if force
+                && j.fetched.is_some_and(|t| t.elapsed() < JWKS_MIN_REFRESH)
+                && let Some(k) = &j.jwks
+            {
+                return Ok(k.clone());
             }
         }
         let fresh = self.client.jwks().await.map_err(|e| {
@@ -143,23 +162,33 @@ impl Accounts {
 
     /// Checks an access token: signature, expiry, audience (`calc`) and issuer.
     pub async fn verify(&self, token: &str) -> ApiResult<TokenAccount> {
-        let app = self.client.as_app(self.app_id.clone(), self.app_secret.to_string());
+        let app = self
+            .client
+            .as_app(self.app_id.clone(), self.app_secret.to_string());
         let mut jwks = self.jwks(false).await?;
-        let mut options = silicon_accounts_client::VerifyOptions::for_app(&self.app_id).with_issuer(self.issuer().await?);
+        let mut options = silicon_accounts_client::VerifyOptions::for_app(&self.app_id)
+            .with_issuer(self.issuer().await?);
         options.leeway_seconds = 0;
         let claims = match silicon_accounts_client::verify_access_token(&jwks, token, &options) {
             Ok(c) => c,
             Err(_) => {
                 // A key rotation shows up as an unknown key: fetch the keys once more.
                 jwks = self.jwks(true).await?;
-                silicon_accounts_client::verify_access_token(&jwks, token, &options).map_err(|_| ApiError::signed_out())?
+                silicon_accounts_client::verify_access_token(&jwks, token, &options)
+                    .map_err(|_| ApiError::signed_out())?
             }
         };
-        let live = app.introspect(token).await.map_err(|_| ApiError::unavailable(
-            "Silicon Accounts could not check this sign-in.", "Retry when Accounts is available."))?;
-        if !live.active || live.token_type.as_deref() != Some("access_token")
+        let live = app.introspect(token).await.map_err(|_| {
+            ApiError::unavailable(
+                "Silicon Accounts could not check this sign-in.",
+                "Retry when Accounts is available.",
+            )
+        })?;
+        if !live.active
+            || live.token_type.as_deref() != Some("access_token")
             || live.client_id.as_deref() != Some(self.app_id.as_str())
-            || live.sub.as_deref() != Some(claims.sub.as_str()) {
+            || live.sub.as_deref() != Some(claims.sub.as_str())
+        {
             return Err(ApiError::signed_out());
         }
         let uuid = Uuid::parse_str(&claims.sub).map_err(|_| ApiError::signed_out())?;
@@ -167,7 +196,11 @@ impl Accounts {
             Some(AccountKind::Silicon) => "silicon",
             _ => "carbon",
         };
-        Ok(TokenAccount { uuid, id: claims.id.unwrap_or_default(), kind: kind.to_owned() })
+        Ok(TokenAccount {
+            uuid,
+            id: claims.id.unwrap_or_default(),
+            kind: kind.to_owned(),
+        })
     }
 
     /// An account by uuid (cached for five minutes).
@@ -177,13 +210,19 @@ impl Accounts {
         {
             return a;
         }
-        let app = self.client.as_app(self.app_id.clone(), self.app_secret.to_string());
+        let app = self
+            .client
+            .as_app(self.app_id.clone(), self.app_secret.to_string());
         match app.lookup(&uuid.to_string()).await {
             Ok(s) => {
                 let a = Account {
                     uuid,
                     id: s.id,
-                    kind: if matches!(s.kind, AccountKind::Silicon) { "silicon".into() } else { "carbon".into() },
+                    kind: if matches!(s.kind, AccountKind::Silicon) {
+                        "silicon".into()
+                    } else {
+                        "carbon".into()
+                    },
                     display_name: s.display_name,
                     pfp_url: s.pfp_url,
                 };
@@ -234,7 +273,10 @@ impl Accounts {
     pub async fn by_public_id(&self, id: &str) -> ApiResult<Option<Account>> {
         let key = id.trim().to_ascii_lowercase();
         if !(key.starts_with("c:") || key.starts_with("si:")) {
-            return Err(ApiError::invalid_field("id", format!("{id} is not an account id; ids look like c:ada or si:analyst.")));
+            return Err(ApiError::invalid_field(
+                "id",
+                format!("{id} is not an account id; ids look like c:ada or si:analyst."),
+            ));
         }
         let cached = self.by_id.lock().await.get(&key).copied();
         if let Some((u, t)) = cached
@@ -242,14 +284,22 @@ impl Accounts {
         {
             return Ok(Some(self.get(u).await));
         }
-        let app = self.client.as_app(self.app_id.clone(), self.app_secret.to_string());
+        let app = self
+            .client
+            .as_app(self.app_id.clone(), self.app_secret.to_string());
         match app.lookup_by_id(&key).await {
             Ok(s) => {
-                let Ok(uuid) = Uuid::parse_str(&s.uuid) else { return Ok(None) };
+                let Ok(uuid) = Uuid::parse_str(&s.uuid) else {
+                    return Ok(None);
+                };
                 let a = Account {
                     uuid,
                     id: s.id,
-                    kind: if matches!(s.kind, AccountKind::Silicon) { "silicon".into() } else { "carbon".into() },
+                    kind: if matches!(s.kind, AccountKind::Silicon) {
+                        "silicon".into()
+                    } else {
+                        "carbon".into()
+                    },
                     display_name: s.display_name,
                     pfp_url: s.pfp_url,
                 };
@@ -259,15 +309,24 @@ impl Accounts {
             Err(e) if e.is_not_found() => Ok(None),
             Err(e) => {
                 tracing::warn!(error = %e, id = %key, "account lookup by id failed");
-                Err(ApiError::unavailable("Silicon Calc can't look accounts up in Silicon Accounts right now.", "Try again in a moment."))
+                Err(ApiError::unavailable(
+                    "Silicon Calc can't look accounts up in Silicon Accounts right now.",
+                    "Try again in a moment.",
+                ))
             }
         }
     }
 
     async fn remember(&self, a: &Account) {
-        self.cache.lock().await.put(a.uuid, (a.clone(), Instant::now()));
+        self.cache
+            .lock()
+            .await
+            .put(a.uuid, (a.clone(), Instant::now()));
         if !a.id.is_empty() {
-            self.by_id.lock().await.put(a.id.to_ascii_lowercase(), (a.uuid, Instant::now()));
+            self.by_id
+                .lock()
+                .await
+                .put(a.id.to_ascii_lowercase(), (a.uuid, Instant::now()));
         }
     }
 }

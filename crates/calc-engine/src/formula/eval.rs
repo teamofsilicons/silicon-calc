@@ -6,10 +6,7 @@
 
 use std::sync::Arc;
 
-use super::{
-    ast::*,
-    functions,
-};
+use super::{ast::*, functions};
 use crate::{
     addr::{MAX_COLS, MAX_ROWS, Rect},
     style::Style,
@@ -43,8 +40,19 @@ impl Kind {
 
 /// What evaluation reads from.
 pub trait Grid {
-    fn has_javascript(&self, _name: &str) -> bool { false }
-    fn javascript(&self, _name: &str, _tab: TabId, _row: u32, _col: u32, _args: Vec<serde_json::Value>) -> Res { Res::err(ErrorKind::Name) }
+    fn has_javascript(&self, _name: &str) -> bool {
+        false
+    }
+    fn javascript(
+        &self,
+        _name: &str,
+        _tab: TabId,
+        _row: u32,
+        _col: u32,
+        _args: Vec<serde_json::Value>,
+    ) -> Res {
+        Res::err(ErrorKind::Name)
+    }
     fn value(&self, tab: TabId, row: u32, col: u32) -> Value;
     /// How many rows and columns the tab has ids for (everything beyond is empty), or None when it doesn't exist.
     fn extent(&self, tab: TabId) -> Option<(u32, u32)>;
@@ -126,13 +134,20 @@ const CACHE_ENTRIES: usize = 32;
 
 impl Default for LookupCache {
     fn default() -> Self {
-        Self { entries: std::sync::Mutex::new(Vec::new()), len: std::sync::atomic::AtomicUsize::new(0) }
+        Self {
+            entries: std::sync::Mutex::new(Vec::new()),
+            len: std::sync::atomic::AtomicUsize::new(0),
+        }
     }
 }
 
 impl std::fmt::Debug for LookupCache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "LookupCache({} entries)", self.len.load(std::sync::atomic::Ordering::Relaxed))
+        write!(
+            f,
+            "LookupCache({} entries)",
+            self.len.load(std::sync::atomic::Ordering::Relaxed)
+        )
     }
 }
 
@@ -143,18 +158,24 @@ impl LookupCache {
             return None;
         }
         let entries = self.entries.lock().ok()?;
-        entries.iter().find(|e| e.area == *area && e.kind == kind).map(|e| e.data.clone())
+        entries
+            .iter()
+            .find(|e| e.area == *area && e.kind == kind)
+            .map(|e| e.data.clone())
     }
 
     /// Keeps `data` for `area` under `kind`, replacing what was there.
     pub fn put(&self, area: Area, kind: u8, data: Arc<dyn std::any::Any + Send + Sync>) {
-        let Ok(mut entries) = self.entries.lock() else { return };
+        let Ok(mut entries) = self.entries.lock() else {
+            return;
+        };
         entries.retain(|e| !(e.area == area && e.kind == kind));
         if entries.len() >= CACHE_ENTRIES {
             entries.remove(0);
         }
         entries.push(CacheEntry { area, kind, data });
-        self.len.store(entries.len(), std::sync::atomic::Ordering::Relaxed);
+        self.len
+            .store(entries.len(), std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Drops every entry whose range holds one of these cells of `tab`.
@@ -162,12 +183,20 @@ impl LookupCache {
         if cells.is_empty() || self.len.load(std::sync::atomic::Ordering::Relaxed) == 0 {
             return;
         }
-        let Ok(mut entries) = self.entries.lock() else { return };
+        let Ok(mut entries) = self.entries.lock() else {
+            return;
+        };
         entries.retain(|e| {
             e.area.tab != tab
-                || !cells.iter().any(|&(r, c)| r >= e.area.rect.r1 && r <= e.area.rect.r2 && c >= e.area.rect.c1 && c <= e.area.rect.c2)
+                || !cells.iter().any(|&(r, c)| {
+                    r >= e.area.rect.r1
+                        && r <= e.area.rect.r2
+                        && c >= e.area.rect.c1
+                        && c <= e.area.rect.c2
+                })
         });
-        self.len.store(entries.len(), std::sync::atomic::Ordering::Relaxed);
+        self.len
+            .store(entries.len(), std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn clear(&self) {
@@ -211,22 +240,36 @@ impl Array {
     }
 
     pub fn filled(rows: u32, cols: u32, v: Value) -> Self {
-        Self { rows, cols, data: vec![v; rows as usize * cols as usize] }
+        Self {
+            rows,
+            cols,
+            data: vec![v; rows as usize * cols as usize],
+        }
     }
 
     pub fn column(values: Vec<Value>) -> Self {
-        Self { rows: values.len() as u32, cols: 1, data: values }
+        Self {
+            rows: values.len() as u32,
+            cols: 1,
+            data: values,
+        }
     }
 
     pub fn row(values: Vec<Value>) -> Self {
-        Self { rows: 1, cols: values.len() as u32, data: values }
+        Self {
+            rows: 1,
+            cols: values.len() as u32,
+            data: values,
+        }
     }
 
     pub fn get(&self, r: u32, c: u32) -> &Value {
         // Single rows and columns broadcast.
         let r = if self.rows == 1 { 0 } else { r };
         let c = if self.cols == 1 { 0 } else { c };
-        self.data.get((r * self.cols + c) as usize).unwrap_or(&Value::Error(ErrorKind::NA))
+        self.data
+            .get((r * self.cols + c) as usize)
+            .unwrap_or(&Value::Error(ErrorKind::NA))
     }
 }
 
@@ -272,7 +315,11 @@ impl Res {
     }
 
     pub fn num(n: f64) -> Self {
-        if n.is_finite() { Self::V(Value::Number(n)) } else { Self::err(ErrorKind::Num) }
+        if n.is_finite() {
+            Self::V(Value::Number(n))
+        } else {
+            Self::err(ErrorKind::Num)
+        }
     }
 
     pub fn as_error(&self) -> Option<ErrorKind> {
@@ -340,7 +387,11 @@ pub fn number_text(n: f64) -> String {
 }
 
 fn trim_zeros(s: &str) -> String {
-    if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_owned() } else { s.to_owned() }
+    if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        s.to_owned()
+    }
 }
 
 /// Excel's rule for a value used where text is expected (`=A1&"x"`), with numbers written to 15 digits.
@@ -353,7 +404,11 @@ pub fn text_of(v: &Value) -> Result<Arc<str>, ErrorKind> {
 
 /// LET and LAMBDA names are case-insensitive, and Excel files write them with an `_xlpm.` prefix.
 fn plain_name(n: &str) -> &str {
-    if n.len() > 6 && n[..6].eq_ignore_ascii_case("_xlpm.") { &n[6..] } else { n }
+    if n.len() > 6 && n[..6].eq_ignore_ascii_case("_xlpm.") {
+        &n[6..]
+    } else {
+        n
+    }
 }
 
 pub struct Ctx<'g> {
@@ -371,13 +426,22 @@ const MAX_DEPTH: u32 = 400;
 
 impl<'g> Ctx<'g> {
     pub fn new(grid: &'g dyn Grid, tab: TabId, row: u32, col: u32) -> Self {
-        Self { grid, tab, row, col, missing: Vec::new(), scopes: Vec::new(), depth: 0 }
+        Self {
+            grid,
+            tab,
+            row,
+            col,
+            missing: Vec::new(),
+            scopes: Vec::new(),
+            depth: 0,
+        }
     }
 
     /// Reads one cell's value, noting it when its formula is not recalculated yet.
     pub fn cell(&mut self, tab: TabId, row: u32, col: u32) -> Value {
         let before = self.missing.len();
-        self.grid.pending(tab, &Rect::new(row, col, row, col), &mut self.missing);
+        self.grid
+            .pending(tab, &Rect::new(row, col, row, col), &mut self.missing);
         if self.missing.len() > before {
             return Value::Empty;
         }
@@ -418,7 +482,9 @@ impl<'g> Ctx<'g> {
             }
             Res::R(area) => {
                 let total = area.rect.rows() as u64 * area.rect.cols() as u64;
-                let Some(r) = self.live_rect(area) else { return total };
+                let Some(r) = self.live_rect(area) else {
+                    return total;
+                };
                 let grid = self.grid;
                 grid.visit(area.tab, &r, &mut |_, _, v| {
                     f(v);
@@ -445,7 +511,9 @@ impl<'g> Ctx<'g> {
         match res {
             Res::R(area) => {
                 let total = area.rect.rows() as u64 * area.rect.cols() as u64;
-                let Some(r) = self.live_rect(area) else { return total };
+                let Some(r) = self.live_rect(area) else {
+                    return total;
+                };
                 let grid = self.grid;
                 grid.visit_kinds(area.tab, &r, &mut |_, _, k| {
                     f(k);
@@ -472,8 +540,16 @@ impl<'g> Ctx<'g> {
             return (rows, cols);
         }
         let (er, ec) = self.grid.extent(area.tab).unwrap_or((0, 0));
-        let rr = if area.rect.r2 == MAX_ROWS - 1 { er.saturating_sub(area.rect.r1).min(rows) } else { rows };
-        let cc = if area.rect.c2 == MAX_COLS - 1 { ec.saturating_sub(area.rect.c1).min(cols) } else { cols };
+        let rr = if area.rect.r2 == MAX_ROWS - 1 {
+            er.saturating_sub(area.rect.r1).min(rows)
+        } else {
+            rows
+        };
+        let cc = if area.rect.c2 == MAX_COLS - 1 {
+            ec.saturating_sub(area.rect.c1).min(cols)
+        } else {
+            cols
+        };
         (rr, cc)
     }
 
@@ -494,7 +570,12 @@ impl<'g> Ctx<'g> {
                 if cells > 0 {
                     let wanted = Area {
                         tab: area.tab,
-                        rect: Rect::new(area.rect.r1, area.rect.c1, area.rect.r1 + rows - 1, area.rect.c1 + cols - 1),
+                        rect: Rect::new(
+                            area.rect.r1,
+                            area.rect.c1,
+                            area.rect.r1 + rows - 1,
+                            area.rect.c1 + cols - 1,
+                        ),
                     };
                     if let Some(live) = self.live_rect(&wanted) {
                         let (r1, c1, w) = (area.rect.r1, area.rect.c1, cols as usize);
@@ -519,7 +600,11 @@ impl<'g> Ctx<'g> {
     pub fn to_scalar(&mut self, r: Res) -> Value {
         match r {
             Res::V(v) => v,
-            Res::A(a) => a.data.first().cloned().unwrap_or(Value::Error(ErrorKind::Calc)),
+            Res::A(a) => a
+                .data
+                .first()
+                .cloned()
+                .unwrap_or(Value::Error(ErrorKind::Calc)),
             Res::L(_) => Value::Error(ErrorKind::Calc),
             Res::M(_) => Value::Error(ErrorKind::Value),
             Res::R(area) => {
@@ -552,12 +637,23 @@ impl<'g> Ctx<'g> {
 
     fn resolve_cell(&self, c: &CellRef) -> Result<Area, ErrorKind> {
         let tab = c.tab.unwrap_or(self.tab);
-        let row = c.row.resolve(self.row).filter(|&r| r < MAX_ROWS).ok_or(ErrorKind::Ref)?;
-        let col = c.col.resolve(self.col).filter(|&c| c < MAX_COLS).ok_or(ErrorKind::Ref)?;
+        let row = c
+            .row
+            .resolve(self.row)
+            .filter(|&r| r < MAX_ROWS)
+            .ok_or(ErrorKind::Ref)?;
+        let col = c
+            .col
+            .resolve(self.col)
+            .filter(|&c| c < MAX_COLS)
+            .ok_or(ErrorKind::Ref)?;
         if self.grid.extent(tab).is_none() {
             return Err(ErrorKind::Ref);
         }
-        Ok(Area { tab, rect: Rect::new(row, col, row, col) })
+        Ok(Area {
+            tab,
+            rect: Rect::new(row, col, row, col),
+        })
     }
 
     pub fn resolve_range(&self, r: &RangeRef) -> Result<Area, ErrorKind> {
@@ -567,23 +663,38 @@ impl<'g> Ctx<'g> {
         }
         let (r1, r2) = match r.rows {
             Some((a, b)) => (
-                a.resolve(self.row).filter(|&x| x < MAX_ROWS).ok_or(ErrorKind::Ref)?,
-                b.resolve(self.row).filter(|&x| x < MAX_ROWS).ok_or(ErrorKind::Ref)?,
+                a.resolve(self.row)
+                    .filter(|&x| x < MAX_ROWS)
+                    .ok_or(ErrorKind::Ref)?,
+                b.resolve(self.row)
+                    .filter(|&x| x < MAX_ROWS)
+                    .ok_or(ErrorKind::Ref)?,
             ),
             None => (0, MAX_ROWS - 1),
         };
         let (c1, c2) = match r.cols {
             Some((a, b)) => (
-                a.resolve(self.col).filter(|&x| x < MAX_COLS).ok_or(ErrorKind::Ref)?,
-                b.resolve(self.col).filter(|&x| x < MAX_COLS).ok_or(ErrorKind::Ref)?,
+                a.resolve(self.col)
+                    .filter(|&x| x < MAX_COLS)
+                    .ok_or(ErrorKind::Ref)?,
+                b.resolve(self.col)
+                    .filter(|&x| x < MAX_COLS)
+                    .ok_or(ErrorKind::Ref)?,
             ),
             None => (0, MAX_COLS - 1),
         };
-        Ok(Area { tab, rect: Rect::new(r1, c1, r2, c2) })
+        Ok(Area {
+            tab,
+            rect: Rect::new(r1, c1, r2, c2),
+        })
     }
 
     pub fn bind(&mut self, name: Arc<str>, value: Res) {
-        self.scopes.push(Binding { name, value, omitted: false });
+        self.scopes.push(Binding {
+            name,
+            value,
+            omitted: false,
+        });
     }
 
     pub fn unbind(&mut self, n: usize) {
@@ -593,7 +704,11 @@ impl<'g> Ctx<'g> {
 
     /// Binds a LAMBDA parameter that the call left out.
     pub fn bind_omitted(&mut self, name: Arc<str>) {
-        self.scopes.push(Binding { name, value: Res::V(Value::Empty), omitted: true });
+        self.scopes.push(Binding {
+            name,
+            value: Res::V(Value::Empty),
+            omitted: true,
+        });
     }
 
     /// The innermost LET name or LAMBDA parameter called `name`.
@@ -602,7 +717,10 @@ impl<'g> Ctx<'g> {
             return None;
         }
         let name = plain_name(name);
-        self.scopes.iter().rev().find(|b| plain_name(&b.name).eq_ignore_ascii_case(name))
+        self.scopes
+            .iter()
+            .rev()
+            .find(|b| plain_name(&b.name).eq_ignore_ascii_case(name))
     }
 
     /// The names in scope (what a LAMBDA written here captures).
@@ -659,7 +777,11 @@ impl<'g> Ctx<'g> {
                 match a {
                     Some(v) => {
                         let n = hidden_name(i);
-                        self.scopes.push(Binding { name: n.clone(), value: v, omitted: false });
+                        self.scopes.push(Binding {
+                            name: n.clone(),
+                            value: v,
+                            omitted: false,
+                        });
                         exprs.push(Expr::Name(n));
                     }
                     None => exprs.push(Expr::Missing),
@@ -678,8 +800,16 @@ impl<'g> Ctx<'g> {
         let mut args = args.into_iter();
         for p in &lam.params {
             match args.next().flatten() {
-                Some(v) => scope.push(Binding { name: p.clone(), value: v, omitted: false }),
-                None => scope.push(Binding { name: p.clone(), value: Res::V(Value::Empty), omitted: true }),
+                Some(v) => scope.push(Binding {
+                    name: p.clone(),
+                    value: v,
+                    omitted: false,
+                }),
+                None => scope.push(Binding {
+                    name: p.clone(),
+                    value: Res::V(Value::Empty),
+                    omitted: true,
+                }),
             }
         }
         let saved = std::mem::replace(&mut self.scopes, scope);
@@ -731,7 +861,10 @@ impl<'g> Ctx<'g> {
                         return Res::V(Value::Empty);
                     }
                     match self.grid.spill_extent(a.tab, r, col) {
-                        Some((h, w)) => Res::R(Area { tab: a.tab, rect: Rect::new(r, col, r + h - 1, col + w - 1) }),
+                        Some((h, w)) => Res::R(Area {
+                            tab: a.tab,
+                            rect: Rect::new(r, col, r + h - 1, col + w - 1),
+                        }),
                         None => Res::err(ErrorKind::Ref),
                     }
                 }
@@ -802,10 +935,15 @@ impl<'g> Ctx<'g> {
             Expr::Binary(BinaryOp::Intersect, a, b) => {
                 let (ra, rb) = (self.eval(a), self.eval(b));
                 match (ra, rb) {
-                    (Res::R(x), Res::R(y)) if x.tab == y.tab => match x.rect.intersection(&y.rect) {
-                        Some(r) => Res::R(Area { tab: x.tab, rect: r }),
-                        None => Res::err(ErrorKind::Null),
-                    },
+                    (Res::R(x), Res::R(y)) if x.tab == y.tab => {
+                        match x.rect.intersection(&y.rect) {
+                            Some(r) => Res::R(Area {
+                                tab: x.tab,
+                                rect: r,
+                            }),
+                            None => Res::err(ErrorKind::Null),
+                        }
+                    }
                     _ => Res::err(ErrorKind::Value),
                 }
             }
@@ -818,7 +956,10 @@ impl<'g> Ctx<'g> {
             Expr::Call(name, args) => functions::call(self, name, args),
             Expr::Invoke(callee, args) => match self.eval(callee) {
                 Res::L(lam) => {
-                    let vals = args.iter().map(|a| (!matches!(a, Expr::Missing)).then(|| self.eval(a))).collect();
+                    let vals = args
+                        .iter()
+                        .map(|a| (!matches!(a, Expr::Missing)).then(|| self.eval(a)))
+                        .collect();
                     self.call_lambda(&lam, vals)
                 }
                 Res::V(Value::Error(e)) => Res::err(e),
@@ -851,7 +992,11 @@ impl<'g> Ctx<'g> {
             }
             other => {
                 let arr = self.to_array(&other);
-                Res::A(Arc::new(Array::new(arr.rows, arr.cols, arr.data.iter().map(f).collect())))
+                Res::A(Arc::new(Array::new(
+                    arr.rows,
+                    arr.cols,
+                    arr.data.iter().map(f).collect(),
+                )))
             }
         }
     }
@@ -890,12 +1035,25 @@ impl<'g> Ctx<'g> {
 
 fn hidden_name(i: usize) -> Arc<str> {
     static NAMES: std::sync::OnceLock<Vec<Arc<str>>> = std::sync::OnceLock::new();
-    let names = NAMES.get_or_init(|| (0..16).map(|i| Arc::from(format!("\u{1}{i}").as_str())).collect());
-    names.get(i).cloned().unwrap_or_else(|| Arc::from(format!("\u{1}{i}").as_str()))
+    let names = NAMES.get_or_init(|| {
+        (0..16)
+            .map(|i| Arc::from(format!("\u{1}{i}").as_str()))
+            .collect()
+    });
+    names
+        .get(i)
+        .cloned()
+        .unwrap_or_else(|| Arc::from(format!("\u{1}{i}").as_str()))
 }
 
 pub fn broadcast_dim(a: u32, b: u32) -> u32 {
-    if a == 1 { b } else if b == 1 { a } else { a.max(b) }
+    if a == 1 {
+        b
+    } else if b == 1 {
+        a
+    } else {
+        a.max(b)
+    }
 }
 
 pub fn binary(op: BinaryOp, x: &Value, y: &Value) -> Value {
@@ -930,7 +1088,11 @@ pub fn binary(op: BinaryOp, x: &Value, y: &Value) -> Value {
                     a.powf(b)
                 }
             };
-            if r.is_finite() { Value::Number(r) } else { Value::Error(ErrorKind::Num) }
+            if r.is_finite() {
+                Value::Number(r)
+            } else {
+                Value::Error(ErrorKind::Num)
+            }
         }
         Concat => {
             let a = match text_of(x) {

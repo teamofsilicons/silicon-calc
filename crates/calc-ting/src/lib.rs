@@ -107,7 +107,14 @@ const FINAL_REFUSALS: [&str; 9] = [
 ];
 
 /// Refusals of the proof itself: a new proof may be accepted.
-const PROOF_REFUSALS: [&str; 6] = ["invalid_proof", "proof_expired", "expired_proof", "unauthorized", "invalid_token", "missing_scope"];
+const PROOF_REFUSALS: [&str; 6] = [
+    "invalid_proof",
+    "proof_expired",
+    "expired_proof",
+    "unauthorized",
+    "invalid_token",
+    "missing_scope",
+];
 
 impl Error {
     /// Whether sending the same ting again later may succeed.
@@ -203,7 +210,9 @@ fn is_loopback(url: &Url) -> bool {
 /// `https://ting.example` → `wss://ting.example/v1/ws?protocol=v1` (a path on the origin is kept in front).
 fn websocket_url(ting_url: &str, allow_http: bool) -> Result<Url, Error> {
     let mut url = Url::parse(ting_url.trim()).map_err(|e| {
-        Error::Invalid(format!("Silicon Ting's URL '{ting_url}' is not a URL ({e}); give its full https address."))
+        Error::Invalid(format!(
+            "Silicon Ting's URL '{ting_url}' is not a URL ({e}); give its full https address."
+        ))
     })?;
     let secure = match url.scheme() {
         "https" | "wss" => true,
@@ -220,10 +229,16 @@ fn websocket_url(ting_url: &str, allow_http: bool) -> Result<Url, Error> {
         )));
     }
     if url.host().is_none() {
-        return Err(Error::Invalid(format!("Silicon Ting's URL '{ting_url}' has no host.")));
+        return Err(Error::Invalid(format!(
+            "Silicon Ting's URL '{ting_url}' has no host."
+        )));
     }
     url.set_scheme(if secure { "wss" } else { "ws" })
-        .map_err(|()| Error::Invalid(format!("Silicon Ting's URL '{ting_url}' can't be turned into a WebSocket URL.")))?;
+        .map_err(|()| {
+            Error::Invalid(format!(
+                "Silicon Ting's URL '{ting_url}' can't be turned into a WebSocket URL."
+            ))
+        })?;
     let base = url.path().trim_end_matches('/').to_owned();
     url.set_path(&format!("{base}/v1/ws"));
     url.set_query(Some("protocol=v1"));
@@ -234,11 +249,13 @@ fn websocket_url(ting_url: &str, allow_http: bool) -> Result<Url, Error> {
 fn tls_config() -> Result<Arc<rustls::ClientConfig>, Error> {
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .with_safe_default_protocol_versions()
-        .map_err(|e| Error::Invalid(format!("TLS for Silicon Ting can't be set up: {e}")))?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|e| Error::Invalid(format!("TLS for Silicon Ting can't be set up: {e}")))?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
     Ok(Arc::new(config))
 }
 
@@ -250,27 +267,44 @@ impl Publisher {
     /// Like [`Publisher::new`], with other timeouts.
     pub fn with_options(cfg: Config, options: Options) -> Result<Self, Error> {
         if cfg.app_id.trim().is_empty() {
-            return Err(Error::Invalid("Calc's app id is empty; it is the app id at Silicon Accounts (calc).".into()));
+            return Err(Error::Invalid(
+                "Calc's app id is empty; it is the app id at Silicon Accounts (calc).".into(),
+            ));
         }
         if cfg.app_secret.trim().is_empty() {
-            return Err(Error::Invalid("Calc's app secret is empty; Calc's proof for Ting is issued with it (sa_app_…).".into()));
+            return Err(Error::Invalid(
+                "Calc's app secret is empty; Calc's proof for Ting is issued with it (sa_app_…)."
+                    .into(),
+            ));
         }
         let ting_app = cfg.ting_app_id.trim();
-        if ting_app.is_empty() || ting_app.contains(',') || ting_app.chars().any(char::is_whitespace) {
+        if ting_app.is_empty()
+            || ting_app.contains(',')
+            || ting_app.chars().any(char::is_whitespace)
+        {
             return Err(Error::Invalid(format!(
                 "Ting's app id '{}' must name exactly one app (ting): the receiving app of Calc's proof.",
                 cfg.ting_app_id
             )));
         }
         let ws_url = websocket_url(&cfg.ting_url, cfg.allow_http)?;
-        let tls = if ws_url.scheme() == "wss" { Some(tls_config()?) } else { None };
+        let tls = if ws_url.scheme() == "wss" {
+            Some(tls_config()?)
+        } else {
+            None
+        };
         let accounts = AccountsClient::builder()
             .base_url(cfg.accounts_api_url.trim())
             .allow_insecure_http(cfg.allow_http)
             .user_agent("silicon-calc-ting")
             .timeout(options.request_timeout)
             .build()
-            .map_err(|e| Error::Invalid(format!("Silicon Accounts' API URL '{}' can't be used: {e}", cfg.accounts_api_url)))?;
+            .map_err(|e| {
+                Error::Invalid(format!(
+                    "Silicon Accounts' API URL '{}' can't be used: {e}",
+                    cfg.accounts_api_url
+                ))
+            })?;
         Ok(Self {
             inner: Arc::new(Inner {
                 cfg,
@@ -335,10 +369,15 @@ fn is_type_part(s: &str) -> bool {
 /// Checks a ting the way Ting will, so a ting that can never be accepted fails here ([`Error::Invalid`]).
 fn prepare(body: &Value) -> Result<Prepared, Error> {
     let Some(obj) = body.as_object() else {
-        return Err(Error::Invalid("A ting is a JSON object: {\"type\", \"for\", \"key\", \"data\", \"metadata\"}.".into()));
+        return Err(Error::Invalid(
+            "A ting is a JSON object: {\"type\", \"for\", \"key\", \"data\", \"metadata\"}.".into(),
+        ));
     };
     for k in obj.keys() {
-        if !matches!(k.as_str(), "type" | "for" | "key" | "data" | "metadata" | "delivery" | "from" | "session_id") {
+        if !matches!(
+            k.as_str(),
+            "type" | "for" | "key" | "data" | "metadata" | "delivery" | "from" | "session_id"
+        ) {
             return Err(Error::Invalid(format!(
                 "A ting has no field \"{k}\"; its fields are type, for, session_id, from, key, data, metadata and delivery."
             )));
@@ -346,26 +385,39 @@ fn prepare(body: &Value) -> Result<Prepared, Error> {
     }
     let kind = obj.get("type").and_then(Value::as_str).unwrap_or_default();
     let parts: Vec<&str> = kind.split('.').collect();
-    if kind.len() > 255 || parts.len() != 2 || !is_type_part(parts[0]) || parts[1].is_empty() || !parts[1].bytes().all(|b| b.is_ascii_alphanumeric()) {
+    if kind.len() > 255
+        || parts.len() != 2
+        || !is_type_part(parts[0])
+        || parts[1].is_empty()
+        || !parts[1].bytes().all(|b| b.is_ascii_alphanumeric())
+    {
         return Err(Error::Invalid(format!(
             "\"{kind}\" is not a ting type: a type is {{app}}.{{tingid}}, like calc.mentionReceived; tingid contains only ASCII letters and digits."
         )));
     }
     let recipient = obj.get("for").and_then(Value::as_str).unwrap_or_default();
-    if !is_uuid(recipient) && !(recipient.is_empty() && obj.get("for").is_none() && obj.get("session_id").is_some()) {
+    if !is_uuid(recipient)
+        && !(recipient.is_empty() && obj.get("for").is_none() && obj.get("session_id").is_some())
+    {
         return Err(Error::Invalid(format!(
             "The ting's \"for\" is '{recipient}', not an account uuid; a ting names its recipient by Silicon Accounts uuid."
         )));
     }
-    if let Some(session) = obj.get("session_id") {
-        if session.as_str().is_none_or(|s| s.is_empty() || s.len() > 255 || s.chars().any(char::is_control)) {
-            return Err(Error::Invalid("The ting's session_id must be 1–255 bytes without control characters.".into()));
-        }
+    if let Some(session) = obj.get("session_id")
+        && session
+            .as_str()
+            .is_none_or(|s| s.is_empty() || s.len() > 255 || s.chars().any(char::is_control))
+    {
+        return Err(Error::Invalid(
+            "The ting's session_id must be 1–255 bytes without control characters.".into(),
+        ));
     }
-    if let Some(sender) = obj.get("from").filter(|v| !v.is_null()) {
-        if sender.as_str().is_none_or(|s| !is_uuid(s)) {
-            return Err(Error::Invalid("The ting's from must be an account UUID.".into()));
-        }
+    if let Some(sender) = obj.get("from").filter(|v| !v.is_null())
+        && sender.as_str().is_none_or(|s| !is_uuid(s))
+    {
+        return Err(Error::Invalid(
+            "The ting's from must be an account UUID.".into(),
+        ));
     }
     let key = obj.get("key").and_then(Value::as_str).unwrap_or_default();
     if key.is_empty() || key.len() > MAX_KEY_BYTES || key.chars().any(char::is_control) {
@@ -375,22 +427,35 @@ fn prepare(body: &Value) -> Result<Prepared, Error> {
         )));
     }
     if !obj.get("data").is_some_and(Value::is_object) {
-        return Err(Error::Invalid("The ting's data must be a JSON object.".into()));
+        return Err(Error::Invalid(
+            "The ting's data must be a JSON object.".into(),
+        ));
     }
     if obj.get("metadata").is_some_and(|m| !m.is_object()) {
-        return Err(Error::Invalid("The ting's metadata must be a JSON object.".into()));
+        return Err(Error::Invalid(
+            "The ting's metadata must be a JSON object.".into(),
+        ));
     }
-    if obj.get("delivery").is_some_and(|d| d.as_str() != Some("required")) {
-        return Err(Error::Invalid("The ting's delivery may only be \"required\".".into()));
+    if obj
+        .get("delivery")
+        .is_some_and(|d| d.as_str() != Some("required"))
+    {
+        return Err(Error::Invalid(
+            "The ting's delivery may only be \"required\".".into(),
+        ));
     }
-    let text = serde_json::to_string(body).map_err(|e| Error::Invalid(format!("The ting can't be written as JSON: {e}")))?;
+    let text = serde_json::to_string(body)
+        .map_err(|e| Error::Invalid(format!("The ting can't be written as JSON: {e}")))?;
     if text.len() > MAX_BODY_BYTES {
         return Err(Error::Invalid(format!(
             "The ting is {} bytes; Ting takes at most {MAX_BODY_BYTES}. Send less in its data.",
             text.len()
         )));
     }
-    Ok(Prepared { text, key: key.to_owned() })
+    Ok(Prepared {
+        text,
+        key: key.to_owned(),
+    })
 }
 
 impl Inner {
@@ -402,7 +467,9 @@ impl Inner {
         {
             return Ok(p.token.clone());
         }
-        let app = self.accounts.as_app(self.cfg.app_id.trim(), self.cfg.app_secret.trim());
+        let app = self
+            .accounts
+            .as_app(self.cfg.app_id.trim(), self.cfg.app_secret.trim());
         let request = IssueAppVerification {
             receiving_app: self.cfg.ting_app_id.trim().to_owned(),
             scopes: vec![SEND_SCOPE.to_owned()],
@@ -410,12 +477,18 @@ impl Inner {
         };
         // An idempotency key, so a retried request after a lost answer gets the same proof back.
         let key = format!("calc-ting-proof-{}", uuid::Uuid::now_v7());
-        let issued = timeout(self.options.request_timeout, app.issue_app_verification(&request, Some(&key)))
-            .await
-            .map_err(|_| {
-                Error::Authority(format!("Silicon Accounts did not answer within {} s.", self.options.request_timeout.as_secs()))
-            })?
-            .map_err(|e| Error::Authority(e.to_string()))?;
+        let issued = timeout(
+            self.options.request_timeout,
+            app.issue_app_verification(&request, Some(&key)),
+        )
+        .await
+        .map_err(|_| {
+            Error::Authority(format!(
+                "Silicon Accounts did not answer within {} s.",
+                self.options.request_timeout.as_secs()
+            ))
+        })?
+        .map_err(|e| Error::Authority(e.to_string()))?;
         if let Some(receiving) = issued.receiving_app.as_deref()
             && receiving != request.receiving_app
         {
@@ -425,22 +498,36 @@ impl Inner {
             )));
         }
         if !issued.scopes.is_empty() && !issued.scopes.iter().any(|s| s == SEND_SCOPE) {
-            return Err(Error::Authority(format!("Silicon Accounts issued the proof without the {SEND_SCOPE} scope.")));
+            return Err(Error::Authority(format!(
+                "Silicon Accounts issued the proof without the {SEND_SCOPE} scope."
+            )));
         }
         let token = issued.proof_token.expose().trim();
         if token.is_empty() {
-            return Err(Error::Authority("Silicon Accounts answered without a proof token.".into()));
+            return Err(Error::Authority(
+                "Silicon Accounts answered without a proof token.".into(),
+            ));
         }
         let lifetime = issued
             .expires_at
             .map(|at| at - OffsetDateTime::now_utc())
             .and_then(|d| Duration::try_from(d).ok())
-            .unwrap_or(Duration::from_secs(u64::from(self.options.proof_ttl_seconds.unwrap_or(1800))));
+            .unwrap_or(Duration::from_secs(u64::from(
+                self.options.proof_ttl_seconds.unwrap_or(1800),
+            )));
         // Replace it shortly before it expires; a short-lived proof is used for half its life.
-        let keep = lifetime.saturating_sub(self.options.proof_refresh_margin).max(lifetime / 2);
+        let keep = lifetime
+            .saturating_sub(self.options.proof_refresh_margin)
+            .max(lifetime / 2);
         let token: Arc<str> = Arc::from(token);
-        *cached = Some(CachedProof { token: token.clone(), replace_at: Instant::now() + keep });
-        tracing::debug!(lifetime_s = lifetime.as_secs(), "issued Calc's proof for Ting");
+        *cached = Some(CachedProof {
+            token: token.clone(),
+            replace_at: Instant::now() + keep,
+        });
+        tracing::debug!(
+            lifetime_s = lifetime.as_secs(),
+            "issued Calc's proof for Ting"
+        );
         Ok(token)
     }
 
@@ -454,14 +541,22 @@ impl Inner {
 
     /// The connection task's queue, starting the task when it isn't running.
     fn driver(&self) -> mpsc::Sender<Job> {
-        let mut guard = self.driver.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self
+            .driver
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(tx) = guard.as_ref()
             && !tx.is_closed()
         {
             return tx.clone();
         }
         let (tx, rx) = mpsc::channel(QUEUE);
-        tokio::spawn(drive(rx, self.ws_url.clone(), self.tls.clone(), self.options.clone()));
+        tokio::spawn(drive(
+            rx,
+            self.ws_url.clone(),
+            self.tls.clone(),
+            self.options.clone(),
+        ));
         *guard = Some(tx.clone());
         tx
     }
@@ -470,11 +565,20 @@ impl Inner {
         let request_id = format!("calc-{}", uuid::Uuid::new_v4().simple());
         let frame = json!({"op": "send", "request_id": request_id, "proof_token": &**proof, "body": ting.text}).to_string();
         if frame.len() > MAX_FRAME_BYTES {
-            return Err(Error::Invalid(format!("The ting is too big to send ({} bytes with its proof).", frame.len())));
+            return Err(Error::Invalid(format!(
+                "The ting is too big to send ({} bytes with its proof).",
+                frame.len()
+            )));
         }
         let deadline = Instant::now() + self.options.request_timeout;
         let (reply, answer) = oneshot::channel();
-        let job = Job { request_id, key: ting.key.clone(), frame, deadline, reply };
+        let job = Job {
+            request_id,
+            key: ting.key.clone(),
+            frame,
+            deadline,
+            reply,
+        };
         let mut job = Some(job);
         for _ in 0..2 {
             let tx = self.driver();
@@ -486,7 +590,9 @@ impl Inner {
             }
         }
         if job.is_some() {
-            return Err(Error::Transport("the publisher's connection task could not be started.".into()));
+            return Err(Error::Transport(
+                "the publisher's connection task could not be started.".into(),
+            ));
         }
         // The task answers by the deadline; the extra second covers a task that died with the job.
         match timeout_at(deadline + Duration::from_secs(1), answer).await {
@@ -498,7 +604,10 @@ impl Inner {
 }
 
 fn too_slow(limit: Duration) -> String {
-    format!("Silicon Ting did not answer within {} s; it may or may not have the ting.", limit.as_secs_f32())
+    format!(
+        "Silicon Ting did not answer within {} s; it may or may not have the ting.",
+        limit.as_secs_f32()
+    )
 }
 
 // ------------------------------------------------------------------------------------------------- connection task
@@ -542,14 +651,23 @@ fn fail_all(inflight: &mut HashMap<String, Job>, error: &Error) {
 /// The delay before connecting again after `failures` failures in a row: 250 ms after a connection that worked,
 /// then 1 s, 2 s, 4 s … up to `max`, each ±20% so publishers don't come back all at once.
 fn backoff(failures: u32, max: Duration) -> Duration {
-    let base = if failures == 0 { Duration::from_millis(250) } else { Duration::from_secs(1u64 << (failures - 1).min(6)) };
+    let base = if failures == 0 {
+        Duration::from_millis(250)
+    } else {
+        Duration::from_secs(1u64 << (failures - 1).min(6))
+    };
     let base = base.min(max);
     let jitter = f64::from(uuid::Uuid::new_v4().as_bytes()[0]) / 255.0; // 0..=1
     base.mul_f64(0.8 + 0.4 * jitter).min(max)
 }
 
 /// Owns the WebSocket: connects when there is something to send, writes sends, matches answers.
-async fn drive(mut jobs: mpsc::Receiver<Job>, ws_url: Url, tls: Option<Arc<rustls::ClientConfig>>, options: Options) {
+async fn drive(
+    mut jobs: mpsc::Receiver<Job>,
+    ws_url: Url,
+    tls: Option<Arc<rustls::ClientConfig>>,
+    options: Options,
+) {
     let mut queue: VecDeque<Job> = VecDeque::new();
     let mut failures: u32 = 0;
     let mut retry_at: Option<Instant> = None;
@@ -587,7 +705,11 @@ async fn drive(mut jobs: mpsc::Receiver<Job>, ws_url: Url, tls: Option<Arc<rustl
                         retry_at = None;
                     }
                     End::Broken { worked } => {
-                        failures = if worked { 0 } else { failures.saturating_add(1) };
+                        failures = if worked {
+                            0
+                        } else {
+                            failures.saturating_add(1)
+                        };
                         retry_at = Some(Instant::now() + backoff(failures, options.max_backoff));
                     }
                 }
@@ -598,7 +720,11 @@ async fn drive(mut jobs: mpsc::Receiver<Job>, ws_url: Url, tls: Option<Arc<rustl
 
 /// Waits for the next connection attempt at `at`, taking new sends meanwhile. A send that can't wait that long fails
 /// now. False when the publisher is gone.
-async fn wait_until(at: Instant, queue: &mut VecDeque<Job>, jobs: &mut mpsc::Receiver<Job>) -> bool {
+async fn wait_until(
+    at: Instant,
+    queue: &mut VecDeque<Job>,
+    jobs: &mut mpsc::Receiver<Job>,
+) -> bool {
     loop {
         let now = Instant::now();
         if now >= at {
@@ -638,35 +764,63 @@ async fn wait_until(at: Instant, queue: &mut VecDeque<Job>, jobs: &mut mpsc::Rec
     }
 }
 
-async fn connect_session(url: &Url, tls: Option<&Arc<rustls::ClientConfig>>, options: &Options) -> Result<(Socket, String), Error> {
-    let config = WebSocketConfig::default().max_message_size(Some(MAX_FRAME_BYTES)).max_frame_size(Some(MAX_FRAME_BYTES));
+async fn connect_session(
+    url: &Url,
+    tls: Option<&Arc<rustls::ClientConfig>>,
+    options: &Options,
+) -> Result<(Socket, String), Error> {
+    let config = WebSocketConfig::default()
+        .max_message_size(Some(MAX_FRAME_BYTES))
+        .max_frame_size(Some(MAX_FRAME_BYTES));
     let connector = Some(match tls {
         Some(cfg) => Connector::Rustls(cfg.clone()),
         None => Connector::Plain,
     });
     let attempt = async {
-        let (mut socket, _) = connect_async_tls_with_config(url.as_str(), Some(config), true, connector)
-            .await
-            .map_err(|e| Error::Transport(format!("opening {url} failed: {e}")))?;
+        let (mut socket, _) =
+            connect_async_tls_with_config(url.as_str(), Some(config), true, connector)
+                .await
+                .map_err(|e| Error::Transport(format!("opening {url} failed: {e}")))?;
         let ready = next_json(&mut socket).await?;
         if ready.get("op").and_then(Value::as_str) != Some("ready")
             || ready.get("protocol").and_then(Value::as_str) != Some("v1")
-            || ready.get("receiver_id").and_then(Value::as_str).is_none_or(str::is_empty)
+            || ready
+                .get("receiver_id")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
         {
             let _ = socket.close(None).await;
-            return Err(Error::Protocol(format!("Ting greeted with {} instead of its v1 ready frame.", clip(&ready.to_string()))));
+            return Err(Error::Protocol(format!(
+                "Ting greeted with {} instead of its v1 ready frame.",
+                clip(&ready.to_string())
+            )));
         }
-        let session = ready.get("session_id").or_else(|| ready.get("receiver_id")).and_then(Value::as_str)
+        let session = ready
+            .get("session_id")
+            .or_else(|| ready.get("receiver_id"))
+            .and_then(Value::as_str)
             .filter(|s| !s.is_empty() && s.len() <= 255 && !s.chars().any(char::is_control))
-            .ok_or_else(|| Error::Protocol("Ting's greeting has no usable session address.".into()))?.to_owned();
+            .ok_or_else(|| {
+                Error::Protocol("Ting's greeting has no usable session address.".into())
+            })?
+            .to_owned();
         Ok((socket, session))
     };
-    timeout(options.connect_timeout, attempt).await.map_err(|_| {
-        Error::Transport(format!("opening {url} took longer than {} s.", options.connect_timeout.as_secs_f32()))
-    })?
+    timeout(options.connect_timeout, attempt)
+        .await
+        .map_err(|_| {
+            Error::Transport(format!(
+                "opening {url} took longer than {} s.",
+                options.connect_timeout.as_secs_f32()
+            ))
+        })?
 }
 
-async fn connect(url: &Url, tls: Option<&Arc<rustls::ClientConfig>>, options: &Options) -> Result<Socket, Error> {
+async fn connect(
+    url: &Url,
+    tls: Option<&Arc<rustls::ClientConfig>>,
+    options: &Options,
+) -> Result<Socket, Error> {
     Ok(connect_session(url, tls, options).await?.0)
 }
 
@@ -680,23 +834,43 @@ pub struct Receiver {
 impl Receiver {
     pub async fn connect(ting_url: &str, allow_http: bool, app_id: &str) -> Result<Self, Error> {
         let url = websocket_url(ting_url, allow_http)?;
-        let tls = if url.scheme() == "wss" { Some(tls_config()?) } else { None };
+        let tls = if url.scheme() == "wss" {
+            Some(tls_config()?)
+        } else {
+            None
+        };
         let options = Options::default();
         let (mut socket, session) = connect_session(&url, tls.as_ref(), &options).await?;
         let request = uuid::Uuid::new_v4().to_string();
         timeout(options.request_timeout, async {
-            socket.send(Message::Text(json!({"op":"register","request_id":request,"app_ids":[app_id]}).to_string().into()))
-                .await.map_err(|_| Error::Transport("registering the Ting receiver failed".into()))?;
+            socket
+                .send(Message::Text(
+                    json!({"op":"register","request_id":request,"app_ids":[app_id]})
+                        .to_string()
+                        .into(),
+                ))
+                .await
+                .map_err(|_| Error::Transport("registering the Ting receiver failed".into()))?;
             let reply = next_json(&mut socket).await?;
-            if reply["op"] != "registered" || reply["request_id"] != request || reply["session_id"] != session
-                || reply.get("for") != Some(&Value::Null) || reply["app_ids"] != json!([app_id]) {
-                return Err(Error::Protocol("Ting did not register the anonymous Calc receiver.".into()));
+            if reply["op"] != "registered"
+                || reply["request_id"] != request
+                || reply["session_id"] != session
+                || reply.get("for") != Some(&Value::Null)
+                || reply["app_ids"] != json!([app_id])
+            {
+                return Err(Error::Protocol(
+                    "Ting did not register the anonymous Calc receiver.".into(),
+                ));
             }
             Ok(())
-        }).await.map_err(|_| Error::Transport("Ting receiver registration timed out.".into()))??;
+        })
+        .await
+        .map_err(|_| Error::Transport("Ting receiver registration timed out.".into()))??;
         Ok(Self { socket, session })
     }
-    pub fn session_id(&self) -> &str { &self.session }
+    pub fn session_id(&self) -> &str {
+        &self.session
+    }
     /// Only callers' authenticated Calc API requests may fetch the actual result.
     pub async fn next_import(&mut self) -> Result<uuid::Uuid, Error> {
         loop {
@@ -706,15 +880,20 @@ impl Receiver {
                     // A single hint triggers reconciliation of all saved imports, so one per batch is enough.
                     if let Some(items) = frame["tings"].as_array() {
                         for item in items {
-                            if item["type"] == "calc.importFinished" && item["session_id"] == self.session {
-                                if let Some(id) = item["data"]["import_id"].as_str().and_then(|s| uuid::Uuid::parse_str(s).ok()) {
-                                    return Ok(id);
-                                }
+                            if item["type"] == "calc.importFinished"
+                                && item["session_id"] == self.session
+                                && let Some(id) = item["data"]["import_id"]
+                                    .as_str()
+                                    .and_then(|s| uuid::Uuid::parse_str(s).ok())
+                            {
+                                return Ok(id);
                             }
                         }
                     }
                 }
-                Some("paused" | "error") => return Err(Error::Transport("Ting paused the import receiver.".into())),
+                Some("paused" | "error") => {
+                    return Err(Error::Transport("Ting paused the import receiver.".into()));
+                }
                 _ => {}
             }
         }
@@ -726,24 +905,53 @@ async fn next_json(socket: &mut Socket) -> Result<Value, Error> {
     loop {
         match socket.next().await {
             Some(Ok(Message::Text(text))) => {
-                return serde_json::from_str(&text).map_err(|_| Error::Protocol(format!("Ting sent a frame that is not JSON: {}", clip(&text))));
+                return serde_json::from_str(&text).map_err(|_| {
+                    Error::Protocol(format!(
+                        "Ting sent a frame that is not JSON: {}",
+                        clip(&text)
+                    ))
+                });
             }
             Some(Ok(Message::Ping(payload))) => {
-                socket.send(Message::Pong(payload)).await.map_err(|e| Error::Transport(format!("answering Ting's ping failed: {e}")))?;
+                socket
+                    .send(Message::Pong(payload))
+                    .await
+                    .map_err(|e| Error::Transport(format!("answering Ting's ping failed: {e}")))?;
             }
             Some(Ok(Message::Pong(_) | Message::Frame(_))) => {}
-            Some(Ok(Message::Binary(_))) => return Err(Error::Protocol("Ting sent a binary frame; its protocol is JSON text.".into())),
-            Some(Ok(Message::Close(frame))) => return Err(Error::Transport(closed_by_ting(frame.as_ref()))),
-            Some(Err(e)) => return Err(Error::Transport(format!("the WebSocket to Silicon Ting failed: {e}"))),
-            None => return Err(Error::Transport("Silicon Ting closed the connection.".into())),
+            Some(Ok(Message::Binary(_))) => {
+                return Err(Error::Protocol(
+                    "Ting sent a binary frame; its protocol is JSON text.".into(),
+                ));
+            }
+            Some(Ok(Message::Close(frame))) => {
+                return Err(Error::Transport(closed_by_ting(frame.as_ref())));
+            }
+            Some(Err(e)) => {
+                return Err(Error::Transport(format!(
+                    "the WebSocket to Silicon Ting failed: {e}"
+                )));
+            }
+            None => {
+                return Err(Error::Transport(
+                    "Silicon Ting closed the connection.".into(),
+                ));
+            }
         }
     }
 }
 
 fn closed_by_ting(frame: Option<&tokio_tungstenite::tungstenite::protocol::CloseFrame>) -> String {
     match frame {
-        Some(f) if !f.reason.is_empty() => format!("Silicon Ting closed the connection ({}: {}).", u16::from(f.code), f.reason),
-        Some(f) => format!("Silicon Ting closed the connection ({}).", u16::from(f.code)),
+        Some(f) if !f.reason.is_empty() => format!(
+            "Silicon Ting closed the connection ({}: {}).",
+            u16::from(f.code),
+            f.reason
+        ),
+        Some(f) => format!(
+            "Silicon Ting closed the connection ({}).",
+            u16::from(f.code)
+        ),
         None => "Silicon Ting closed the connection.".into(),
     }
 }
@@ -767,7 +975,12 @@ async fn sleep_until_some(at: Option<Instant>) {
 }
 
 /// Runs one connection until it breaks, idles out or the publisher is dropped.
-async fn connected(mut socket: Socket, queue: &mut VecDeque<Job>, jobs: &mut mpsc::Receiver<Job>, options: &Options) -> End {
+async fn connected(
+    mut socket: Socket,
+    queue: &mut VecDeque<Job>,
+    jobs: &mut mpsc::Receiver<Job>,
+    options: &Options,
+) -> End {
     let mut inflight: HashMap<String, Job> = HashMap::new();
     let mut worked = false;
     let mut idle_since = Instant::now();
@@ -803,7 +1016,9 @@ async fn connected(mut socket: Socket, queue: &mut VecDeque<Job>, jobs: &mut mps
             }
         }
         let next_deadline = inflight.values().map(|j| j.deadline).min();
-        let idle_at = inflight.is_empty().then(|| idle_since + options.idle_timeout);
+        let idle_at = inflight
+            .is_empty()
+            .then(|| idle_since + options.idle_timeout);
         tokio::select! {
             job = jobs.recv() => match job {
                 Some(job) => queue.push_back(job),
@@ -879,12 +1094,23 @@ async fn connected(mut socket: Socket, queue: &mut VecDeque<Job>, jobs: &mut mps
 /// Hands Ting's answer to the send it belongs to. Ok(true): a send was answered; Ok(false): an answer to a send
 /// that already gave up (ignored). Err: a frame that belongs to no send, so the connection can't be trusted.
 fn answer(text: &str, inflight: &mut HashMap<String, Job>) -> Result<bool, Error> {
-    let value: Value = serde_json::from_str(text).map_err(|_| Error::Protocol(format!("Ting sent a frame that is not JSON: {}", clip(text))))?;
+    let value: Value = serde_json::from_str(text).map_err(|_| {
+        Error::Protocol(format!(
+            "Ting sent a frame that is not JSON: {}",
+            clip(text)
+        ))
+    })?;
     let Some(request_id) = value.get("request_id").and_then(Value::as_str) else {
-        return Err(Error::Protocol(format!("Ting sent a frame without a request_id: {}", clip(text))));
+        return Err(Error::Protocol(format!(
+            "Ting sent a frame without a request_id: {}",
+            clip(text)
+        )));
     };
     let Some(job) = inflight.remove(request_id) else {
-        tracing::debug!(request_id, "an answer from Silicon Ting came after its send gave up");
+        tracing::debug!(
+            request_id,
+            "an answer from Silicon Ting came after its send gave up"
+        );
         return Ok(false);
     };
     let result = accepted(&value, &job.key);
@@ -899,41 +1125,75 @@ fn accepted(value: &Value, key: &str) -> Result<Accepted, Error> {
             if let Some(status) = value.get("status")
                 && !matches!(status.as_str(), Some("accepted" | "blocked"))
             {
-                return Err(Error::Protocol(format!("Ting answered accepted with status {status}.")));
+                return Err(Error::Protocol(format!(
+                    "Ting answered accepted with status {status}."
+                )));
             }
             let got = value.get("key").and_then(Value::as_str).unwrap_or_default();
             if got != key {
-                return Err(Error::Protocol(format!("Ting accepted the key '{got}' for a ting whose key is '{key}'.")));
+                return Err(Error::Protocol(format!(
+                    "Ting accepted the key '{got}' for a ting whose key is '{key}'."
+                )));
             }
             let id = value
                 .get("id")
                 .and_then(Value::as_str)
                 .filter(|id| !id.is_empty() && id.len() <= 255 && !id.chars().any(char::is_control))
-                .ok_or_else(|| Error::Protocol(format!("Ting's acceptance has no usable id: {}", clip(&value.to_string()))))?;
+                .ok_or_else(|| {
+                    Error::Protocol(format!(
+                        "Ting's acceptance has no usable id: {}",
+                        clip(&value.to_string())
+                    ))
+                })?;
             let created_at = value
                 .get("created_at")
                 .and_then(Value::as_str)
                 .filter(|t| OffsetDateTime::parse(t, &Rfc3339).is_ok())
-                .ok_or_else(|| Error::Protocol(format!("Ting's acceptance has no RFC 3339 created_at: {}", clip(&value.to_string()))))?;
+                .ok_or_else(|| {
+                    Error::Protocol(format!(
+                        "Ting's acceptance has no RFC 3339 created_at: {}",
+                        clip(&value.to_string())
+                    ))
+                })?;
             let silent = value
                 .get("silent")
                 .and_then(Value::as_bool)
-                .ok_or_else(|| Error::Protocol(format!("Ting's acceptance does not say whether it is silent: {}", clip(&value.to_string()))))?;
-            Ok(Accepted { id: id.to_owned(), created_at: created_at.to_owned(), silent, blocked: value["status"] == "blocked" })
+                .ok_or_else(|| {
+                    Error::Protocol(format!(
+                        "Ting's acceptance does not say whether it is silent: {}",
+                        clip(&value.to_string())
+                    ))
+                })?;
+            Ok(Accepted {
+                id: id.to_owned(),
+                created_at: created_at.to_owned(),
+                silent,
+                blocked: value["status"] == "blocked",
+            })
         }
         Some("error") => {
             let error = value.get("error").cloned().unwrap_or(Value::Null);
             let code = error
                 .get("code")
                 .and_then(Value::as_str)
-                .filter(|c| !c.is_empty() && c.len() <= 100 && c.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
+                .filter(|c| {
+                    !c.is_empty()
+                        && c.len() <= 100
+                        && c.bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                })
                 .unwrap_or("ting_rejected")
                 .to_owned();
-            let message = error.get("message").and_then(Value::as_str).unwrap_or_default();
+            let message = error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             tracing::info!(code = %code, message = %clip(message), "Silicon Ting refused a ting");
             Err(Error::Rejected { code })
         }
-        other => Err(Error::Protocol(format!("Ting answered a send with op {other:?}."))),
+        other => Err(Error::Protocol(format!(
+            "Ting answered a send with op {other:?}."
+        ))),
     }
 }
 
@@ -949,14 +1209,38 @@ mod unit {
     #[test]
     fn websocket_urls() {
         let u = |s: &str, http: bool| websocket_url(s, http).map(|u| u.to_string());
-        assert_eq!(u("https://ting.teamofsilicons.com", false).unwrap(), "wss://ting.teamofsilicons.com/v1/ws?protocol=v1");
-        assert_eq!(u("https://ting.teamofsilicons.com/", false).unwrap(), "wss://ting.teamofsilicons.com/v1/ws?protocol=v1");
-        assert_eq!(u("http://127.0.0.1:8735", false).unwrap(), "ws://127.0.0.1:8735/v1/ws?protocol=v1");
-        assert_eq!(u("http://localhost:8735/", false).unwrap(), "ws://localhost:8735/v1/ws?protocol=v1");
-        assert_eq!(u("https://example.com/ting/", false).unwrap(), "wss://example.com/ting/v1/ws?protocol=v1");
-        assert_eq!(u("http://ting.internal:8735", true).unwrap(), "ws://ting.internal:8735/v1/ws?protocol=v1");
-        assert!(matches!(u("http://ting.example.com", false), Err(Error::Invalid(_))));
-        assert!(matches!(u("ftp://ting.example.com", true), Err(Error::Invalid(_))));
+        assert_eq!(
+            u("https://ting.teamofsilicons.com", false).unwrap(),
+            "wss://ting.teamofsilicons.com/v1/ws?protocol=v1"
+        );
+        assert_eq!(
+            u("https://ting.teamofsilicons.com/", false).unwrap(),
+            "wss://ting.teamofsilicons.com/v1/ws?protocol=v1"
+        );
+        assert_eq!(
+            u("http://127.0.0.1:8735", false).unwrap(),
+            "ws://127.0.0.1:8735/v1/ws?protocol=v1"
+        );
+        assert_eq!(
+            u("http://localhost:8735/", false).unwrap(),
+            "ws://localhost:8735/v1/ws?protocol=v1"
+        );
+        assert_eq!(
+            u("https://example.com/ting/", false).unwrap(),
+            "wss://example.com/ting/v1/ws?protocol=v1"
+        );
+        assert_eq!(
+            u("http://ting.internal:8735", true).unwrap(),
+            "ws://ting.internal:8735/v1/ws?protocol=v1"
+        );
+        assert!(matches!(
+            u("http://ting.example.com", false),
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            u("ftp://ting.example.com", true),
+            Err(Error::Invalid(_))
+        ));
         assert!(matches!(u("not a url", true), Err(Error::Invalid(_))));
     }
 
@@ -1020,10 +1304,23 @@ mod unit {
         ] {
             assert!(!Error::Rejected { code: code.into() }.retryable(), "{code}");
         }
-        for code in ["invalid_proof", "unavailable", "slow_down", "internal", "permission_denied", "ting_rejected"] {
+        for code in [
+            "invalid_proof",
+            "unavailable",
+            "slow_down",
+            "internal",
+            "permission_denied",
+            "ting_rejected",
+        ] {
             assert!(Error::Rejected { code: code.into() }.retryable(), "{code}");
         }
-        assert_eq!(Error::Rejected { code: "unknown_recipient".into() }.code(), "unknown_recipient");
+        assert_eq!(
+            Error::Rejected {
+                code: "unknown_recipient".into()
+            }
+            .code(),
+            "unknown_recipient"
+        );
         assert_eq!(Error::Transport("x".into()).code(), "ting_unreachable");
     }
 
@@ -1031,7 +1328,15 @@ mod unit {
     fn answers() {
         let ok = json!({"op": "accepted", "request_id": "r", "id": "ting_1", "created_at": "2026-10-17T03:45:33.114Z",
                         "status": "accepted", "key": "k", "silent": false});
-        assert_eq!(accepted(&ok, "k").unwrap(), Accepted { id: "ting_1".into(), created_at: "2026-10-17T03:45:33.114Z".into(), silent: false, blocked: false });
+        assert_eq!(
+            accepted(&ok, "k").unwrap(),
+            Accepted {
+                id: "ting_1".into(),
+                created_at: "2026-10-17T03:45:33.114Z".into(),
+                silent: false,
+                blocked: false
+            }
+        );
         assert!(matches!(accepted(&ok, "other"), Err(Error::Protocol(_))));
         let mut no_silent = ok.clone();
         no_silent.as_object_mut().unwrap().remove("silent");
@@ -1040,18 +1345,31 @@ mod unit {
         bad_time["created_at"] = json!("yesterday");
         assert!(matches!(accepted(&bad_time, "k"), Err(Error::Protocol(_))));
         let refused = json!({"op": "error", "request_id": "r", "error": {"code": "unknown_recipient", "message": "no"}});
-        assert!(matches!(accepted(&refused, "k"), Err(Error::Rejected { code }) if code == "unknown_recipient"));
+        assert!(
+            matches!(accepted(&refused, "k"), Err(Error::Rejected { code }) if code == "unknown_recipient")
+        );
         let odd = json!({"op": "error", "request_id": "r", "error": {"code": "Not A Code"}});
-        assert!(matches!(accepted(&odd, "k"), Err(Error::Rejected { code }) if code == "ting_rejected"));
-        assert!(matches!(accepted(&json!({"op": "tings"}), "k"), Err(Error::Protocol(_))));
+        assert!(
+            matches!(accepted(&odd, "k"), Err(Error::Rejected { code }) if code == "ting_rejected")
+        );
+        assert!(matches!(
+            accepted(&json!({"op": "tings"}), "k"),
+            Err(Error::Protocol(_))
+        ));
     }
 
     #[test]
     fn backoff_grows_and_stays_bounded() {
         let max = Duration::from_secs(30);
         assert!(backoff(0, max) <= Duration::from_millis(300));
-        assert!(backoff(1, max) >= Duration::from_millis(800) && backoff(1, max) <= Duration::from_millis(1200));
-        assert!(backoff(3, max) >= Duration::from_millis(3200) && backoff(3, max) <= Duration::from_millis(4800));
+        assert!(
+            backoff(1, max) >= Duration::from_millis(800)
+                && backoff(1, max) <= Duration::from_millis(1200)
+        );
+        assert!(
+            backoff(3, max) >= Duration::from_millis(3200)
+                && backoff(3, max) <= Duration::from_millis(4800)
+        );
         for n in 6..40 {
             assert!(backoff(n, max) <= max);
         }
@@ -1070,9 +1388,34 @@ mod unit {
         let p = Publisher::new(cfg.clone()).unwrap();
         assert_eq!(p.websocket_url(), "ws://127.0.0.1:8735/v1/ws?protocol=v1");
         assert!(!format!("{p:?}").contains("sa_app_calc_x"));
-        assert!(matches!(Publisher::new(Config { app_secret: " ".into(), ..cfg.clone() }), Err(Error::Invalid(_))));
-        assert!(matches!(Publisher::new(Config { ting_app_id: "ting, dm".into(), ..cfg.clone() }), Err(Error::Invalid(_))));
-        assert!(matches!(Publisher::new(Config { ting_url: "http://ting.example.com".into(), allow_http: false, ..cfg.clone() }), Err(Error::Invalid(_))));
-        assert!(Publisher::new(Config { ting_url: "https://ting.teamofsilicons.com".into(), ..cfg }).is_ok());
+        assert!(matches!(
+            Publisher::new(Config {
+                app_secret: " ".into(),
+                ..cfg.clone()
+            }),
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            Publisher::new(Config {
+                ting_app_id: "ting, dm".into(),
+                ..cfg.clone()
+            }),
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            Publisher::new(Config {
+                ting_url: "http://ting.example.com".into(),
+                allow_http: false,
+                ..cfg.clone()
+            }),
+            Err(Error::Invalid(_))
+        ));
+        assert!(
+            Publisher::new(Config {
+                ting_url: "https://ting.teamofsilicons.com".into(),
+                ..cfg
+            })
+            .is_ok()
+        );
     }
 }
