@@ -143,7 +143,7 @@ async fn saved(state: &AppState, token: &str) -> ApiResult<(Vec<Person>, HashSet
     let mut offset = 0;
     loop {
         let value = integrations::json(
-            request(state, token, Method::GET, &["contacts"])?
+            request(state, token, Method::GET, &["v1", "contacts"])?
                 .query(&[("offset", offset), ("limit", 200)]),
         )
         .await?;
@@ -283,7 +283,7 @@ async fn suggest(
         let mut profile = None;
         if let Ok(ref token) = token {
             let req =
-                request(&state, token, Method::GET, &["lookup"])?.query(&[("q", &exact)]);
+                request(&state, token, Method::GET, &["v1", "lookup"])?.query(&[("q", &exact)]);
             if let Ok(body) = integrations::json(req).await {
                 profile = serde_json::from_value::<Account>(body).ok();
             }
@@ -344,7 +344,7 @@ async fn save(
     }
     let read = proof(&state, &caller, "contacts.read").await?;
     let peer = integrations::json(
-        request(&state, &read, Method::GET, &["lookup"])?.query(&[("q", input.id.trim())]),
+        request(&state, &read, Method::GET, &["v1", "lookup"])?.query(&[("q", input.id.trim())]),
     )
     .await?;
     let uuid: Uuid =
@@ -360,7 +360,7 @@ async fn save(
         &state,
         &read,
         Method::GET,
-        &["contacts", &peer],
+        &["v1", "contacts", &peer],
     )?)
     .await
     {
@@ -380,7 +380,7 @@ async fn save(
     }
     let write = proof(&state, &caller, "contacts.write").await?;
     let result = integrations::json(
-        request(&state, &write, Method::POST, &["contacts"])?
+        request(&state, &write, Method::POST, &["v1", "contacts"])?
             .json(&json!({"id":peer,"name":input.name.trim(),"trust":input.trust})),
     )
     .await?;
@@ -399,7 +399,7 @@ async fn photo(
         &state,
         &token,
         Method::GET,
-        &["photos", &id.to_string()],
+        &["v1", "photos", &id.to_string()],
     )?)
     .await?;
     Ok((

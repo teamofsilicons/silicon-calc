@@ -93,7 +93,7 @@ function emit() {
 export const subscribeImports = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 export const importSnapshot = () => snapshot;
 export const emptyImports = () => EMPTY;
-const path = (id: string) => `/imports/${encodeURIComponent(id)}`;
+const path = (id: string) => `/v1/imports/${encodeURIComponent(id)}`;
 function keep(job: ImportJob) {
   jobs.set(job.id, job);
   if (job.state !== "uploading") progress.delete(job.id);
@@ -112,7 +112,7 @@ async function refresh(account: string, epoch: number) {
     if (epoch !== generation) return;
     for (const source of stored) { sources.set(source.id, source); durable.add(source.id); if (!jobs.has(source.id)) jobs.set(source.id, placeholder(source)); }
     emit();
-    const response = await api.get<{ imports: ImportJob[] }>("/imports");
+    const response = await api.get<{ imports: ImportJob[] }>("/v1/imports");
     if (epoch !== generation) return;
     const visible = new Set(response.imports.map(job => job.id));
     for (const job of response.imports) {

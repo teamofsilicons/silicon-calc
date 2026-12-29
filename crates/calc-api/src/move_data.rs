@@ -51,11 +51,7 @@ fn find(dir: &Path) -> anyhow::Result<(BTreeMap<String, PathBuf>, usize)> {
             let name = file.file_name().to_string_lossy().into_owned();
             if is_key(&name) && folder.file_name().to_string_lossy() == name[..2] {
                 found.insert(name, file.path());
-            } else if let Some(key) = name
-                .strip_prefix(".gc.")
-                .and_then(|n| n.split('.').next())
-                .filter(|k| is_key(k))
-            {
+            } else if let Some(key) = name.strip_prefix(".gc.").and_then(|n| n.split('.').next()).filter(|k| is_key(k)) {
                 aside.push((key.to_owned(), file.path()));
             } else {
                 leftovers += 1;
@@ -69,14 +65,9 @@ fn find(dir: &Path) -> anyhow::Result<(BTreeMap<String, PathBuf>, usize)> {
 }
 
 fn same(key: &str, bytes: u64, stored: Option<&Stored>) -> Result<bool, String> {
-    let Some(stored) = stored else {
-        return Err("is not in the bucket".into());
-    };
+    let Some(stored) = stored else { return Err("is not in the bucket".into()) };
     if stored.bytes != bytes {
-        return Err(format!(
-            "has {} bytes in the bucket instead of {bytes}",
-            stored.bytes
-        ));
+        return Err(format!("has {} bytes in the bucket instead of {bytes}", stored.bytes));
     }
     match &stored.sha256 {
         Some(sum) if sum != key => Err(format!("has the checksum {sum} in the bucket")),
@@ -87,21 +78,12 @@ fn same(key: &str, bytes: u64, stored: Option<&Stored>) -> Result<bool, String> 
 
 /// Checks one file in the bucket: by the checksum the bucket keeps, or by reading it when it keeps none.
 async fn check(to: &Blobs, key: &str, bytes: u64) -> anyhow::Result<()> {
-    let stored = to
-        .describe(key)
-        .await
-        .map_err(|e| anyhow::anyhow!("looking for {key} in the bucket: {}", e.message))?;
+    let stored = to.describe(key).await.map_err(|e| anyhow::anyhow!("looking for {key} in the bucket: {}", e.message))?;
     match same(key, bytes, stored.as_ref()) {
         Ok(true) => Ok(()),
         Ok(false) => {
-            let found = to
-                .get(key)
-                .await
-                .map_err(|e| anyhow::anyhow!("reading {key} from the bucket: {}", e.message))?;
-            ensure!(
-                key_of(&found) == *key,
-                "{key} has other contents in the bucket"
-            );
+            let found = to.get(key).await.map_err(|e| anyhow::anyhow!("reading {key} from the bucket: {}", e.message))?;
+            ensure!(key_of(&found) == *key, "{key} has other contents in the bucket");
             Ok(())
         }
         Err(why) => anyhow::bail!("{key} {why}"),
@@ -113,27 +95,15 @@ pub async fn copy(from: &Path, to: &Blobs, db: &sqlx::PgPool) -> anyhow::Result<
     let (files, leftovers) = find(from)?;
     let copied: Vec<(u64, bool)> = futures::stream::iter(&files)
         .map(|(key, path)| async move {
-            let bytes = tokio::fs::read(path)
-                .await
-                .with_context(|| format!("reading {}", path.display()))?;
-            ensure!(
-                key_of(&bytes) == *key,
-                "{} is damaged: its contents don't match its name. Nothing was changed",
-                path.display()
-            );
-            let new = to
-                .copy_in(key, &bytes)
-                .await
-                .map_err(|e| anyhow::anyhow!("copying {key}: {}", e.message))?;
+            let bytes = tokio::fs::read(path).await.with_context(|| format!("reading {}", path.display()))?;
+            ensure!(key_of(&bytes) == *key, "{} is damaged: its contents don't match its name. Nothing was changed", path.display());
+            let new = to.copy_in(key, &bytes).await.map_err(|e| anyhow::anyhow!("copying {key}: {}", e.message))?;
             Ok((bytes.len() as u64, new))
         })
         .buffered(AT_ONCE)
         .try_collect()
         .await?;
-    let sizes: Vec<(&String, u64)> = files
-        .keys()
-        .zip(copied.iter().map(|(bytes, _)| *bytes))
-        .collect();
+    let sizes: Vec<(&String, u64)> = files.keys().zip(copied.iter().map(|(bytes, _)| *bytes)).collect();
     futures::stream::iter(&sizes)
         .map(|(key, bytes)| async move { check(to, key, *bytes).await })
         .buffer_unordered(AT_ONCE)
@@ -142,9 +112,7 @@ pub async fn copy(from: &Path, to: &Blobs, db: &sqlx::PgPool) -> anyhow::Result<
 
     // What the database names must be there, whoever stored it.
     let mut conn = db.acquire().await?;
-    let named = db::all_blob_keys(&mut conn)
-        .await
-        .map_err(|e| anyhow::anyhow!("reading the keys in the database: {}", e.message))?;
+    let named = db::all_blob_keys(&mut conn).await.map_err(|e| anyhow::anyhow!("reading the keys in the database: {}", e.message))?;
     let known: BTreeMap<String, i64> = sqlx::query_as::<_, (String, i64)>(
         "select blob, bytes::bigint from snapshots union select blob, bytes::bigint from import_chunks",
     )
@@ -157,24 +125,11 @@ pub async fn copy(from: &Path, to: &Blobs, db: &sqlx::PgPool) -> anyhow::Result<
         .map(|key| {
             let bytes = known.get(key).copied();
             async move {
-                ensure!(
-                    is_key(key),
-                    "the database names a file \"{key}\", which is no file name"
-                );
-                let stored = to.describe(key).await.map_err(|e| {
-                    anyhow::anyhow!("looking for {key} in the bucket: {}", e.message)
-                })?;
-                let stored = stored.with_context(|| {
-                    format!(
-                        "the database names {key}, which is neither in the folder nor in the bucket"
-                    )
-                })?;
+                ensure!(is_key(key), "the database names a file \"{key}\", which is no file name");
+                let stored = to.describe(key).await.map_err(|e| anyhow::anyhow!("looking for {key} in the bucket: {}", e.message))?;
+                let stored = stored.with_context(|| format!("the database names {key}, which is neither in the folder nor in the bucket"))?;
                 if let Some(bytes) = bytes {
-                    ensure!(
-                        stored.bytes == bytes as u64,
-                        "{key} has {} bytes in the bucket and {bytes} in the database",
-                        stored.bytes
-                    );
+                    ensure!(stored.bytes == bytes as u64, "{key} has {} bytes in the bucket and {bytes} in the database", stored.bytes);
                 }
                 Ok(())
             }
@@ -192,10 +147,7 @@ pub async fn copy(from: &Path, to: &Blobs, db: &sqlx::PgPool) -> anyhow::Result<
 }
 
 pub async fn run(from: &Path) -> anyhow::Result<()> {
-    let bucket = std::env::var("CALC_FILES_BUCKET")
-        .ok()
-        .filter(|b| !b.trim().is_empty())
-        .context("CALC_FILES_BUCKET is not set: name the bucket to copy to")?;
+    let bucket = std::env::var("CALC_FILES_BUCKET").ok().filter(|b| !b.trim().is_empty()).context("CALC_FILES_BUCKET is not set: name the bucket to copy to")?;
     let db = db::connect(&config::database_url()?, 2).await?;
     let to = Blobs::in_bucket(blobs::client().await, bucket, db.clone());
     let done = copy(from, &to, &db).await?;

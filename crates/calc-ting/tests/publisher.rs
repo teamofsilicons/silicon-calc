@@ -68,7 +68,7 @@ async fn issue(State(s): State<Accounts>, headers: HeaderMap, Json(body): Json<V
 
 async fn start_accounts() -> (String, Accounts) {
     let state = Accounts::default();
-    let app = Router::new().route("/proofs/app-verification", post(issue)).with_state(state.clone());
+    let app = Router::new().route("/v1/proofs/app-verification", post(issue)).with_state(state.clone());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });

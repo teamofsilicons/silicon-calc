@@ -1,10 +1,10 @@
 import {test,expect} from '@playwright/test';
 import {accountsSession,runAccounts,sameOrigin,signIn} from './support';
 test('two open editors recalculate four JavaScript cells after banding and checkbox edits',async({browser})=>{
- const context=await accountsSession(browser,'carbon',{reducedMotion:'reduce'});const page=await context.newPage();await signIn(page,runAccounts().carbon.email);await page.getByRole('button',{name:'New sheet',exact:true}).click();await expect(page.getByTestId('grid')).toBeVisible();const path=new URL(page.url()).pathname,id=path.split('/')[2],base=`/api/sheets/${id}`;
+ const context=await accountsSession(browser,'carbon',{reducedMotion:'reduce'});const page=await context.newPage();await signIn(page,runAccounts().carbon.email);await page.getByRole('button',{name:'New sheet',exact:true}).click();await expect(page.getByTestId('grid')).toBeVisible();const path=new URL(page.url()).pathname,id=path.split('/')[2],base=`/api/v1/sheets/${id}`;
  const state=await(await page.request.get(base+'/functions')).json();
  expect((await page.request.put(base+'/functions',{headers:sameOrigin(),data:{base_version:state.version,function:{name:'CONCURRENT_DOUBLE',parameters:['value'],code:'return value*2;'}}})).ok()).toBeTruthy();
- const library=await page.request.put('/api/me/functions/CONCURRENT_TEN',{headers:sameOrigin(),data:{name:'CONCURRENT_TEN',parameters:['value'],code:'return value+10;'}});expect(library.ok()).toBeTruthy();
+ const library=await page.request.put('/api/v1/me/functions/CONCURRENT_TEN',{headers:sameOrigin(),data:{name:'CONCURRENT_TEN',parameters:['value'],code:'return value+10;'}});expect(library.ok()).toBeTruthy();
  const second=await context.newPage();await second.goto(path);await expect(second.getByTestId('grid')).toBeVisible();
  const edit=async(edits:unknown[])=>{const response=await page.request.post(base+'/edits',{headers:sameOrigin(),data:{edits}});expect(response.ok()).toBeTruthy();};
  await edit([{type:'set',tab:1,at:'A1',rows:[['=JS("return 2+2;")','5','=CONCURRENT_DOUBLE(B1)','=JS("return args[0]+10;",B1)','=CONCURRENT_TEN(B1)']]},{type:'style',tab:1,range:'F1',patch:{control:{kind:'checkbox'}}},{type:'format_rule',tab:1,range:'A1:F4',rule:{kind:'alternating',first:'#FFFFFF',second:'#EEEEEE',header:null,footer:null}}]);
@@ -19,7 +19,7 @@ test('two open editors recalculate four JavaScript cells after banding and check
 test('unrelated edits and formatting never restart cached JavaScript; real reads still recalculate',async({browser})=>{
  const context=await accountsSession(browser,'carbon',{reducedMotion:'reduce'});const page=await context.newPage();
  await signIn(page,runAccounts().carbon.email);await page.getByRole('button',{name:'New sheet',exact:true}).click();await expect(page.getByTestId('grid')).toBeVisible();
- const id=new URL(page.url()).pathname.split('/')[2],base=`/api/sheets/${id}`;
+ const id=new URL(page.url()).pathname.split('/')[2],base=`/api/v1/sheets/${id}`;
  const state=await(await page.request.get(base+'/functions')).json();
  expect((await page.request.put(base+'/functions',{headers:sameOrigin(),data:{base_version:state.version,function:{name:'CACHED_DOUBLE',parameters:['value'],code:'return value*2;'}}})).ok()).toBeTruthy();
  const edit=async(edits:unknown[])=>{const response=await page.request.post(base+'/edits',{headers:sameOrigin(),data:{edits}});expect(response.ok()).toBeTruthy();};

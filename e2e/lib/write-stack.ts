@@ -91,7 +91,7 @@ const stack: StackJson = {
   },
   ting: {
     url: local(tingPort),
-    ws_url: `ws://127.0.0.1:${tingPort}/ws?protocol=v1`,
+    ws_url: `ws://127.0.0.1:${tingPort}/v1/ws?protocol=v1`,
     app_id: 'ting',
     issuing_app: 'calc',
     scope: 'tings.send',

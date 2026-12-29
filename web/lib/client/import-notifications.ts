@@ -2,7 +2,7 @@ import { openStream } from "./direct";
 
 /** One ephemeral Ting session, relayed through Calc's backend. Every
  * ready/reconnect and hint reconciles saved imports; events carry no results. */
-export function openImportNotifications(reconcile: () => void, open = () => openStream("/imports/events")): () => void {
+export function openImportNotifications(reconcile: () => void, open = () => openStream("/v1/imports/events")): () => void {
   let stopped = false;
   let source: EventSource | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;

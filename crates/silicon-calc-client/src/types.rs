@@ -46,7 +46,7 @@ impl Account {
     }
 }
 
-/// `GET /me`.
+/// `GET /v1/me`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Me {
@@ -625,7 +625,7 @@ pub struct Sheet {
     pub updated_by: Account,
     /// When it went to the trash, if it is there.
     pub trashed_at: Option<String>,
-    /// Its tabs (only on `GET /sheets/{id}`).
+    /// Its tabs (only on `GET /v1/sheets/{id}`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tabs: Option<Vec<Tab>>,
     /// Its open copies.
@@ -680,7 +680,7 @@ pub struct Tab {
     pub format_rules: Vec<Json>,
 }
 
-/// `GET /sheets`.
+/// `GET /v1/sheets`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SheetList {
@@ -719,7 +719,7 @@ impl Scope {
     }
 }
 
-/// Parameters of `GET /sheets`.
+/// Parameters of `GET /v1/sheets`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ListSheets {
     /// `all`, `mine`, `shared` or `trash`.
@@ -734,7 +734,7 @@ pub struct ListSheets {
     pub limit: Option<u32>,
 }
 
-/// `POST /sheets`.
+/// `POST /v1/sheets`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewSheet {
     /// Title (default "Untitled sheet").
@@ -745,7 +745,7 @@ pub struct NewSheet {
     pub folder_id: Option<String>,
 }
 
-/// Parameters of `POST /sheets/import`.
+/// Parameters of `POST /v1/sheets/import`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ImportSheet {
     /// Title (default from the file name).
@@ -754,7 +754,7 @@ pub struct ImportSheet {
     pub folder_id: Option<String>,
 }
 
-/// `PATCH /sheets/{sheet}`. `folder_id: Some(None)` moves it to the top level.
+/// `PATCH /v1/sheets/{sheet}`. `folder_id: Some(None)` moves it to the top level.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SheetPatch {
     /// New title.
@@ -795,7 +795,7 @@ pub struct Folder {
     pub url: Option<String>,
 }
 
-/// `GET /folders/{id}`.
+/// `GET /v1/folders/{id}`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FolderView {
@@ -809,7 +809,7 @@ pub struct FolderView {
     pub folders: Vec<Folder>,
 }
 
-/// `POST /folders`.
+/// `POST /v1/folders`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewFolder {
     /// Name.
@@ -819,7 +819,7 @@ pub struct NewFolder {
     pub parent_id: Option<String>,
 }
 
-/// `PATCH /folders/{id}`. `parent_id: Some(None)` moves it to the top level.
+/// `PATCH /v1/folders/{id}`. `parent_id: Some(None)` moves it to the top level.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderPatch {
     /// New name.
@@ -1058,7 +1058,7 @@ pub struct Transfer {
     pub decided_at: Option<String>,
 }
 
-/// `GET /transfers`.
+/// `GET /v1/transfers`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Transfers {
@@ -2518,7 +2518,7 @@ pub struct SheetCopy {
     pub merged_by: Option<Account>,
 }
 
-/// `GET /sheets/{sheet}/copies`.
+/// `GET /v1/sheets/{sheet}/copies`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CopyList {
@@ -2576,7 +2576,7 @@ pub struct Conflict {
     pub taken: Side,
 }
 
-/// `GET /sheets/{sheet}/copies/{copy}/compare`.
+/// `GET /v1/sheets/{sheet}/copies/{copy}/compare`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CopyCompare {
@@ -2608,7 +2608,7 @@ pub struct Resolution {
     pub take: Side,
 }
 
-/// `POST /sheets/{sheet}/copies/{copy}/merge`.
+/// `POST /v1/sheets/{sheet}/copies/{copy}/merge`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MergeRequest {
     /// Only these tabs.
@@ -2864,7 +2864,7 @@ pub struct SearchResult {
     pub matches: Vec<SearchMatch>,
 }
 
-/// `GET /search`.
+/// `GET /v1/search`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchResults {
@@ -2890,7 +2890,7 @@ pub struct Limits {
     pub conversion_timeout_seconds: u64,
 }
 
-/// `GET /meta`.
+/// `GET /v1/meta`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Meta {

@@ -26,33 +26,18 @@ const EVENTS_KEPT: &str = "10 minutes";
 #[serde(tag = "k", rename_all = "snake_case")]
 pub(crate) enum Message {
     /// This line is at this version now.
-    Line {
-        line: String,
-        version: i64,
-    },
+    Line { line: String, version: i64 },
     /// Row `id` of `line_events`.
-    Event {
-        line: String,
-        id: i64,
-    },
-    Presence {
-        line: String,
-    },
-    Access {
-        sheet: String,
-    },
+    Event { line: String, id: i64 },
+    Presence { line: String },
+    Access { sheet: String },
 }
 
 /// Tells every copy. Always after the transaction that saved it, never inside: a transaction that notifies makes every other
 /// commit of the database wait for its own.
 async fn say(state: &AppState, message: Message) {
     let text = serde_json::to_string(&message).expect("a message is JSON");
-    if let Err(e) = sqlx::query("select pg_notify($1, $2)")
-        .bind(CHANNEL)
-        .bind(text)
-        .execute(&state.db)
-        .await
-    {
+    if let Err(e) = sqlx::query("select pg_notify($1, $2)").bind(CHANNEL).bind(text).execute(&state.db).await {
         tracing::warn!(error = %e, ?message, "telling the other copies failed; their viewers notice at the next check");
     }
 }
@@ -66,49 +51,26 @@ pub(crate) fn line_changed(state: &AppState, line: &str, version: i64) {
 
 /// Tells everyone watching a line about a comment or a copy.
 pub(crate) async fn tell(state: &AppState, line: &str, name: &str, data: Value) {
-    let saved: Result<i64, _> = sqlx::query_scalar(
-        "insert into line_events (line_id, name, data) values ($1, $2, $3) returning id",
-    )
-    .bind(line)
-    .bind(name)
-    .bind(data)
-    .fetch_one(&state.db)
-    .await;
+    let saved: Result<i64, _> = sqlx::query_scalar("insert into line_events (line_id, name, data) values ($1, $2, $3) returning id")
+        .bind(line)
+        .bind(name)
+        .bind(data)
+        .fetch_one(&state.db)
+        .await;
     match saved {
-        Ok(id) => {
-            say(
-                state,
-                Message::Event {
-                    line: line.to_owned(),
-                    id,
-                },
-            )
-            .await
-        }
+        Ok(id) => say(state, Message::Event { line: line.to_owned(), id }).await,
         Err(e) => tracing::warn!(error = %e, line, name, "telling a line's viewers failed"),
     }
 }
 
 /// Someone came to a line, moved in it or left it.
 pub(crate) async fn presence_changed(state: &AppState, line: &str) {
-    say(
-        state,
-        Message::Presence {
-            line: line.to_owned(),
-        },
-    )
-    .await;
+    say(state, Message::Presence { line: line.to_owned() }).await;
 }
 
 /// Every open stream of this sheet checks again whether its viewer may still read it.
 pub(crate) async fn access_changed(state: &AppState, sheet: &str) {
-    say(
-        state,
-        Message::Access {
-            sheet: sheet.to_owned(),
-        },
-    )
-    .await;
+    say(state, Message::Access { sheet: sheet.to_owned() }).await;
 }
 
 async fn handle(state: &AppState, message: Message) -> ApiResult<()> {
@@ -117,14 +79,9 @@ async fn handle(state: &AppState, message: Message) -> ApiResult<()> {
         Message::Event { line, id } => {
             if let Some(handle) = lines::watched(state, &line) {
                 let row: Option<(String, Value)> =
-                    sqlx::query_as("select name, data from line_events where id = $1")
-                        .bind(id)
-                        .fetch_optional(&state.db)
-                        .await?;
+                    sqlx::query_as("select name, data from line_events where id = $1").bind(id).fetch_optional(&state.db).await?;
                 match row {
-                    Some((name, data)) if name == "comment" => {
-                        handle.publish(LineEvent::Comment(data))
-                    }
+                    Some((name, data)) if name == "comment" => handle.publish(LineEvent::Comment(data)),
                     Some((name, data)) if name == "copy" => handle.publish(LineEvent::Copy(data)),
                     Some((name, _)) => tracing::debug!(name, "an event this version doesn't know"),
                     None => handle.publish(LineEvent::Reset),
@@ -206,9 +163,7 @@ pub(crate) async fn clean_up(state: &AppState) -> ApiResult<()> {
         format!("delete from line_events where at < now() - interval '{EVENTS_KEPT}'"),
         "delete from turns where until < now() - interval '1 hour'".to_owned(),
     ] {
-        sqlx::query(sqlx::AssertSqlSafe(old))
-            .execute(&state.db)
-            .await?;
+        sqlx::query(sqlx::AssertSqlSafe(old)).execute(&state.db).await?;
     }
     Ok(())
 }

@@ -94,11 +94,11 @@ export function upstreamPath(rest: string): string | null {
  * or 404, and the page then offers to sign in). Everything else still needs a session. Paths are what follows `/api/`
  * (no leading slash), still percent-encoded.
  */
-const LINE = String.raw`sheets\/[^/]+(?:\/copies\/[^/]+)?`;
+const LINE = String.raw`v1\/sheets\/[^/]+(?:\/copies\/[^/]+)?`;
 const PUBLIC_READS: readonly RegExp[] = [
-  /^meta$/,
-  /^sheets\/[^/]+$/,
-  /^sheets\/[^/]+\/copies$/,
+  /^v1\/meta$/,
+  /^v1\/sheets\/[^/]+$/,
+  /^v1\/sheets\/[^/]+\/copies$/,
   new RegExp(`^${LINE}$`),
   new RegExp(`^${LINE}\\/(tabs|comments|versions|compare|download|functions)$`),
   new RegExp(`^${LINE}\\/tabs\\/[^/]+\\/cells(\\/[^/]+)?$`),
@@ -110,7 +110,7 @@ const STREAM_PASS = new RegExp(`^${LINE}\\/events\\/pass$`);
 
 export function publicReadPath(method: string, path: string): boolean {
   const verb = method.toUpperCase();
-  if (verb === "POST" && (/^sheets\/[a-z0-9]+\/visits$/.test(path) || STREAM_PASS.test(path))) return true;
+  if (verb === "POST" && (/^v1\/sheets\/[a-z0-9]+\/visits$/.test(path) || STREAM_PASS.test(path))) return true;
   if (verb !== "GET" && verb !== "HEAD") return false;
   return PUBLIC_READS.some(pattern => pattern.test(path));
 }

@@ -55,7 +55,7 @@ sessions are in use.
 
 ## The API proxy
 
-`/api/x?q=y` reaches `{SILICON_CALC_BACKEND_URL}/x?q=y` with the same method, query and body, streamed. `lib/server/forward.ts`
+`/api/v1/x?q=y` reaches `{SILICON_CALC_BACKEND_URL}/v1/x?q=y` with the same method, query and body, streamed. `lib/server/forward.ts`
 lists the headers that pass in each direction. Cookies and the browser's own `Authorization` never pass, and neither does
 a `Set-Cookie` from the backend. Answers are marked `private, no-store`. Paths with an empty, dot or encoded-slash part are
 refused with `invalid_path`. A call may take up to 5 minutes.

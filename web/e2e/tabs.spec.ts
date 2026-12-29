@@ -13,7 +13,7 @@ async function sheetWithTabs(browser: Browser, mobile = false, extraTabs = 0) {
   await page.getByRole("button", { name: "New sheet", exact: true }).click();
   await expect(page.getByTestId("grid")).toBeVisible();
   const sheet = new URL(page.url()).pathname.split("/")[2]!;
-  const seed = await page.request.post(`/api/sheets/${sheet}/edits`, {
+  const seed = await page.request.post(`/api/v1/sheets/${sheet}/edits`, {
     headers: sameOrigin(), data: { base_version: 0, edits: [
       { type: "rename_tab", tab: 1, name: "Overview" },
       { type: "set", tab: 1, at: "A1", rows: [["Overview value"]] },
@@ -145,7 +145,7 @@ test("switching tabs keeps a pending edit and restores each selection and viewpo
   await tab(page, "Overview").click();
   await expect(address).toHaveValue("Z120");
   await expect.poll(async () => {
-    const response = await page.request.get(`/api/sheets/${sheet}/tabs/1/cells?range=Z120&format=values`);
+    const response = await page.request.get(`/api/v1/sheets/${sheet}/tabs/1/cells?range=Z120&format=values`);
     return (await response.json()).values;
   }).toEqual([[42]]);
   await tab(page, "Revenue").locator("[data-tab-chevron]").click();
@@ -168,7 +168,7 @@ test("switching tabs keeps a pending edit and restores each selection and viewpo
 
 test("touch tab controls stay usable with many tabs and in a read-only sheet", async ({ browser }) => {
   const { context, page, errors, sheet } = await sheetWithTabs(browser, true, 8);
-  const publicAnswer = await page.request.put(`/api/sheets/${sheet}/public`, {
+  const publicAnswer = await page.request.put(`/api/v1/sheets/${sheet}/public`, {
     headers: sameOrigin(), data: { enabled: true, access: "view" },
   });
   expect(publicAnswer.ok()).toBe(true);

@@ -210,16 +210,8 @@ enum Edit {
         tab: TabRef,
         range: String,
     },
-    FormatRule {
-        tab: TabRef,
-        range: String,
-        id: Option<String>,
-        rule: calc_engine::conditional::Kind,
-    },
-    DeleteFormatRule {
-        tab: TabRef,
-        id: String,
-    },
+    FormatRule { tab: TabRef, range: String, id: Option<String>, rule: calc_engine::conditional::Kind },
+    DeleteFormatRule { tab: TabRef, id: String },
     Names {
         names: Vec<NameIn>,
     },
@@ -291,9 +283,7 @@ fn not_found(code: &'static str, message: String, hint: &str) -> ApiError {
 
 fn too_many_cells(cells: u64) -> ApiError {
     ApiError::too_large(
-        format!(
-            "This edit covers {cells} cells; one request can change at most {MAX_CELLS_PER_EDIT}."
-        ),
+        format!("This edit covers {cells} cells; one request can change at most {MAX_CELLS_PER_EDIT}."),
         "Split it into several smaller requests, or bring big data in as a file (calc import).",
     )
 }
@@ -305,11 +295,7 @@ fn input_text(v: &Value) -> Result<String, String> {
         Value::String(s) => s.clone(),
         Value::Bool(b) => (if *b { "TRUE" } else { "FALSE" }).to_owned(),
         Value::Number(n) => n.to_string(),
-        other => {
-            return Err(format!(
-                "{other} is not something to type into a cell; send text like \"12\" or \"=A1*2\"."
-            ));
-        }
+        other => return Err(format!("{other} is not something to type into a cell; send text like \"12\" or \"=A1*2\".")),
     })
 }
 
@@ -323,26 +309,21 @@ fn raw_value(v: &Value) -> Result<calc_engine::Value, String> {
             _ => return Err(format!("{n} is not a number a cell can hold.")),
         },
         Value::String(s) => calc_engine::Value::from(s.as_str()),
-        Value::Object(_) => serde_json::from_value(v.clone()).map_err(|_| {
-            format!("{v} is not a value; values look like {{\"t\": \"number\", \"v\": 1.5}}.")
-        })?,
+        Value::Object(_) => serde_json::from_value(v.clone())
+            .map_err(|_| format!("{v} is not a value; values look like {{\"t\": \"number\", \"v\": 1.5}}."))?,
         Value::Array(_) => return Err("A cell can't hold a list.".to_owned()),
     })
 }
 
 /// The id a position on an axis has, or will have once the axis is extended to it.
 pub(crate) fn axis_id(axis: &Axis, pos: u32) -> u32 {
-    axis.id_at(pos)
-        .unwrap_or_else(|| axis.next_id() + (pos - axis.len()))
+    axis.id_at(pos).unwrap_or_else(|| axis.next_id() + (pos - axis.len()))
 }
 
 /// `Extend` when positions up to `rows` × `cols` have no ids yet.
 pub(crate) fn extend_for(t: &Tab, rows: u32, cols: u32) -> Option<Op> {
-    (rows > t.rows.len() || cols > t.cols.len()).then(|| Op::Extend {
-        tab: t.id,
-        rows: rows.max(t.rows.len()),
-        cols: cols.max(t.cols.len()),
-    })
+    (rows > t.rows.len() || cols > t.cols.len())
+        .then(|| Op::Extend { tab: t.id, rows: rows.max(t.rows.len()), cols: cols.max(t.cols.len()) })
 }
 
 pub(crate) fn with_extend(ext: Option<Op>, op: Op) -> Op {
@@ -384,11 +365,7 @@ fn cells_of(r: &Rect) -> u64 {
 }
 
 fn check_cells(r: &Rect) -> ApiResult<()> {
-    if cells_of(r) > MAX_CELLS_PER_EDIT as u64 {
-        Err(too_many_cells(cells_of(r)))
-    } else {
-        Ok(())
-    }
+    if cells_of(r) > MAX_CELLS_PER_EDIT as u64 { Err(too_many_cells(cells_of(r))) } else { Ok(()) }
 }
 
 /// `#1F5FB8`, `#abc`: a colour, as `#RRGGBB`.
@@ -402,22 +379,15 @@ fn color(text: &str) -> ApiResult<String> {
     if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
         Ok(format!("#{}", hex.to_ascii_uppercase()))
     } else {
-        Err(bad(
-            "color",
-            format!("\"{text}\" is not a colour; write it like #1F5FB8."),
-        ))
+        Err(bad("color", format!("\"{text}\" is not a colour; write it like #1F5FB8.")))
     }
 }
 
 fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
+    let Some(first) = chars.next() else { return false };
     (first.is_alphabetic() || first == '_' || first == '\\')
-        && name
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+        && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.')
         && name.chars().count() <= 255
         && calc_engine::CellPos::parse(name).is_none()
         && !name.eq_ignore_ascii_case("TRUE")
@@ -437,32 +407,20 @@ fn tab_of<'a>(wb: &'a Workbook, r: &TabRef) -> ApiResult<&'a Tab> {
 pub(crate) async fn parse(state: &AppState, body: Value) -> ApiResult<Parsed> {
     let body: Body = serde_json::from_value(body).map_err(|e| json_problem(&e))?;
     if body.edits.is_empty() {
-        return Err(bad(
-            "edits",
-            "Give at least one edit, like {\"type\": \"set\", \"tab\": 1, \"cells\": [{\"a\": \"B2\", \"input\": \"5\"}]}.",
-        ));
+        return Err(bad("edits", "Give at least one edit, like {\"type\": \"set\", \"tab\": 1, \"cells\": [{\"a\": \"B2\", \"input\": \"5\"}]}."));
     }
     if body.edits.len() > MAX_EDITS {
         return Err(ApiError::too_large(
-            format!(
-                "This request holds {} edits; one request can hold at most {MAX_EDITS}.",
-                body.edits.len()
-            ),
+            format!("This request holds {} edits; one request can hold at most {MAX_EDITS}.", body.edits.len()),
             "Send them in several requests.",
         ));
     }
     if let Some(b) = body.base_version
         && b < 0
     {
-        return Err(bad(
-            "base_version",
-            "base_version is a version number: 0 or more.",
-        ));
+        return Err(bad("base_version", "base_version is a version number: 0 or more."));
     }
-    let client_id = body
-        .client_id
-        .map(|c| c.trim().chars().take(200).collect::<String>())
-        .filter(|c| !c.is_empty());
+    let client_id = body.client_id.map(|c| c.trim().chars().take(200).collect::<String>()).filter(|c| !c.is_empty());
     let mut items = Vec::with_capacity(body.edits.len());
     let mut owner_only = None;
     let mut cells: u64 = 0;
@@ -479,32 +437,18 @@ pub(crate) async fn parse(state: &AppState, body: Value) -> ApiResult<Parsed> {
         if matches!(edit, Edit::Protect { .. } | Edit::Unprotect { .. }) && owner_only.is_none() {
             owner_only = Some(i);
         }
-        let item = prepare(state, edit, &mut cells)
-            .await
-            .map_err(|e| at_index(e, i))?;
+        let item = prepare(state, edit, &mut cells).await.map_err(|e| at_index(e, i))?;
         if matches!(item, Prepared::Undo | Prepared::Redo) && n > 1 {
-            return Err(at_index(
-                bad("type", "Undo and redo go alone in a request."),
-                i,
-            ));
+            return Err(at_index(bad("type", "Undo and redo go alone in a request."), i));
         }
         items.push(item);
     }
-    Ok(Parsed {
-        base_version: body.base_version,
-        client_id,
-        items,
-        owner_only,
-    })
+    Ok(Parsed { base_version: body.base_version, client_id, items, owner_only })
 }
 
 fn count(cells: &mut u64, n: u64) -> ApiResult<()> {
     *cells += n;
-    if *cells > MAX_CELLS_PER_EDIT as u64 {
-        Err(too_many_cells(*cells))
-    } else {
-        Ok(())
-    }
+    if *cells > MAX_CELLS_PER_EDIT as u64 { Err(too_many_cells(*cells)) } else { Ok(()) }
 }
 
 /// Turns one edit into its stage.
@@ -512,20 +456,14 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
     Ok(Prepared::Stage(match edit {
         Edit::Undo => return Ok(Prepared::Undo),
         Edit::Redo => return Ok(Prepared::Redo),
-        Edit::Set {
-            tab,
-            cells: list,
-            at,
-            rows,
-        } => {
+        Edit::Set { tab, cells: list, at, rows } => {
             let mut writes: Vec<(u32, u32, String)> = Vec::new();
             match (list, at, rows) {
                 (Some(list), None, None) => {
                     count(cells, list.len() as u64)?;
                     for (k, c) in list.into_iter().enumerate() {
                         let p = view::parse_cell(&c.a, &format!("cells[{k}].a"))?;
-                        let text = input_text(&c.input)
-                            .map_err(|m| bad(&format!("cells[{k}].input"), m))?;
+                        let text = input_text(&c.input).map_err(|m| bad(&format!("cells[{k}].input"), m))?;
                         writes.push((p.row, p.col, text));
                     }
                 }
@@ -534,8 +472,7 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
                     count(cells, rows.iter().map(|r| r.len() as u64).sum())?;
                     for (i, row) in rows.iter().enumerate() {
                         for (j, v) in row.iter().enumerate() {
-                            let text =
-                                input_text(v).map_err(|m| bad(&format!("rows[{i}][{j}]"), m))?;
+                            let text = input_text(v).map_err(|m| bad(&format!("rows[{i}][{j}]"), m))?;
                             writes.push((p.row + i as u32, p.col + j as u32, text));
                         }
                     }
@@ -552,16 +489,7 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
                 let tab = tab_of(wb, &tab)?.id;
                 let w = writes
                     .into_iter()
-                    .map(|(r, c, input)| {
-                        (
-                            r,
-                            c,
-                            CellWrite {
-                                input: Some(input),
-                                ..Default::default()
-                            },
-                        )
-                    })
+                    .map(|(r, c, input)| (r, c, CellWrite { input: Some(input), ..Default::default() }))
                     .collect();
                 Ok(Some(wb.prepare_writes(tab, w)?))
             })
@@ -581,39 +509,20 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
                 let tab = tab_of(wb, &tab)?.id;
                 let w = writes
                     .into_iter()
-                    .map(|(r, c, v)| {
-                        (
-                            r,
-                            c,
-                            CellWrite {
-                                clear: true,
-                                value: Some(v),
-                                ..Default::default()
-                            },
-                        )
-                    })
+                    .map(|(r, c, v)| (r, c, CellWrite { clear: true, value: Some(v), ..Default::default() }))
                     .collect();
                 Ok(Some(wb.prepare_writes(tab, w)?))
             })
         }
         Edit::Style { tab, range, patch } => {
-            patch
-                .validate()
-                .map_err(|message| ApiError::invalid_field("patch", message))?;
+            patch.validate().map_err(|message| ApiError::invalid_field("patch", message))?;
             let w = view::parse_range(&range, "range")?;
             Box::new(move |wb: &Workbook| {
                 let t = tab_of(wb, &tab)?;
                 let rect = bounded(t, w);
                 check_cells(&rect)?;
                 let (area, ext) = id_area(t, rect);
-                Ok(Some(with_extend(
-                    ext,
-                    Op::StyleArea {
-                        tab: t.id,
-                        area,
-                        patch,
-                    },
-                )))
+                Ok(Some(with_extend(ext, Op::StyleArea { tab: t.id, area, patch })))
             })
         }
         Edit::Clear { tab, range, what } => {
@@ -621,77 +530,36 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
             Box::new(move |wb: &Workbook| {
                 let t = tab_of(wb, &tab)?;
                 let rect = bounded(t, w);
-                if t.rows.is_empty()
-                    || t.cols.is_empty()
-                    || rect.r1 >= t.rows.len()
-                    || rect.c1 >= t.cols.len()
-                {
+                if t.rows.is_empty() || t.cols.is_empty() || rect.r1 >= t.rows.len() || rect.c1 >= t.cols.len() {
                     return Ok(None);
                 }
-                let clipped = Rect::new(
-                    rect.r1,
-                    rect.c1,
-                    rect.r2.min(t.rows.len() - 1),
-                    rect.c2.min(t.cols.len() - 1),
-                );
+                let clipped = Rect::new(rect.r1, rect.c1, rect.r2.min(t.rows.len() - 1), rect.c2.min(t.cols.len() - 1));
                 check_cells(&clipped)?;
-                Ok(Some(wb.prepare_clear(
-                    t.id,
-                    clipped,
-                    what.unwrap_or(ClearWhat::Contents),
-                )?))
+                Ok(Some(wb.prepare_clear(t.id, clipped, what.unwrap_or(ClearWhat::Contents))?))
             })
         }
         Edit::InsertRows { tab, at, count } => axis_stage(tab, true, AxisEdit::Insert, at, count)?,
         Edit::InsertCols { tab, at, count } => axis_stage(tab, false, AxisEdit::Insert, at, count)?,
         Edit::DeleteRows { tab, at, count } => axis_stage(tab, true, AxisEdit::Delete, at, count)?,
         Edit::DeleteCols { tab, at, count } => axis_stage(tab, false, AxisEdit::Delete, at, count)?,
-        Edit::MoveRows {
-            tab,
-            from,
-            count,
-            to,
-        } => axis_stage(tab, true, AxisEdit::Move(to), from, count)?,
-        Edit::MoveCols {
-            tab,
-            from,
-            count,
-            to,
-        } => axis_stage(tab, false, AxisEdit::Move(to), from, count)?,
+        Edit::MoveRows { tab, from, count, to } => axis_stage(tab, true, AxisEdit::Move(to), from, count)?,
+        Edit::MoveCols { tab, from, count, to } => axis_stage(tab, false, AxisEdit::Move(to), from, count)?,
         Edit::HideRows { tab, range } => hide_stage(tab, true, true, &range)?,
         Edit::ShowRows { tab, range } => hide_stage(tab, true, false, &range)?,
         Edit::HideCols { tab, range } => hide_stage(tab, false, true, &range)?,
         Edit::ShowCols { tab, range } => hide_stage(tab, false, false, &range)?,
 
-        Edit::Sort {
-            tab,
-            range,
-            by,
-            header,
-        } => {
+        Edit::Sort { tab, range, by, header } => {
             let w = view::parse_range(&range, "range")?;
             if by.is_empty() {
-                return Err(bad(
-                    "by",
-                    "Say which columns to sort by, like [{\"col\": \"B\", \"asc\": false}].",
-                ));
+                return Err(bad("by", "Say which columns to sort by, like [{\"col\": \"B\", \"asc\": false}]."));
             }
             let mut keys = Vec::new();
             for (k, key) in by.iter().enumerate() {
-                let c = col_index(key.col.trim()).ok_or_else(|| {
-                    bad(
-                        &format!("by[{k}].col"),
-                        format!(
-                            "\"{}\" is not a column; columns are letters like B.",
-                            key.col
-                        ),
-                    )
-                })?;
+                let c = col_index(key.col.trim())
+                    .ok_or_else(|| bad(&format!("by[{k}].col"), format!("\"{}\" is not a column; columns are letters like B.", key.col)))?;
                 if c < w.rect.c1 || c > w.rect.c2 {
-                    return Err(bad(
-                        &format!("by[{k}].col"),
-                        format!("Column {} is outside the range {range}.", key.col.trim()),
-                    ));
+                    return Err(bad(&format!("by[{k}].col"), format!("Column {} is outside the range {range}.", key.col.trim())));
                 }
                 keys.push((c, key.asc));
             }
@@ -705,10 +573,7 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
             let src = view::parse_range(&from, "from")?;
             let dst = view::parse_range(&to, "to")?;
             if src.open_rows || src.open_cols {
-                return Err(bad(
-                    "from",
-                    "Fill from a cell or a bounded range, like C2 or C2:D2.",
-                ));
+                return Err(bad("from", "Fill from a cell or a bounded range, like C2 or C2:D2."));
             }
             Box::new(move |wb: &Workbook| {
                 let t = tab_of(wb, &tab)?;
@@ -723,60 +588,24 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
         }
         Edit::RenameTab { tab, name } => {
             let name = name.trim().to_owned();
-            Box::new(move |wb: &Workbook| {
-                Ok(Some(Op::RenameTab {
-                    tab: tab_of(wb, &tab)?.id,
-                    name,
-                }))
-            })
+            Box::new(move |wb: &Workbook| Ok(Some(Op::RenameTab { tab: tab_of(wb, &tab)?.id, name })))
         }
-        Edit::MoveTab { tab, index } => Box::new(move |wb: &Workbook| {
-            Ok(Some(Op::MoveTab {
-                tab: tab_of(wb, &tab)?.id,
-                index,
-            }))
-        }),
-        Edit::DeleteTab { tab } => Box::new(move |wb: &Workbook| {
-            Ok(Some(Op::DeleteTab {
-                tab: tab_of(wb, &tab)?.id,
-            }))
-        }),
-        Edit::TabProps {
-            tab,
-            frozen_rows,
-            frozen_cols,
-            color: c,
-        } => {
+        Edit::MoveTab { tab, index } => Box::new(move |wb: &Workbook| Ok(Some(Op::MoveTab { tab: tab_of(wb, &tab)?.id, index }))),
+        Edit::DeleteTab { tab } => Box::new(move |wb: &Workbook| Ok(Some(Op::DeleteTab { tab: tab_of(wb, &tab)?.id }))),
+        Edit::TabProps { tab, frozen_rows, frozen_cols, color: c } => {
             if frozen_rows.is_none() && frozen_cols.is_none() && c.is_none() {
-                return Err(bad(
-                    "frozen_rows",
-                    "Give frozen_rows, frozen_cols or color.",
-                ));
+                return Err(bad("frozen_rows", "Give frozen_rows, frozen_cols or color."));
             }
             if frozen_rows.is_some_and(|f| f > 10_000) || frozen_cols.is_some_and(|f| f > 1_000) {
-                return Err(bad(
-                    "frozen_rows",
-                    "Freeze at most 10,000 rows and 1,000 columns.",
-                ));
+                return Err(bad("frozen_rows", "Freeze at most 10,000 rows and 1,000 columns."));
             }
             let color = match c {
                 None => None,
                 Some(None) => Some(None),
                 Some(Some(text)) => Some(Some(color(&text)?)),
             };
-            let props = TabProps {
-                frozen_rows,
-                frozen_cols,
-                color,
-                code: None,
-                ..Default::default()
-            };
-            Box::new(move |wb: &Workbook| {
-                Ok(Some(Op::TabProps {
-                    tab: tab_of(wb, &tab)?.id,
-                    props,
-                }))
-            })
+            let props = TabProps { frozen_rows, frozen_cols, color, code: None, ..Default::default() };
+            Box::new(move |wb: &Workbook| Ok(Some(Op::TabProps { tab: tab_of(wb, &tab)?.id, props })))
         }
         Edit::ColWidth { tab, cols, width } => {
             let (c1, c2) = view::parse_cols(&cols, "cols")?;
@@ -784,10 +613,7 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
             Box::new(move |wb: &Workbook| {
                 let t = tab_of(wb, &tab)?;
                 let widths = (c1..=c2).map(|p| (axis_id(&t.cols, p), width)).collect();
-                Ok(Some(with_extend(
-                    extend_for(t, 0, c2 + 1),
-                    Op::ColWidths { tab: t.id, widths },
-                )))
+                Ok(Some(with_extend(extend_for(t, 0, c2 + 1), Op::ColWidths { tab: t.id, widths })))
             })
         }
         Edit::RowHeight { tab, rows, height } => {
@@ -799,10 +625,7 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
             Box::new(move |wb: &Workbook| {
                 let t = tab_of(wb, &tab)?;
                 let heights = (r1..=r2).map(|p| (axis_id(&t.rows, p), height)).collect();
-                Ok(Some(with_extend(
-                    extend_for(t, r2 + 1, 0),
-                    Op::RowHeights { tab: t.id, heights },
-                )))
+                Ok(Some(with_extend(extend_for(t, r2 + 1, 0), Op::RowHeights { tab: t.id, heights })))
             })
         }
         Edit::Merge { tab, range } => {
@@ -811,10 +634,7 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
                 let t = tab_of(wb, &tab)?;
                 let rect = bounded(t, w);
                 if rect.rows() == 1 && rect.cols() == 1 {
-                    return Err(bad(
-                        "range",
-                        "Merging needs at least two cells, like A1:C1.",
-                    ));
+                    return Err(bad("range", "Merging needs at least two cells, like A1:C1."));
                 }
                 check_cells(&rect)?;
                 let (area, ext) = id_area(t, rect);
@@ -831,10 +651,7 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
                     .merges
                     .iter()
                     .filter(|m| t.pos_rect(m).is_some_and(|p| p.intersects(&rect)))
-                    .map(|m| Op::Unmerge {
-                        tab: t.id,
-                        area: m.clone(),
-                    })
+                    .map(|m| Op::Unmerge { tab: t.id, area: m.clone() })
                     .collect();
                 Ok(match ops.len() {
                     0 => None,
@@ -843,71 +660,26 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
                 })
             })
         }
-        Edit::FormatRule {
-            tab,
-            range,
-            id,
-            rule,
-        } => {
-            rule.validate().map_err(|e| bad("rule", e))?;
-            let window = view::parse_range(&range, "range")?;
-            let id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-            if id.len() > 100 {
-                return Err(bad("id", "Use a rule id up to 100 characters."));
-            }
-            Box::new(move |wb: &Workbook| {
-                let t = tab_of(wb, &tab)?;
-                let rect = bounded(t, window);
-                check_cells(&rect)?;
-                if let calc_engine::conditional::Kind::Condition {
-                    condition, value, ..
-                } = &rule
-                {
-                    if condition == "formula" {
-                        parse_formula(
-                            value.trim().trim_start_matches('='),
-                            rect.r1,
-                            rect.c1,
-                            &wb.names(),
-                        )
-                        .map_err(|e| bad("value", e.message))?;
-                    }
+        Edit::FormatRule { tab, range, id, rule } => {
+            rule.validate().map_err(|e|bad("rule",e))?;
+            let window=view::parse_range(&range,"range")?;
+            let id=id.unwrap_or_else(||uuid::Uuid::new_v4().to_string());
+            if id.len()>100 {return Err(bad("id","Use a rule id up to 100 characters."));}
+            Box::new(move |wb:&Workbook| {
+                let t=tab_of(wb,&tab)?;let rect=bounded(t,window);check_cells(&rect)?;
+                if let calc_engine::conditional::Kind::Condition{condition,value,..}=&rule {
+                    if condition=="formula" {parse_formula(value.trim().trim_start_matches('='),rect.r1,rect.c1,&wb.names()).map_err(|e|bad("value",e.message))?;}
                 }
-                let (area, ext) = id_area(t, rect);
-                let mut rules = t.format_rules.clone();
-                let pos = rules.iter().position(|r| r.id == id).unwrap_or(rules.len());
-                rules.retain(|r| r.id != id);
-                rules.insert(
-                    pos,
-                    calc_engine::conditional::Rule {
-                        id,
-                        area,
-                        kind: rule,
-                    },
-                );
-                Ok(Some(with_extend(
-                    ext,
-                    Op::TabProps {
-                        tab: t.id,
-                        props: TabProps {
-                            format_rules: Some(rules),
-                            ..Default::default()
-                        },
-                    },
-                )))
+                let (area,ext)=id_area(t,rect);
+                let mut rules=t.format_rules.clone();
+                let pos=rules.iter().position(|r|r.id==id).unwrap_or(rules.len());rules.retain(|r|r.id!=id);
+                rules.insert(pos,calc_engine::conditional::Rule{id,area,kind:rule});
+                Ok(Some(with_extend(ext,Op::TabProps{tab:t.id,props:TabProps{format_rules:Some(rules),..Default::default()}})))
             })
         }
-        Edit::DeleteFormatRule { tab, id } => Box::new(move |wb: &Workbook| {
-            let t = tab_of(wb, &tab)?;
-            let mut rules = t.format_rules.clone();
-            rules.retain(|r| r.id != id);
-            Ok(Some(Op::TabProps {
-                tab: t.id,
-                props: TabProps {
-                    format_rules: Some(rules),
-                    ..Default::default()
-                },
-            }))
+        Edit::DeleteFormatRule {tab,id} => Box::new(move |wb:&Workbook| {
+            let t=tab_of(wb,&tab)?;let mut rules=t.format_rules.clone();rules.retain(|r|r.id!=id);
+            Ok(Some(Op::TabProps{tab:t.id,props:TabProps{format_rules:Some(rules),..Default::default()}}))
         }),
         Edit::Names { names } => {
             let mut list = Vec::new();
@@ -916,40 +688,22 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
                 if !valid_name(&name) {
                     return Err(bad(
                         &format!("names[{k}].name"),
-                        format!(
-                            "\"{name}\" can't be a name: names start with a letter, hold letters, digits, _ and ., and can't look like a cell (B7)."
-                        ),
+                        format!("\"{name}\" can't be a name: names start with a letter, hold letters, digits, _ and ., and can't look like a cell (B7)."),
                     ));
                 }
                 let text = n.reference.trim().trim_start_matches('=').to_owned();
                 if text.is_empty() {
-                    return Err(bad(
-                        &format!("names[{k}].ref"),
-                        "Say what the name stands for, like Sales!$B$2:$B$100.",
-                    ));
+                    return Err(bad(&format!("names[{k}].ref"), "Say what the name stands for, like Sales!$B$2:$B$100."));
                 }
-                if list
-                    .iter()
-                    .any(|d: &DefinedName| d.name.eq_ignore_ascii_case(&name))
-                {
-                    return Err(bad(
-                        &format!("names[{k}].name"),
-                        format!("The name {name} is given twice."),
-                    ));
+                if list.iter().any(|d: &DefinedName| d.name.eq_ignore_ascii_case(&name)) {
+                    return Err(bad(&format!("names[{k}].name"), format!("The name {name} is given twice.")));
                 }
-                list.push(DefinedName {
-                    name,
-                    text,
-                    tab: None,
-                });
+                list.push(DefinedName { name, text, tab: None });
             }
             Box::new(move |wb: &Workbook| {
                 for (k, d) in list.iter().enumerate() {
                     if let Err(e) = parse_formula(&d.text, 0, 0, &wb.names()) {
-                        return Err(bad(
-                            &format!("names[{k}].ref"),
-                            format!("{} can't be read: {}", d.text, e.message),
-                        ));
+                        return Err(bad(&format!("names[{k}].ref"), format!("{} can't be read: {}", d.text, e.message)));
                     }
                 }
                 Ok(Some(Op::SetNames { names: list }))
@@ -958,24 +712,11 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
         Edit::Chart { chart } => {
             let kind = chart.kind.trim().to_ascii_lowercase();
             if !CHART_KINDS.contains(&kind.as_str()) {
-                return Err(bad(
-                    "chart.kind",
-                    format!(
-                        "\"{}\" is not a chart kind; use one of {}.",
-                        chart.kind,
-                        CHART_KINDS.join(", ")
-                    ),
-                ));
+                return Err(bad("chart.kind", format!("\"{}\" is not a chart kind; use one of {}.", chart.kind, CHART_KINDS.join(", "))));
             }
             let (data_tab, data) = calc_engine::addr::split_tab(&chart.range);
             if Rect::parse(data, MAX_ROWS, MAX_COLS).is_none() {
-                return Err(bad(
-                    "chart.range",
-                    format!(
-                        "\"{}\" is not a range; write it like A1:C20 or Sales!A1:C20.",
-                        chart.range
-                    ),
-                ));
+                return Err(bad("chart.range", format!("\"{}\" is not a range; write it like A1:C20 or Sales!A1:C20.", chart.range)));
             }
             let anchor = match &chart.anchor {
                 Some(a) => view::parse_cell(a, "chart.anchor")?,
@@ -983,10 +724,7 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
             };
             let (width, height) = (chart.width.unwrap_or(480), chart.height.unwrap_or(300));
             if !(20..=4000).contains(&width) || !(20..=4000).contains(&height) {
-                return Err(bad(
-                    "chart.width",
-                    "A chart is between 20 and 4,000 pixels wide and high.",
-                ));
+                return Err(bad("chart.width", "A chart is between 20 and 4,000 pixels wide and high."));
             }
             let title = chart.title.trim().chars().take(300).collect::<String>();
             Box::new(move |wb: &Workbook| {
@@ -999,11 +737,7 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
                 let id = match chart.id {
                     Some(id) => {
                         if !wb.charts.iter().any(|c| c.id == id) {
-                            return Err(not_found(
-                                "not_found",
-                                format!("There is no chart with id {id} in this sheet."),
-                                "Leave the id out to add a new chart.",
-                            ));
+                            return Err(not_found("not_found", format!("There is no chart with id {id} in this sheet."), "Leave the id out to add a new chart."));
                         }
                         id
                     }
@@ -1026,11 +760,7 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
         }
         Edit::DeleteChart { id } => Box::new(move |wb: &Workbook| {
             if !wb.charts.iter().any(|c| c.id == id) {
-                return Err(not_found(
-                    "not_found",
-                    format!("There is no chart with id {id} in this sheet."),
-                    "List the tab's charts with GET …/cells.",
-                ));
+                return Err(not_found("not_found", format!("There is no chart with id {id} in this sheet."), "List the tab's charts with GET …/cells."));
             }
             Ok(Some(Op::DeleteChart { id }))
         }),
@@ -1046,15 +776,8 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
                     Ok(u) => u,
                     Err(_) => match state.accounts.by_public_id(e).await {
                         Ok(Some(a)) => a.uuid,
-                        Ok(None) => {
-                            return Err(bad(
-                                &field,
-                                format!("No Carbon or Silicon has the id {e}."),
-                            ));
-                        }
-                        Err(err) if err.code == "invalid_field" => {
-                            return Err(bad(&field, err.message));
-                        }
+                        Ok(None) => return Err(bad(&field, format!("No Carbon or Silicon has the id {e}."))),
+                        Err(err) if err.code == "invalid_field" => return Err(bad(&field, err.message)),
                         Err(err) => return Err(err),
                     },
                 };
@@ -1062,12 +785,7 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
                     editors.push(uuid.to_string());
                 }
             }
-            let description = protection
-                .description
-                .trim()
-                .chars()
-                .take(500)
-                .collect::<String>();
+            let description = protection.description.trim().chars().take(500).collect::<String>();
             let ProtectionIn { id, tab, .. } = protection;
             Box::new(move |wb: &Workbook| {
                 let t = tab_of(wb, &tab)?;
@@ -1081,37 +799,18 @@ async fn prepare(state: &AppState, edit: Edit, cells: &mut u64) -> ApiResult<Pre
                 let id = match id {
                     Some(id) => {
                         if !wb.protections.iter().any(|p| p.id == id) {
-                            return Err(not_found(
-                                "not_found",
-                                format!("There is no protection with id {id} in this sheet."),
-                                "Leave the id out to add a new protection.",
-                            ));
+                            return Err(not_found("not_found", format!("There is no protection with id {id} in this sheet."), "Leave the id out to add a new protection."));
                         }
                         id
                     }
                     None => new_id(),
                 };
-                Ok(Some(with_extend(
-                    ext,
-                    Op::PutProtection {
-                        protection: Protection {
-                            id,
-                            tab: t.id,
-                            area,
-                            editors,
-                            description,
-                        },
-                    },
-                )))
+                Ok(Some(with_extend(ext, Op::PutProtection { protection: Protection { id, tab: t.id, area, editors, description } })))
             })
         }
         Edit::Unprotect { id } => Box::new(move |wb: &Workbook| {
             if !wb.protections.iter().any(|p| p.id == id) {
-                return Err(not_found(
-                    "not_found",
-                    format!("There is no protection with id {id} in this sheet."),
-                    "List the tab's protections with GET …/cells.",
-                ));
+                return Err(not_found("not_found", format!("There is no protection with id {id} in this sheet."), "List the tab's protections with GET …/cells."));
             }
             Ok(Some(Op::DeleteProtection { id }))
         }),
@@ -1127,10 +826,7 @@ fn size(v: Option<f64>, field: &str, max: f64) -> ApiResult<Option<f32>> {
     match v {
         None => Ok(None),
         Some(x) if x.is_finite() && x > 0.0 && x <= max => Ok(Some(x as f32)),
-        Some(_) => Err(bad(
-            field,
-            format!("{field} is a number of pixels between 1 and {max}, or null for the default."),
-        )),
+        Some(_) => Err(bad(field, format!("{field} is a number of pixels between 1 and {max}, or null for the default."))),
     }
 }
 
@@ -1148,48 +844,23 @@ fn move_op(t: &Tab, rows: bool, from: u32, n: u32, to: u32) -> ApiResult<Op> {
     }
     let axis = if rows { &t.rows } else { &t.cols };
     let need = (from + n).max(to);
-    let ext = if rows {
-        extend_for(t, need, 0)
-    } else {
-        extend_for(t, 0, need)
-    };
+    let ext = if rows { extend_for(t, need, 0) } else { extend_for(t, 0, need) };
     let (lo, hi) = (from.min(to), (from + n).max(to));
     let moving = virtual_ids(axis, from, from + n);
-    let mut seq: Vec<u32> = virtual_ids(axis, lo, hi)
-        .into_iter()
-        .filter(|id| !moving.contains(id))
-        .collect();
-    let insert_at = if to <= from {
-        (to - lo) as usize
-    } else {
-        (to - lo) as usize - n as usize
-    };
+    let mut seq: Vec<u32> = virtual_ids(axis, lo, hi).into_iter().filter(|id| !moving.contains(id)).collect();
+    let insert_at = if to <= from { (to - lo) as usize } else { (to - lo) as usize - n as usize };
     for (i, id) in moving.into_iter().enumerate() {
         seq.insert(insert_at + i, id);
     }
-    Ok(with_extend(
-        ext,
-        Op::Reorder {
-            tab: t.id,
-            rows,
-            ids: seq,
-        },
-    ))
+    Ok(with_extend(ext, Op::Reorder { tab: t.id, rows, ids: seq }))
 }
 
 /// Positions inside the grid.
 fn check_grid<T>(writes: &[(u32, u32, T)]) -> ApiResult<()> {
-    if let Some((r, c, _)) = writes
-        .iter()
-        .find(|(r, c, _)| *r >= MAX_ROWS || *c >= MAX_COLS)
-    {
+    if let Some((r, c, _)) = writes.iter().find(|(r, c, _)| *r >= MAX_ROWS || *c >= MAX_COLS) {
         return Err(bad(
             "at",
-            format!(
-                "Row {} column {} is outside the grid (at most {MAX_ROWS} rows and {MAX_COLS} columns).",
-                r + 1,
-                c + 1
-            ),
+            format!("Row {} column {} is outside the grid (at most {MAX_ROWS} rows and {MAX_COLS} columns).", r + 1, c + 1),
         ));
     }
     Ok(())
@@ -1206,38 +877,20 @@ enum AxisEdit {
 
 /// Inserting, deleting and moving `count` rows (or columns) from position `at`.
 fn axis_stage(tab: TabRef, rows: bool, what: AxisEdit, at: u32, count: u32) -> ApiResult<Stage> {
-    let (limit, word) = if rows {
-        (MAX_ROWS, "rows")
-    } else {
-        (MAX_COLS, "columns")
-    };
+    let (limit, word) = if rows { (MAX_ROWS, "rows") } else { (MAX_COLS, "columns") };
     if count == 0 {
-        return Err(bad(
-            "count",
-            format!("count is how many {word}: 1 or more."),
-        ));
+        return Err(bad("count", format!("count is how many {word}: 1 or more.")));
     }
     if at >= limit || at.saturating_add(count) > limit {
-        return Err(bad(
-            "at",
-            format!(
-                "Those {word} are outside the grid (a tab has at most {limit} {word}; positions start at 0)."
-            ),
-        ));
+        return Err(bad("at", format!("Those {word} are outside the grid (a tab has at most {limit} {word}; positions start at 0).")));
     }
     if let AxisEdit::Move(to) = what
         && to > limit
     {
-        return Err(bad(
-            "to",
-            format!("Position {to} is outside the grid (a tab has at most {limit} {word})."),
-        ));
+        return Err(bad("to", format!("Position {to} is outside the grid (a tab has at most {limit} {word}).")));
     }
     if count > 1_000_000 {
-        return Err(bad(
-            "count",
-            format!("Insert, delete or move at most 1,000,000 {word} at a time."),
-        ));
+        return Err(bad("count", format!("Insert, delete or move at most 1,000,000 {word} at a time.")));
     }
     Ok(match what {
         AxisEdit::Insert => Box::new(move |wb: &Workbook| {
@@ -1266,44 +919,21 @@ fn axis_stage(tab: TabRef, rows: bool, what: AxisEdit, at: u32, count: u32) -> A
 
 /// Hiding or showing rows (`3:5`) or columns (`C:E`).
 fn hide_stage(tab: TabRef, rows: bool, hidden: bool, range: &str) -> ApiResult<Stage> {
-    let (a, b) = if rows {
-        view::parse_rows(range, "range")?
-    } else {
-        view::parse_cols(range, "range")?
-    };
+    let (a, b) = if rows { view::parse_rows(range, "range")? } else { view::parse_cols(range, "range")? };
     if (b - a) as usize >= MAX_CELLS_PER_EDIT {
         return Err(too_many_cells((b - a + 1) as u64));
     }
     Ok(Box::new(move |wb: &Workbook| {
         let t = tab_of(wb, &tab)?;
-        let (axis, now) = if rows {
-            (&t.rows, &t.hidden_rows)
-        } else {
-            (&t.cols, &t.hidden_cols)
-        };
+        let (axis, now) = if rows { (&t.rows, &t.hidden_rows) } else { (&t.cols, &t.hidden_cols) };
         let now: std::collections::HashSet<u32> = now.iter().copied().collect();
         if hidden {
-            let ids: Vec<u32> = (a..=b)
-                .map(|p| axis_id(axis, p))
-                .filter(|id| !now.contains(id))
-                .collect();
+            let ids: Vec<u32> = (a..=b).map(|p| axis_id(axis, p)).filter(|id| !now.contains(id)).collect();
             if ids.is_empty() {
                 return Ok(None);
             }
-            let ext = if rows {
-                extend_for(t, b + 1, 0)
-            } else {
-                extend_for(t, 0, b + 1)
-            };
-            Ok(Some(with_extend(
-                ext,
-                Op::Hide {
-                    tab: t.id,
-                    rows,
-                    ids,
-                    hidden,
-                },
-            )))
+            let ext = if rows { extend_for(t, b + 1, 0) } else { extend_for(t, 0, b + 1) };
+            Ok(Some(with_extend(ext, Op::Hide { tab: t.id, rows, ids, hidden })))
         } else {
             // Positions that never had ids can't be hidden.
             let ids: Vec<u32> = (a..=b.min(axis.len().saturating_sub(1)))
@@ -1313,12 +943,7 @@ fn hide_stage(tab: TabRef, rows: bool, hidden: bool, range: &str) -> ApiResult<S
             if ids.is_empty() {
                 return Ok(None);
             }
-            Ok(Some(Op::Hide {
-                tab: t.id,
-                rows,
-                ids,
-                hidden,
-            }))
+            Ok(Some(Op::Hide { tab: t.id, rows, ids, hidden }))
         }
     }))
 }

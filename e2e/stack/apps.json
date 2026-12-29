@@ -1,5 +1,5 @@
 {
-  "_comment": "Silicon Calc's two apps on its local Silicon Accounts stack, in the shape of testkit/fake-apps.json (the POST /internal/apps/sync body). calc: the web app, the service and the calc command line (email + mock Google/Apple sign-in, the device flow and public client for the CLI, email shared when the Carbon agrees). ting: the receiving app of Calc's App verification proof; the mock Ting verifies proofs with its credentials. Loaded by scripts/accounts-stack.sh with accounts-seed --force. Local, development-only secrets.",
+  "_comment": "Silicon Calc's two apps on its local Silicon Accounts stack, in the shape of testkit/fake-apps.json (the POST /v1/internal/apps/sync body). calc: the web app, the service and the calc command line (email + mock Google/Apple sign-in, the device flow and public client for the CLI, email shared when the Carbon agrees). ting: the receiving app of Calc's App verification proof; the mock Ting verifies proofs with its credentials. Loaded by scripts/accounts-stack.sh with accounts-seed --force. Local, development-only secrets.",
   "version": 1,
   "apps": [
     {

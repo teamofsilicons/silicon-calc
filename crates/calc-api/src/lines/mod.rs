@@ -18,12 +18,12 @@
 //! - `routes`, `events`, `versions`, `copies`: the HTTP routes.
 
 mod apply;
-mod copies;
 mod ctx;
+mod copies;
+mod restore;
 mod edits;
 mod events;
 mod registry;
-mod restore;
 mod routes;
 mod store;
 pub(crate) mod task;
@@ -76,9 +76,7 @@ impl Registry {
     pub(crate) fn access_changed(&self, sheet: &str) {
         for slot in self.inner.slots.lock().expect("slots lock").values() {
             if let registry::Slot::Open(handle) = slot {
-                if handle.sheet_id.as_ref() == sheet {
-                    handle.publish(LineEvent::AccessChanged);
-                }
+                if handle.sheet_id.as_ref() == sheet { handle.publish(LineEvent::AccessChanged); }
             }
         }
     }
@@ -182,10 +180,7 @@ pub struct LineHandle {
 impl LineHandle {
     /// Runs `f` on the line's current workbook and version. Reads never wait for the line's task; they wait only
     /// while a change is being written into the workbook in memory.
-    pub async fn read<R: Send + 'static>(
-        &self,
-        f: impl FnOnce(&Workbook, i64) -> R + Send + 'static,
-    ) -> ApiResult<R> {
+    pub async fn read<R: Send + 'static>(&self, f: impl FnOnce(&Workbook, i64) -> R + Send + 'static) -> ApiResult<R> {
         self.shared.read(move |st| f(&st.wb, st.version)).await
     }
 
@@ -197,11 +192,7 @@ impl LineHandle {
 
     /// Applies a result computed from one exact workbook version. A stale browser snapshot
     /// is rejected before building or writing the operation, inside the serialized line task.
-    pub async fn apply_at_version(
-        &self,
-        req: ApplyRequest,
-        expected_version: i64,
-    ) -> ApiResult<ApplyOutcome> {
+    pub async fn apply_at_version(&self, req: ApplyRequest, expected_version: i64) -> ApiResult<ApplyOutcome> {
         let mut job = task::Job::from_request(req);
         job.expect_version = Some(expected_version);
         self.shared.run(job).await
@@ -253,11 +244,7 @@ pub struct LineRow {
 
 /// Contract: the line `{sheet}` (main) or `{sheet}/copies/{copy}` names, after checking the copy belongs to the
 /// sheet. Deleted copies are returned too (they are read-only; editing them answers 409).
-pub async fn line_for(
-    state: &AppState,
-    sheet_id: &str,
-    copy_id: Option<&str>,
-) -> ApiResult<LineRow> {
+pub async fn line_for(state: &AppState, sheet_id: &str, copy_id: Option<&str>) -> ApiResult<LineRow> {
     let id = match copy_id {
         Some(c) => c.to_owned(),
         None => crate::ids::main_line(sheet_id),
@@ -269,13 +256,7 @@ pub async fn line_for(
     .bind(sheet_id)
     .fetch_optional(&state.db)
     .await?;
-    row.ok_or_else(|| {
-        crate::error::ApiError::not_found(if copy_id.is_some() {
-            "This copy"
-        } else {
-            "This sheet"
-        })
-    })
+    row.ok_or_else(|| crate::error::ApiError::not_found(if copy_id.is_some() { "This copy" } else { "This sheet" }))
 }
 
 /// Contract: the workbook of a line as it was at `version` (nearest snapshot, then the operations after it).
@@ -285,12 +266,7 @@ pub async fn workbook_at(state: &AppState, line_id: &str, version: i64) -> ApiRe
 }
 
 pub fn router() -> Router<AppState> {
-    Router::new()
-        .merge(routes::router())
-        .merge(events::router())
-        .merge(versions::router())
-        .merge(copies::router())
-        .merge(restore::router())
+    Router::new().merge(routes::router()).merge(events::router()).merge(versions::router()).merge(copies::router()).merge(restore::router())
 }
 
 /// Unloads idle lines and writes due snapshots.
@@ -308,29 +284,19 @@ pub struct FirstSnapshot {
 /// or for another database connection.
 pub async fn store_first_snapshot(state: &AppState, wb: &Workbook) -> ApiResult<FirstSnapshot> {
     let bytes = store::blocking_ref(|| snapshot::encode(wb));
-    Ok(FirstSnapshot {
-        key: state.blobs.put(&bytes).await?,
-        bytes: bytes.len() as i64,
-    })
+    Ok(FirstSnapshot { key: state.blobs.put(&bytes).await?, bytes: bytes.len() as i64 })
 }
 
 /// Contract: creates the main line of a new sheet (version 0), inside the caller's transaction. The sheet's search text is
 /// written with the sheet's row (`sheets::create_sheet`) and refreshed with each snapshot.
-pub async fn create_main_line(
-    conn: &mut sqlx::PgConnection,
-    sheet_id: &str,
-    author: Uuid,
-    first: &FirstSnapshot,
-) -> ApiResult<()> {
+pub async fn create_main_line(conn: &mut sqlx::PgConnection, sheet_id: &str, author: Uuid, first: &FirstSnapshot) -> ApiResult<()> {
     let line = crate::ids::main_line(sheet_id);
-    sqlx::query(
-        "insert into lines (id, sheet_id, is_main, head, created_by) values ($1, $2, true, 0, $3)",
-    )
-    .bind(&line)
-    .bind(sheet_id)
-    .bind(author)
-    .execute(&mut *conn)
-    .await?;
+    sqlx::query("insert into lines (id, sheet_id, is_main, head, created_by) values ($1, $2, true, 0, $3)")
+        .bind(&line)
+        .bind(sheet_id)
+        .bind(author)
+        .execute(&mut *conn)
+        .await?;
     sqlx::query("insert into snapshots (line_id, seq, blob, bytes) values ($1, 0, $2, $3)")
         .bind(&line)
         .bind(&first.key)
@@ -351,32 +317,22 @@ pub async fn resolve_tab_accounts(state: &AppState, tabs: &mut Value) {
     view::resolve_tab_accounts(state, tabs).await
 }
 
-/// Contract: the main line's version and tabs (docs/API.md `Tab`) for `GET /sheets/{id}`.
+/// Contract: the main line's version and tabs (docs/API.md `Tab`) for `GET /v1/sheets/{id}`.
 pub async fn sheet_tabs(state: &AppState, sheet_id: &str) -> ApiResult<(i64, Vec<Value>)> {
-    let line = state
-        .lines
-        .open(state, &crate::ids::main_line(sheet_id))
-        .await?;
-    let (version, tabs) = line
-        .shared
-        .read(|st| (st.version, view::tabs_json(st)))
-        .await?;
+    let line = state.lines.open(state, &crate::ids::main_line(sheet_id)).await?;
+    let (version, tabs) = line.shared.read(|st| (st.version, view::tabs_json(st))).await?;
     let mut tabs = Value::Array(tabs);
     view::resolve_tab_accounts(state, &mut tabs).await;
-    let Value::Array(tabs) = tabs else {
-        unreachable!("built as an array")
-    };
+    let Value::Array(tabs) = tabs else { unreachable!("built as an array") };
     Ok((version, tabs))
 }
 
 /// Contract: the number of open copies of a sheet.
 pub async fn open_copies(state: &AppState, sheet_id: &str) -> ApiResult<i64> {
-    let n: (i64,) = sqlx::query_as(
-        "select count(*) from lines where sheet_id = $1 and not is_main and status = 'open'",
-    )
-    .bind(sheet_id)
-    .fetch_one(&state.db)
-    .await?;
+    let n: (i64,) = sqlx::query_as("select count(*) from lines where sheet_id = $1 and not is_main and status = 'open'")
+        .bind(sheet_id)
+        .fetch_one(&state.db)
+        .await?;
     Ok(n.0)
 }
 

@@ -8,7 +8,7 @@ test("Ting notifications require an explicit choice and failed registration can 
   let writes = 0;
   let disables = 0;
   let enabled = false;
-  await page.route("**/api/me/notifications", route => {
+  await page.route("**/api/v1/me/notifications", route => {
     if (route.request().method() === "POST") {
       writes++;
       if (writes === 1) return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "notifications_unavailable", message: "Ting could not be reached.", hint: "Try again in a moment." } }) });

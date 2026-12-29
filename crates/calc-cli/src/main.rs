@@ -105,7 +105,7 @@ struct On {
 #[derive(Subcommand)]
 enum Command {
     /// Call a documented JSON interface operation with this Calc sign-in.
-    #[command(after_help = "Examples:\n  calc api '/people?q=ada'\n  calc api /organizations\n  calc api /contacts --method POST --data contact.json")]
+    #[command(after_help = "Examples:\n  calc api '/v1/people?q=ada'\n  calc api /v1/organizations\n  calc api /v1/contacts --method POST --data contact.json")]
     Api {
         /// Versioned resource path including optional query parameters.
         path: String,

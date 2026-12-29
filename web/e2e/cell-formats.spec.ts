@@ -28,7 +28,7 @@ test("checkboxes and dropdowns keep typed values, formulas, undo, copies and rea
   await expect(page.getByTestId("grid")).toBeVisible();
   const path = new URL(page.url()).pathname;
   const id = path.split("/")[2];
-  const cells = async () => (await (await page.request.get(`/api/sheets/${id}/tabs/1/cells?range=A1:F8`)).json());
+  const cells = async () => (await (await page.request.get(`/api/v1/sheets/${id}/tabs/1/cells?range=A1:F8`)).json());
   const value = async (address: string) => (await cells()).cells.find((cell: { a: string }) => cell.a === address)?.v;
   await select(page, "A1:A3");
   await page.getByRole("button", { name: "Insert checkbox", exact: true }).click();
@@ -66,11 +66,11 @@ test("checkboxes and dropdowns keep typed values, formulas, undo, copies and rea
   await expect(page.getByRole("combobox", { name: "Dropdown C1", exact: true })).toHaveValue("=1+2");
   await audit(page, "in-cell checkbox and dropdown controls");
   await page.screenshot({ path: "screens/cell-controls.png" });
-  const copy = await page.request.post(`/api/sheets/${id}/copies`, { headers: sameOrigin(), data: { name: "Controls copy" } });
+  const copy = await page.request.post(`/api/v1/sheets/${id}/copies`, { headers: sameOrigin(), data: { name: "Controls copy" } });
   expect(copy.ok()).toBeTruthy();
-  const copied = await page.request.get(`/api/sheets/${id}/copies/${(await copy.json()).id}/tabs/1/cells?range=A1:C3`);
+  const copied = await page.request.get(`/api/v1/sheets/${id}/copies/${(await copy.json()).id}/tabs/1/cells?range=A1:C3`);
   expect(Object.values((await copied.json()).styles)).toEqual(expect.arrayContaining([expect.objectContaining({ control: { kind: "checkbox" } }), expect.objectContaining({ control: { kind: "dropdown", options: ["To do", "Done", "=1+2"] } })]));
-  await page.request.put(`/api/sheets/${id}/public`, { headers: sameOrigin(), data: { enabled: true, access: "view" } });
+  await page.request.put(`/api/v1/sheets/${id}/public`, { headers: sameOrigin(), data: { enabled: true, access: "view" } });
   const guest = await browser.newContext();
   const visitor = await guest.newPage();
   await visitor.goto(page.url());
@@ -89,7 +89,7 @@ test("standard, custom, currency and text formats agree with their previews and 
   await page.getByRole("button", { name: "New sheet", exact: true }).click();
   await expect(page.getByTestId("grid")).toBeVisible();
   const id = new URL(page.url()).pathname.split("/")[2];
-  const cell = async (address: string) => (await (await page.request.get(`/api/sheets/${id}/tabs/1/cells?range=${address}`)).json()).cells[0];
+  const cell = async (address: string) => (await (await page.request.get(`/api/v1/sheets/${id}/tabs/1/cells?range=${address}`)).json()).cells[0];
   await enter(page, "A1", "-1234.5");
   await select(page, "A1");
   await custom(page, "Custom number format…");
@@ -116,7 +116,7 @@ test("standard, custom, currency and text formats agree with their previews and 
   await select(page, "B1:B2");
   await page.getByRole("button", { name: /^Number format / }).click();
   await page.getByRole("menuitemradio", { name: /^Plain text / }).click();
-  await expect.poll(async () => { const response = await page.request.get(`/api/sheets/${id}/tabs/1/cells?range=B1:B2`); return Object.values((await response.json()).styles); }).toEqual(expect.arrayContaining([expect.objectContaining({ num_fmt: "@" })]));
+  await expect.poll(async () => { const response = await page.request.get(`/api/v1/sheets/${id}/tabs/1/cells?range=B1:B2`); return Object.values((await response.json()).styles); }).toEqual(expect.arrayContaining([expect.objectContaining({ num_fmt: "@" })]));
   await enter(page, "B1", "00123");
   await enter(page, "B2", "=1+2");
   await expect.poll(async () => (await cell("B2")).v).toEqual({ t: "text", v: "=1+2" });

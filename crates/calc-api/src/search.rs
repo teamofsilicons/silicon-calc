@@ -1,4 +1,4 @@
-//! Search: `GET /search`, over the titles and cell text of every sheet the caller can read (owned, or shared
+//! Search: `GET /v1/search`, over the titles and cell text of every sheet the caller can read (owned, or shared
 //! with them directly or through a folder; not public sheets they merely have the link to, and nothing in the
 //! trash). See docs/API.md, Search.
 //!
@@ -8,7 +8,7 @@
 
 use std::{collections::HashSet, sync::Arc};
 
-use axum::{Json, Router, extract::State, http::HeaderMap, routing::get};
+use axum::{Json, Router, extract::State, routing::get, http::HeaderMap};
 use calc_engine::{CellPos, Value as CellValue, Workbook};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -61,18 +61,11 @@ pub fn search_text_of(wb: &Workbook) -> String {
                 if visited > CELLS_VISITED_MAX {
                     break 'tabs;
                 }
-                let CellValue::Text(text) = tab.value_at(r, c) else {
-                    continue;
-                };
+                let CellValue::Text(text) = tab.value_at(r, c) else { continue };
                 if text.trim().is_empty() || !seen.insert(text.clone()) {
                     continue;
                 }
-                let line = format!(
-                    "{}\t{name}\t{}\t{}\n",
-                    tab.id,
-                    CellPos::new(r, c),
-                    one_line(&text, CELL_TEXT_MAX_CHARS)
-                );
+                let line = format!("{}\t{name}\t{}\t{}\n", tab.id, CellPos::new(r, c), one_line(&text, CELL_TEXT_MAX_CHARS));
                 if out.len() + line.len() > SEARCH_TEXT_MAX_BYTES {
                     break 'tabs;
                 }
@@ -103,30 +96,16 @@ struct SearchQuery {
     limit: Option<i64>,
 }
 
-async fn search(
-    State(state): State<AppState>,
-    caller: Caller,
-    headers: HeaderMap,
-    QueryParams(q): QueryParams<SearchQuery>,
-) -> ApiResult<Json<Value>> {
+async fn search(State(state): State<AppState>, caller: Caller, headers: HeaderMap, QueryParams(q): QueryParams<SearchQuery>) -> ApiResult<Json<Value>> {
     let Some(text) = q.q.as_deref().map(str::trim).filter(|t| !t.is_empty()) else {
-        return Err(ApiError::invalid_field(
-            "q",
-            "Give something to search for, like ?q=revenue.",
-        ));
+        return Err(ApiError::invalid_field("q", "Give something to search for, like ?q=revenue."));
     };
     if text.chars().count() > 200 {
-        return Err(ApiError::invalid_field(
-            "q",
-            "Search for at most 200 characters at a time.",
-        ));
+        return Err(ApiError::invalid_field("q", "Search for at most 200 characters at a time."));
     }
     let limit = q.limit.unwrap_or(20);
     if !(1..=100).contains(&limit) {
-        return Err(ApiError::invalid_field(
-            "limit",
-            "limit must be between 1 and 100.",
-        ));
+        return Err(ApiError::invalid_field("limit", "limit must be between 1 and 100."));
     }
     let groups = crate::organizations::groups(&state, Some(&caller)).await?;
     let ids = crate::perms::readable_sheet_ids(&state, caller.uuid, groups).await?;
@@ -164,24 +143,14 @@ async fn search(
     let mut chosen: Vec<(SheetRow, Vec<Value>)> = Vec::new();
     for sheet in candidates {
         match crate::visitors::ensure(&state, Some(&caller), &sheet, &headers, false).await {
-            Ok(()) => {}
+            Ok(()) => {},
             Err(error) if error.code == "email_required" => continue,
             Err(error) => return Err(error),
         }
         let scope = crate::perms::tab_scope(&state, Some(caller.uuid), &sheet, groups).await?;
-        let matches: Vec<Value> = lines
-            .iter()
-            .filter(|(id, _)| *id == sheet.id)
-            .filter(|(_, line)| {
-                scope.as_ref().is_none_or(|ids| {
-                    line.split('\t')
-                        .next()
-                        .and_then(|s| s.parse::<u32>().ok())
-                        .is_some_and(|id| ids.contains(&id))
-                })
-            })
-            .map(|(_, line)| match_json(line))
-            .collect();
+        let matches: Vec<Value> = lines.iter().filter(|(id, _)| *id == sheet.id)
+            .filter(|(_, line)| scope.as_ref().is_none_or(|ids| line.split('\t').next().and_then(|s| s.parse::<u32>().ok()).is_some_and(|id| ids.contains(&id))))
+            .map(|(_, line)| match_json(line)).collect();
         let title_hit = sheet.title.to_lowercase().contains(&lower);
         if !title_hit && matches.is_empty() {
             continue;
@@ -193,17 +162,11 @@ async fn search(
     }
     let rows: Vec<SheetRow> = chosen.iter().map(|(s, _)| s.clone()).collect();
     let sheets_json = sheets::sheet_list_json(&state, Some(caller.uuid), &rows, groups).await?;
-    let mut by_id: std::collections::HashMap<String, Value> = sheets_json
-        .into_iter()
-        .filter_map(|v| v["id"].as_str().map(|id| (id.to_owned(), v.clone())))
-        .collect();
+    let mut by_id: std::collections::HashMap<String, Value> =
+        sheets_json.into_iter().filter_map(|v| v["id"].as_str().map(|id| (id.to_owned(), v.clone()))).collect();
     let results: Vec<Value> = chosen
         .into_iter()
-        .filter_map(|(s, matches)| {
-            by_id
-                .remove(&s.id)
-                .map(|sheet| json!({"sheet": sheet, "matches": matches}))
-        })
+        .filter_map(|(s, matches)| by_id.remove(&s.id).map(|sheet| json!({"sheet": sheet, "matches": matches})))
         .collect();
     Ok(Json(json!({"results": results})))
 }

@@ -31,13 +31,13 @@ export default journey(`A ${ROWS.toLocaleString('en-US')}-row CSV is imported an
 
   j.step('the Carbon opens it as a new sheet', async () => {
     const t0 = performance.now();
-    sheet = await ada.api.post<Sheet>('/sheets/import', { query: { filename: 'million.csv', title: 'A million rows' }, body: readFileSync(m.file), contentType: 'text/csv', timeoutMs: LONG }, 201);
+    sheet = await ada.api.post<Sheet>('/v1/sheets/import', { query: { filename: 'million.csv', title: 'A million rows' }, body: readFileSync(m.file), contentType: 'text/csv', timeoutMs: LONG }, 201);
     j.note(`imported in ${seconds(performance.now() - t0)}`);
-    const full = await ada.api.get<Sheet>(`/sheets/${sheet.id}`);
+    const full = await ada.api.get<Sheet>(`/v1/sheets/${sheet.id}`);
     tab = full.tabs![0]!;
     assert.equal(tab.used, `A1:D${last}`, `the used area is every row (${tab.used})`);
     assert.ok(tab.rows >= last, `the tab shows ${tab.rows} rows`);
-    await ada.api.post(`/sheets/${sheet.id}/sharing`, { json: { invite: [si.id], role: 'editor', notify: false } });
+    await ada.api.post(`/v1/sheets/${sheet.id}/sharing`, { json: { invite: [si.id], role: 'editor', notify: false } });
   }, { timeoutMs: LONG });
 
   j.step('the last rows read back exactly', async () => {

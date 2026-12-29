@@ -15,7 +15,7 @@ pub struct Endpoint {
     pub env: &'static str,
 }
 
-/// Calc's own backend: the root API.
+/// Calc's own backend: the `/v1` API.
 pub const CALC_BACKEND: Endpoint =
     Endpoint { default: "https://backend.calc.teamofsilicons.com", env: "SILICON_CALC_BACKEND_URL" };
 /// Calc's pages, for links a person opens.

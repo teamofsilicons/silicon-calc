@@ -67,11 +67,11 @@ const loadLineOnce = cache(async (sheetId: string, copyId: string | null, atVers
   const grants = viewGrantHeaders(await cookies());
   const read = <T,>(path: string) => (session ? apiFetch<T>(path, { headers: grants }) : anonymousFetch<T>(path, grants));
   try {
-    const sheet = await read<Sheet>(`/sheets/${seg(options.sheet)}`);
+    const sheet = await read<Sheet>(`/v1/sheets/${seg(options.sheet)}`);
     let copy: Copy | null = null;
     let copies: Copy[] = [];
     try {
-      copies = (await read<{ copies: Copy[] }>(`/sheets/${seg(options.sheet)}/copies?status=all`)).copies ?? [];
+      copies = (await read<{ copies: Copy[] }>(`/v1/sheets/${seg(options.sheet)}/copies?status=all`)).copies ?? [];
     } catch (failure) {
       if (ApiError.from(failure).code === "email_required") throw failure;
       copies = [];
@@ -80,7 +80,7 @@ const loadLineOnce = cache(async (sheetId: string, copyId: string | null, atVers
       copy = copies.find(entry => entry.id === options.copy) ?? null;
       if (!copy) return { kind: "not_found" };
     }
-    const base = options.copy ? `/sheets/${seg(options.sheet)}/copies/${seg(options.copy)}` : `/sheets/${seg(options.sheet)}`;
+    const base = options.copy ? `/v1/sheets/${seg(options.sheet)}/copies/${seg(options.copy)}` : `/v1/sheets/${seg(options.sheet)}`;
     let tabs: Tab[];
     let version: number;
     if (options.version !== null) {
