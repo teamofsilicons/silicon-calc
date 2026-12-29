@@ -41,4 +41,3 @@ None. It is given everything it needs and keeps nothing.
 - Dates are Excel's numbers, including its made-up 29 February 1900 (`dates.rs`).
 - JavaScript functions in cells are not run here. The engine records the call and accepts a value worked out in a browser
   (`javascript.rs`).
-- `src/formula/functions_split_wip/` is not part of the build: no module includes it. Change `functions.rs` instead.

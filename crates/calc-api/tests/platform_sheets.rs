@@ -471,3 +471,37 @@ async fn the_trash_keeps_everything_until_deleted_forever() {
     let kept = calc_api::sheets::collect_blobs(&h.state, std::slice::from_ref(&fresh), Duration::from_secs(600)).await;
     assert_eq!(kept, vec![(fresh, Removal::Recent)]);
 }
+
+/// Calc saves a sheet once more when nobody has used it for a while. If it was deleted forever by then, that must not put
+/// its content back into the file storage.
+#[tokio::test]
+async fn a_sheet_deleted_forever_while_open_is_not_stored_again() {
+    let h = support::Harness::start().await;
+    let ada = h.carbon("c:ada", "Ada");
+    let stored = || {
+        let db = h.state.db.clone();
+        async move { sqlx::query_scalar::<_, String>("select key from blob_uses order by key").fetch_all(&db).await.expect("files") }
+    };
+    let edit = |sheet: String, text: &'static str| {
+        let (h, ada) = (&h, &ada);
+        async move {
+            let edits = json!({"edits": [{"type": "set", "tab": 1, "cells": [{"a": "A1", "input": text}]}]});
+            expect(&h.post(ada, &format!("/v1/sheets/{sheet}/edits"), edits).await, 200);
+        }
+    };
+
+    // A sheet that is still there: closing it stores its latest state.
+    let kept = new_sheet_id(&h, &ada, "Kept", None).await;
+    edit(kept.clone(), "still here").await;
+    let before = stored().await;
+    assert!(h.state.lines.unload(&main_line(&kept)).await);
+    assert_eq!(stored().await.len(), before.len() + 1);
+
+    let gone = new_sheet_id(&h, &ada, "Gone", None).await;
+    edit(gone.clone(), "secret").await;
+    expect(&h.delete(&ada, &format!("/v1/sheets/{gone}")).await, 204);
+    expect(&h.delete(&ada, &format!("/v1/sheets/{gone}/forever?confirm=Gone")).await, 204);
+    let before = stored().await;
+    assert!(h.state.lines.unload(&main_line(&gone)).await, "it was still open");
+    assert_eq!(stored().await, before, "its content was stored again");
+}

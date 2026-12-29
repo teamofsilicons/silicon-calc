@@ -272,6 +272,7 @@ async fn an_import_whose_copy_died_waits_for_its_owner_and_finishes_once() {
     sqlx::query("update import_jobs set sign_in_until = now() - interval '1 second' where id = $1").bind(id).execute(&one.state.db).await.unwrap();
     let mut state = String::new();
     for _ in 0..200 {
+        calc_api::imports::work_once(&one.state).await.unwrap();
         state = expect(&one.get(&ada, &path).await, 200)["state"].as_str().unwrap().to_owned();
         if state == "completed" {
             break;
@@ -365,6 +366,7 @@ async fn an_import_waits_for_storage_however_often_it_fails() {
     let mut state = Value::Null;
     for _ in 0..200 {
         sqlx::query("update import_jobs set next_attempt_at = now()").execute(&one.state.db).await.unwrap();
+        calc_api::imports::work_once(&one.state).await.unwrap();
         state = expect(&one.get(&ada, &path).await, 200)["state"].clone();
         if state == "completed" {
             break;

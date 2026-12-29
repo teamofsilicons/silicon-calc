@@ -1,6 +1,6 @@
 # calc-api: Calc's backend
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 The service behind Silicon Calc, at `backend.calc.teamofsilicons.com`. It keeps every sheet, applies every edit and
 decides who may see what. The website, the `calc` command line and other interfaces call it over HTTP. It serves no pages.
@@ -9,8 +9,8 @@ decides who may see what. The website, the `calc` command line and other interfa
 
 `src/main.rs` starts it, `src/lib.rs` builds the routes and the background tasks. A request goes like this:
 
-1. **Who is asking** (`auth.rs`, `accounts.rs`). The bearer token is checked against Silicon Accounts' keys, and then
-   Accounts is asked whether it is still active. A public sheet can be read without a token. Calc's pages open live
+1. **Who is asking** (`auth.rs`, `accounts.rs`). The bearer token is checked against Silicon Accounts' keys. Accounts is
+   asked about it once, and then says when the sign-in ends. A public sheet can be read without a token. Calc's pages open live
    streams and upload files here with a short-lived pass instead, because a browser never holds a token (`passes.rs`).
 2. **What they may do** (`perms.rs`, `tab_scope.rs`). The highest role wins: owner, member (directly, through a folder or
    through an organization) or public link. Someone invited to a few tabs sees only those.
@@ -105,4 +105,6 @@ One without the other is not a backup.
 - It stops at start if only an old Accounts setting (`CALC_ACCOUNTS_URL`) is there, and says what to rename it to.
 - Addresses must be https, except on this machine.
 - SIGTERM: it says 503 at `/readyz`, finishes what it is doing and exits within 25 seconds. Every change is saved already.
-- If Accounts can't be reached, signed-in requests fail, because every token is checked there.
+- If Accounts can't be reached, sign-ins it was asked about lately go on (3 minutes, longer while it still tells of
+  sign-outs). New ones get 503, and so do deleting forever, transfers and changes of sharing.
+- A live stream's access is checked when sharing changes (`live::access_changed`) and at each ping, every 20 seconds.

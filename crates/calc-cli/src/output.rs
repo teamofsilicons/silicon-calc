@@ -13,7 +13,9 @@ pub fn one_line(s: &str) -> String {
     if !s.contains(['\n', '\r', '\t']) {
         return s.to_owned();
     }
-    s.replace("\r\n", "\\n").replace('\n', "\\n").replace('\r', "\\n").replace('\t', "\\t")
+    s.replace("\r\n", "\\n")
+        .replace(['\n', '\r'], "\\n")
+        .replace('\t', "\\t")
 }
 
 /// Cuts `s` to at most `width` columns, ending with `…` when cut.
@@ -37,7 +39,11 @@ pub fn truncate(s: &str, width: usize) -> String {
 
 fn pad(s: &str, width: usize, right: bool) -> String {
     let fill = width.saturating_sub(s.width());
-    if right { format!("{}{s}", " ".repeat(fill)) } else { format!("{s}{}", " ".repeat(fill)) }
+    if right {
+        format!("{}{s}", " ".repeat(fill))
+    } else {
+        format!("{s}{}", " ".repeat(fill))
+    }
 }
 
 /// A table with a header row, columns two spaces apart.
@@ -67,7 +73,12 @@ impl Table {
     }
 
     pub fn row(&mut self, cells: Vec<String>) {
-        self.rows.push(cells.into_iter().map(|c| truncate(&one_line(&c), self.max_width)).collect());
+        self.rows.push(
+            cells
+                .into_iter()
+                .map(|c| truncate(&one_line(&c), self.max_width))
+                .collect(),
+        );
     }
 
     pub fn render(&self) -> String {
@@ -119,7 +130,8 @@ pub fn grid(cells: &[GridCell], r1: u32, c1: u32, r2: u32, c2: u32, max_width: u
         if c.row < r1 || c.row > r2 || c.col < c1 || c.col > c2 {
             continue;
         }
-        texts[(c.row - r1) as usize][(c.col - c1) as usize] = (truncate(&one_line(&c.text), max_width), c.right);
+        texts[(c.row - r1) as usize][(c.col - c1) as usize] =
+            (truncate(&one_line(&c.text), max_width), c.right);
     }
     let headers: Vec<String> = (c1..=c2).map(col_name).collect();
     let mut widths: Vec<usize> = headers.iter().map(|h| h.width()).collect();
@@ -131,12 +143,21 @@ pub fn grid(cells: &[GridCell], r1: u32, c1: u32, r2: u32, c2: u32, max_width: u
     let label_width = (r2 + 1).to_string().len();
     let mut out = String::new();
     let mut head = vec![" ".repeat(label_width)];
-    head.extend(headers.iter().enumerate().map(|(i, h)| pad(h, widths[i], false)));
+    head.extend(
+        headers
+            .iter()
+            .enumerate()
+            .map(|(i, h)| pad(h, widths[i], false)),
+    );
     out.push_str(head.join("  ").trim_end());
     out.push('\n');
     for (ri, row) in texts.iter().enumerate() {
         let mut parts = vec![pad(&(r1 as usize + ri + 1).to_string(), label_width, true)];
-        parts.extend(row.iter().enumerate().map(|(i, (t, right))| pad(t, widths[i], *right)));
+        parts.extend(
+            row.iter()
+                .enumerate()
+                .map(|(i, (t, right))| pad(t, widths[i], *right)),
+        );
         out.push_str(parts.join("  ").trim_end());
         out.push('\n');
     }
@@ -152,7 +173,14 @@ pub fn when(s: &str) -> String {
     match parse_time(s) {
         Some(t) => {
             let t = t.to_offset(time::UtcOffset::UTC);
-            format!("{:04}-{:02}-{:02} {:02}:{:02} UTC", t.year(), u8::from(t.month()), t.day(), t.hour(), t.minute())
+            format!(
+                "{:04}-{:02}-{:02} {:02}:{:02} UTC",
+                t.year(),
+                u8::from(t.month()),
+                t.day(),
+                t.hour(),
+                t.minute()
+            )
         }
         None => s.to_owned(),
     }
@@ -160,7 +188,9 @@ pub fn when(s: &str) -> String {
 
 /// `just now`, `5 min ago`, `3 h ago`, `2 days ago`, then the date.
 pub fn ago(s: &str) -> String {
-    let Some(t) = parse_time(s) else { return s.to_owned() };
+    let Some(t) = parse_time(s) else {
+        return s.to_owned();
+    };
     let secs = (OffsetDateTime::now_utc() - t).whole_seconds();
     match secs {
         i64::MIN..=-60 => when(s),
@@ -194,7 +224,7 @@ pub fn thousands(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(ch);
@@ -209,20 +239,37 @@ mod tests {
     #[test]
     fn tables_align() {
         let mut t = Table::new(&["id", "title", "rows"]).right(2);
-        t.row(vec!["k3j9xq2mpa7d".into(), "Q3 revenue".into(), "120".into()]);
+        t.row(vec![
+            "k3j9xq2mpa7d".into(),
+            "Q3 revenue".into(),
+            "120".into(),
+        ]);
         t.row(vec!["a".into(), "Café ☕".into(), "7".into()]);
         let out = t.render();
-        assert_eq!(out, "ID            TITLE       ROWS\nk3j9xq2mpa7d  Q3 revenue   120\na             Café ☕        7\n");
+        assert_eq!(
+            out,
+            "ID            TITLE       ROWS\nk3j9xq2mpa7d  Q3 revenue   120\na             Café ☕        7\n"
+        );
     }
 
     #[test]
     fn tables_keep_rows_on_one_line() {
         let mut t = Table::new(&["a", "b"]);
-        t.row(vec!["line1\nline2".into(), "x".repeat(MAX_COLUMN_WIDTH + 10)]);
+        t.row(vec![
+            "line1\nline2".into(),
+            "x".repeat(MAX_COLUMN_WIDTH + 10),
+        ]);
         let out = t.render();
         assert_eq!(out.lines().count(), 2);
         assert!(out.contains("line1\\nline2"), "{out}");
-        let long = out.lines().nth(1).unwrap().split("  ").last().unwrap().to_owned();
+        let long = out
+            .lines()
+            .nth(1)
+            .unwrap()
+            .split("  ")
+            .last()
+            .unwrap()
+            .to_owned();
         assert_eq!(long.chars().count(), MAX_COLUMN_WIDTH, "{out}");
         assert!(long.ends_with('…'), "{out}");
     }
@@ -230,14 +277,42 @@ mod tests {
     #[test]
     fn grids_show_letters_and_numbers() {
         let cells = vec![
-            GridCell { row: 0, col: 0, text: "region".into(), right: false },
-            GridCell { row: 0, col: 1, text: "amount".into(), right: false },
-            GridCell { row: 1, col: 0, text: "EU".into(), right: false },
-            GridCell { row: 1, col: 1, text: "1,200.50".into(), right: true },
-            GridCell { row: 9, col: 1, text: "x".into(), right: false },
+            GridCell {
+                row: 0,
+                col: 0,
+                text: "region".into(),
+                right: false,
+            },
+            GridCell {
+                row: 0,
+                col: 1,
+                text: "amount".into(),
+                right: false,
+            },
+            GridCell {
+                row: 1,
+                col: 0,
+                text: "EU".into(),
+                right: false,
+            },
+            GridCell {
+                row: 1,
+                col: 1,
+                text: "1,200.50".into(),
+                right: true,
+            },
+            GridCell {
+                row: 9,
+                col: 1,
+                text: "x".into(),
+                right: false,
+            },
         ];
         let out = grid(&cells, 0, 0, 2, 1, 40);
-        assert_eq!(out, "   A       B\n1  region  amount\n2  EU      1,200.50\n3\n");
+        assert_eq!(
+            out,
+            "   A       B\n1  region  amount\n2  EU      1,200.50\n3\n"
+        );
     }
 
     #[test]

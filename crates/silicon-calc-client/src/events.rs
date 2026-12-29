@@ -58,8 +58,7 @@ impl SseParser {
     pub fn push(&mut self, chunk: &[u8]) -> Vec<RawEvent> {
         self.buf.extend_from_slice(chunk);
         let mut out = Vec::new();
-        loop {
-            let Some(pos) = self.buf.iter().position(|&b| b == b'\n' || b == b'\r') else { break };
+        while let Some(pos) = self.buf.iter().position(|&b| b == b'\n' || b == b'\r') {
             if self.buf[pos] == b'\r' && pos + 1 == self.buf.len() {
                 // A `\r` at the very end: wait to see whether `\n` follows.
                 break;
@@ -83,7 +82,12 @@ impl SseParser {
                 return;
             }
             let data = std::mem::take(&mut self.data).join("\n");
-            out.push(RawEvent { event, data, id: self.id.clone(), retry: self.retry.take() });
+            out.push(RawEvent {
+                event,
+                data,
+                id: self.id.clone(),
+                retry: self.retry.take(),
+            });
             return;
         }
         if line.starts_with(':') {
@@ -166,7 +170,10 @@ impl Event {
             "ping" => Some(Self::Ping),
             _ => None,
         };
-        typed_event.unwrap_or(Self::Other { event: raw.event, data })
+        typed_event.unwrap_or(Self::Other {
+            event: raw.event,
+            data,
+        })
     }
 
     /// The event as one JSON object: `{"event": name, …data}`.
@@ -177,7 +184,11 @@ impl Event {
             Self::Comment(c) => serde_json::to_value(c).unwrap_or_default(),
             Self::Copy(c) => serde_json::to_value(c).unwrap_or_default(),
             Self::Reset | Self::Ping => Json::Object(Default::default()),
-            Self::Reconnecting { reason, attempt, after } => serde_json::json!({
+            Self::Reconnecting {
+                reason,
+                attempt,
+                after,
+            } => serde_json::json!({
                 "reason": reason, "attempt": attempt, "after_ms": after.as_millis() as u64,
             }),
             Self::Other { data, .. } => match data {
@@ -208,14 +219,22 @@ pub struct EventOptions {
 
 impl Default for EventOptions {
     fn default() -> Self {
-        Self { since: None, reconnect: true, idle_timeout: Duration::from_secs(60), max_backoff: Duration::from_secs(30) }
+        Self {
+            since: None,
+            reconnect: true,
+            idle_timeout: Duration::from_secs(60),
+            max_backoff: Duration::from_secs(30),
+        }
     }
 }
 
 impl EventOptions {
     /// Starting after `version`.
     pub fn since(version: Option<i64>) -> Self {
-        Self { since: version, ..Self::default() }
+        Self {
+            since: version,
+            ..Self::default()
+        }
     }
 }
 
@@ -233,7 +252,9 @@ pub struct EventStream {
 
 impl std::fmt::Debug for EventStream {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("EventStream").field("last_version", &self.last_version()).finish()
+        f.debug_struct("EventStream")
+            .field("last_version", &self.last_version())
+            .finish()
     }
 }
 
@@ -294,7 +315,10 @@ impl EventStream {
                 tokio::time::sleep(after).await;
             }
         };
-        Self { inner: Box::pin(inner), last }
+        Self {
+            inner: Box::pin(inner),
+            last,
+        }
     }
 
     /// The last version a `change` event carried (or the `since` it started from).
@@ -343,7 +367,9 @@ mod tests {
     #[test]
     fn handles_crlf_multiline_data_and_ids() {
         let mut p = SseParser::new();
-        let events = p.push(b"id: 7\r\nevent: comment\r\ndata: {\"thread\":\r\ndata: {\"id\": \"t1\"}}\r\n\r\n");
+        let events = p.push(
+            b"id: 7\r\nevent: comment\r\ndata: {\"thread\":\r\ndata: {\"id\": \"t1\"}}\r\n\r\n",
+        );
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].id.as_deref(), Some("7"));
         assert_eq!(events[0].data, "{\"thread\":\n{\"id\": \"t1\"}}");
@@ -360,11 +386,19 @@ mod tests {
 
     #[test]
     fn unknown_events_are_kept() {
-        let e = Event::from_raw(RawEvent { event: "future".into(), data: "{\"x\": 1}".into(), ..Default::default() });
+        let e = Event::from_raw(RawEvent {
+            event: "future".into(),
+            data: "{\"x\": 1}".into(),
+            ..Default::default()
+        });
         assert_eq!(e.name(), "future");
         assert_eq!(e.to_json()["x"], 1);
         assert_eq!(e.to_json()["event"], "future");
-        let e = Event::from_raw(RawEvent { event: "change".into(), data: "not json".into(), ..Default::default() });
+        let e = Event::from_raw(RawEvent {
+            event: "change".into(),
+            data: "not json".into(),
+            ..Default::default()
+        });
         assert!(matches!(e, Event::Other { .. }));
     }
 

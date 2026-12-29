@@ -276,13 +276,20 @@ async fn contacts_are_ranked_private_and_scoped_to_the_token() {
             401
         );
     }
-    for response in [
+    for (n, response) in [
         json!({"active":false}),
-        json!({"active":true,"token_type":"refresh_token","client_id":"calc","sub":ada.uuid}),
-        json!({"active":true,"token_type":"access_token","client_id":"other","sub":ada.uuid}),
-    ] {
-        h.accounts.set_introspection(ada.uuid, response);
-        assert_eq!(h.get(&ada, "/v1/me").await.0, 401);
+        json!({"active":true,"token_type":"refresh_token","client_id":"calc"}),
+        json!({"active":true,"token_type":"access_token","client_id":"other"}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // Each with a sign-in of its own: Calc remembers the answers.
+        let odd = h.carbon(&format!("c:odd{n}"), "Odd");
+        let mut response = response;
+        response["sub"] = json!(odd.uuid);
+        h.accounts.set_introspection(odd.uuid, response);
+        assert_eq!(h.get(&odd, "/v1/me").await.0, 401);
     }
 }
 #[tokio::test]

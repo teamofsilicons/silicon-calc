@@ -80,4 +80,3 @@ production, and in `.dev/refresh-state.sqlite` on your machine.
 - Every page is made per request, because each one gets its own security code (a nonce).
 - Accounts limits how many email codes it sends, so repeated browser test runs may have to wait.
 - Public sheets open without signing in. Every other workspace page sends the visitor to Accounts.
-- [ADOPTING.md](ADOPTING.md) is the web kit's guide for starting another app. It is not about Calc.

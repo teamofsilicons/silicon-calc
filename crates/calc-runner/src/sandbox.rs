@@ -304,10 +304,10 @@ pub(crate) fn run(
                 let mut why = None;
                 if started.elapsed() > timeout {
                     why = Some(Stop::Timeout);
-                } else if let Some(m) = tree_memory(pid) {
-                    if m > memory {
-                        why = Some(Stop::Memory);
-                    }
+                } else if let Some(m) = tree_memory(pid)
+                    && m > memory
+                {
+                    why = Some(Stop::Memory);
                 }
                 if why.is_none() && last_disk.elapsed() > Duration::from_millis(500) {
                     last_disk = Instant::now();
@@ -638,9 +638,7 @@ pub(crate) fn macos_profile(spawn: &Spawn<'_>) -> String {
     }
     let scratch = sb_string(spawn.scratch);
     let desktop = if spawn.desktop_converter {
-        format!(
-            "(allow process-fork)\n(allow mach-lookup)\n(allow ipc-posix-shm)\n(allow network* (local unix-socket) (remote unix-socket))\n(allow file-read* (subpath \"/Library/Fonts\") (subpath \"/Library/Preferences\"))\n"
-        )
+        "(allow process-fork)\n(allow mach-lookup)\n(allow ipc-posix-shm)\n(allow network* (local unix-socket) (remote unix-socket))\n(allow file-read* (subpath \"/Library/Fonts\") (subpath \"/Library/Preferences\"))\n".to_string()
     } else {
         String::new()
     };

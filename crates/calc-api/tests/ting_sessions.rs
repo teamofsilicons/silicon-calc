@@ -66,13 +66,12 @@ async fn event(response: &mut reqwest::Response, name: &str) -> Value {
                 std::str::from_utf8(&response.chunk().await.unwrap().expect("open stream"))
                     .unwrap(),
             );
-            if let Some((_, after)) = text.split_once(&format!("event: {name}\n")) {
-                if let Some((line, _)) = after
+            if let Some((_, after)) = text.split_once(&format!("event: {name}\n"))
+                && let Some((line, _)) = after
                     .strip_prefix("data: ")
                     .and_then(|s| s.split_once("\n\n"))
-                {
-                    return serde_json::from_str(line).unwrap();
-                }
+            {
+                return serde_json::from_str(line).unwrap();
             }
         }
     })

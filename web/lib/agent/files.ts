@@ -5,7 +5,7 @@
  *                sign-in routes and the API proxy are kept out
  *   sitemap.xml  the public pages (the landing page and llms.txt)
  *   llms.txt     a stub in the llmstxt.org shape: what the app is, how a Silicon installs it and signs in, where the
- *                docs are. Replace it with the Carbon's own words when they write them (ADOPTING.md).
+ *                docs are. Replace it with the Carbon's own words when they write them.
  */
 import { appConfig } from "../app.config";
 import type { PageLinks } from "../page-links";

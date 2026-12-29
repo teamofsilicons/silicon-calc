@@ -291,7 +291,9 @@ def load(how, seconds, *copies):
                     line.close()
             except (OSError, http.client.HTTPException) as e:
                 # A new copy can be there before `look` looks again. A cut connection says it too; an answer like 500 doesn't.
+                # Nobody asks that copy again until `look` finds it ready. A fast Calc is asked many times before `look` sees it.
                 if copy == first and isinstance(e, (ConnectionError, http.client.HTTPException)):
+                    up[first] = False
                     gone.set()
                 kind = "refused" if isinstance(e, ConnectionRefusedError) else (
                     "cut off" if isinstance(e, (ConnectionError, http.client.HTTPException)) else "other")

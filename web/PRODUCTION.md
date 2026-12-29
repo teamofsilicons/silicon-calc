@@ -44,8 +44,8 @@ while `connect-src 'none'` blocks network access. Do not add `allow-same-origin`
 
 ## Your own server
 
-`docker build -f web/Dockerfile -t silicon-calc-web web` makes an image that runs on port 8731 as an unprivileged account
-behind your HTTPS proxy. Give it the settings above, with `REFRESH_STATE_PATH` on a private, durable volume in place of
+`NEXT_OUTPUT=standalone pnpm build` makes a server in `.next/standalone` (Node 24 or newer). Copy `.next/static` and `public`
+beside it as Next.js describes, and run it as an unprivileged account behind your HTTPS proxy. Give it the settings above, with `REFRESH_STATE_PATH` on a private, durable volume in place of
 DynamoDB, and `EXTRA_ORIGINS` empty for one domain. The proxy must preserve `Host` and set trusted `X-Forwarded-Host`,
 `X-Forwarded-Proto` and `X-Forwarded-For`.
 

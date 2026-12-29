@@ -5,6 +5,7 @@ host: backend.calc.teamofsilicons.com
 serve: ["/server", "serve"]
 migrate: ["/server", "migrate"]
 port: 8080
+signed_in_path: /v1/me   # answers 401 without a sign-in; whoever watches a release asks it
 needs:
   # LISTEN/NOTIFY carries live edits between copies, so the address must lead straight to Postgres, not through a proxy
   # that shares connections (PgBouncer, RDS Proxy).

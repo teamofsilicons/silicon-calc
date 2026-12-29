@@ -11,8 +11,10 @@ The calls under /test/ exist only here; README.md lists them. Never put this nex
 import asyncio
 import base64
 import hashlib
+import itertools
 import json
 import os
+import queue
 import re
 import secrets
 import signal
@@ -113,6 +115,8 @@ class World:
         self.refused = {}  # account that turned the app off: how many tings for it were refused
         self.tings = []  # every ting that was accepted, with how often it came
         self.receivers = {}  # session: WebSocket
+        self.feeds = []  # a queue for each service that hears of sign-outs
+        self.events = itertools.count(1)
         self.down = set()  # services that answer 503
         self.calls = {}  # "METHOD /path": how often
 
@@ -425,6 +429,12 @@ def introspect(w, r):
     }
 
 
+@route("accounts", "POST", r"/v1/events/ack")
+def acknowledge(w, r):
+    r.app()
+    return {}
+
+
 @route("accounts", "POST", r"/v1/oauth/revoke")
 def revoke(w, r):
     r.app()
@@ -580,6 +590,9 @@ def test_sign_out(w, r):
     ended = [t for t, known in w.tokens.items() if t == body.get("token") or known["uuid"] == body.get("uuid")]
     for token in ended:
         w.tokens[token]["revoked"] = True
+    for account in {w.tokens[t]["uuid"] for t in ended}:
+        for feed in w.feeds:
+            feed.put(f'event: signed_out\ndata: {{"account_uuid": "{account}"}}\nid: {next(w.events)}\n\n')
     return {"ended": len(ended)}
 
 
@@ -636,6 +649,8 @@ class Handler(BaseHTTPRequestHandler):
         w = self.world
         if path == "/v1/ws":
             return self.ting_socket()
+        if path == "/v1/events/stream":
+            return self.sign_outs()
         try:
             for service, method, pattern, function in ROUTES:
                 found = pattern.match(path)
@@ -686,6 +701,33 @@ class Handler(BaseHTTPRequestHandler):
         if given != scheme:
             raise Refused(401, "unauthorized", f"Send Authorization: {scheme} …")
         return self.world.proven(proof.strip(), app, scope)
+
+    def sign_outs(self):
+        """Accounts' feed of ended sign-ins. It stays open until Accounts is down or the caller goes away."""
+        w, mine = self.world, queue.Queue()
+        if "accounts" in w.down:
+            return self.answer(503, {"error": {"code": "unavailable", "message": "Accounts is down.", "hint": ""}})
+        self.close_connection = True
+        with w.lock:
+            w.feeds.append(mine)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        event = f"event: reset\ndata: {{}}\nid: {next(w.events)}\n\nevent: ready\ndata: {{}}\n\n"
+        try:
+            while "accounts" not in w.down:
+                self.wfile.write(event.encode())
+                self.wfile.flush()
+                try:
+                    event = mine.get(timeout=1)
+                except queue.Empty:
+                    event = ": heartbeat\n\n"
+        except OSError:
+            pass
+        finally:
+            with w.lock:
+                w.feeds.remove(mine)
 
     def ting_socket(self):
         w, session = self.world, "rcv_" + secrets.token_hex(12)

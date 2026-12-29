@@ -5,28 +5,34 @@ use std::{cmp::Ordering, sync::Arc};
 
 use super::{
     ast::Expr,
-    eval::{Area, Array, Ctx, Lambda, Res},
+    eval::{Area, Array, Ctx, Lambda, Res, same_value},
 };
 use crate::{
     addr::{MAX_COLS, MAX_ROWS, Rect},
-    dates,
-    numfmt,
-    value::{ErrorKind, Value, cmp_text_ci, compare},
+    dates, numfmt,
+    value::{ErrorKind, Value, compare},
 };
 
 type R = Res;
 
 /// Calls the function `name` (upper case) with these arguments.
 pub fn call(ctx: &mut Ctx<'_>, name: &str, args: &[Expr]) -> Res {
-    if name.eq_ignore_ascii_case("JS") { return crate::javascript::call(ctx, name, args); }
+    if name.eq_ignore_ascii_case("JS") {
+        return crate::javascript::call(ctx, name, args);
+    }
     match lookup(&name.to_ascii_uppercase()) {
         Some(f) => f(ctx, args),
         None => match ctx.eval(&Expr::Name(Arc::from(name))) {
             Res::L(lam) => {
-                let values = args.iter().map(|a| (!matches!(a, Expr::Missing)).then(|| ctx.eval(a))).collect();
+                let values = args
+                    .iter()
+                    .map(|a| (!matches!(a, Expr::Missing)).then(|| ctx.eval(a)))
+                    .collect();
                 ctx.call_lambda(&lam, values)
             }
-            Res::V(Value::Error(ErrorKind::Name)) if ctx.grid.has_javascript(name) => crate::javascript::call(ctx, name, args),
+            Res::V(Value::Error(ErrorKind::Name)) if ctx.grid.has_javascript(name) => {
+                crate::javascript::call(ctx, name, args)
+            }
             Res::V(Value::Error(e)) => Res::err(e),
             _ => Res::err(ErrorKind::Name),
         },
@@ -249,7 +255,7 @@ fn arity(args: &[Expr], min: usize, max: usize) -> bool {
 }
 
 /// An optional argument, `None` when absent or left empty.
-fn opt<'a>(args: &'a [Expr], i: usize) -> Option<&'a Expr> {
+fn opt(args: &[Expr], i: usize) -> Option<&Expr> {
     args.get(i).filter(|e| !matches!(e, Expr::Missing))
 }
 
@@ -294,7 +300,11 @@ fn lift2(ctx: &mut Ctx<'_>, a: &Expr, b: &Expr, f: impl Fn(&Value, &Value) -> Va
 }
 
 fn num_result(n: f64) -> Value {
-    if n.is_finite() { Value::Number(n) } else { Value::Error(ErrorKind::Num) }
+    if n.is_finite() {
+        Value::Number(n)
+    } else {
+        Value::Error(ErrorKind::Num)
+    }
 }
 
 fn as_num(v: &Value) -> Result<f64, ErrorKind> {
@@ -372,18 +382,32 @@ fn kahan(v: &[f64]) -> f64 {
 }
 
 fn product(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    agg(ctx, args, Agg::Numbers, |v| if v.is_empty() { Value::Number(0.0) } else { num_result(v.iter().product()) })
+    agg(ctx, args, Agg::Numbers, |v| {
+        if v.is_empty() {
+            Value::Number(0.0)
+        } else {
+            num_result(v.iter().product())
+        }
+    })
 }
 
 fn average(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     agg(ctx, args, Agg::Numbers, |v| {
-        if v.is_empty() { Value::Error(ErrorKind::Div0) } else { num_result(kahan(&v) / v.len() as f64) }
+        if v.is_empty() {
+            Value::Error(ErrorKind::Div0)
+        } else {
+            num_result(kahan(&v) / v.len() as f64)
+        }
     })
 }
 
 fn averagea(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     agg(ctx, args, Agg::All, |v| {
-        if v.is_empty() { Value::Error(ErrorKind::Div0) } else { num_result(kahan(&v) / v.len() as f64) }
+        if v.is_empty() {
+            Value::Error(ErrorKind::Div0)
+        } else {
+            num_result(kahan(&v) / v.len() as f64)
+        }
     })
 }
 
@@ -449,23 +473,49 @@ fn countblank(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
 }
 
 fn min(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    agg(ctx, args, Agg::Numbers, |v| Value::Number(v.into_iter().fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.min(x)))).unwrap_or(0.0)))
+    agg(ctx, args, Agg::Numbers, |v| {
+        Value::Number(
+            v.into_iter()
+                .fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.min(x))))
+                .unwrap_or(0.0),
+        )
+    })
 }
 
 fn max(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    agg(ctx, args, Agg::Numbers, |v| Value::Number(v.into_iter().fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.max(x)))).unwrap_or(0.0)))
+    agg(ctx, args, Agg::Numbers, |v| {
+        Value::Number(
+            v.into_iter()
+                .fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.max(x))))
+                .unwrap_or(0.0),
+        )
+    })
 }
 
 fn mina(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    agg(ctx, args, Agg::All, |v| Value::Number(v.into_iter().fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.min(x)))).unwrap_or(0.0)))
+    agg(ctx, args, Agg::All, |v| {
+        Value::Number(
+            v.into_iter()
+                .fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.min(x))))
+                .unwrap_or(0.0),
+        )
+    })
 }
 
 fn maxa(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    agg(ctx, args, Agg::All, |v| Value::Number(v.into_iter().fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.max(x)))).unwrap_or(0.0)))
+    agg(ctx, args, Agg::All, |v| {
+        Value::Number(
+            v.into_iter()
+                .fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.max(x))))
+                .unwrap_or(0.0),
+        )
+    })
 }
 
 fn sumsq(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    agg(ctx, args, Agg::Numbers, |v| num_result(v.iter().map(|x| x * x).sum()))
+    agg(ctx, args, Agg::Numbers, |v| {
+        num_result(v.iter().map(|x| x * x).sum())
+    })
 }
 
 fn sumproduct(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
@@ -519,9 +569,11 @@ fn round(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         return bad_args();
     }
     let digits = args.get(1).cloned().unwrap_or(Expr::Number(0.0));
-    lift2(ctx, &args[0], &digits, |a, b| match (as_num(a), as_num(b)) {
-        (Ok(x), Ok(d)) => round_with(x, d, 0),
-        (Err(e), _) | (_, Err(e)) => Value::Error(e),
+    lift2(ctx, &args[0], &digits, |a, b| {
+        match (as_num(a), as_num(b)) {
+            (Ok(x), Ok(d)) => round_with(x, d, 0),
+            (Err(e), _) | (_, Err(e)) => Value::Error(e),
+        }
     })
 }
 
@@ -530,9 +582,11 @@ fn roundup(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         return bad_args();
     }
     let digits = args.get(1).cloned().unwrap_or(Expr::Number(0.0));
-    lift2(ctx, &args[0], &digits, |a, b| match (as_num(a), as_num(b)) {
-        (Ok(x), Ok(d)) => round_with(x, d, 1),
-        (Err(e), _) | (_, Err(e)) => Value::Error(e),
+    lift2(ctx, &args[0], &digits, |a, b| {
+        match (as_num(a), as_num(b)) {
+            (Ok(x), Ok(d)) => round_with(x, d, 1),
+            (Err(e), _) | (_, Err(e)) => Value::Error(e),
+        }
     })
 }
 
@@ -541,9 +595,11 @@ fn rounddown(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         return bad_args();
     }
     let digits = args.get(1).cloned().unwrap_or(Expr::Number(0.0));
-    lift2(ctx, &args[0], &digits, |a, b| match (as_num(a), as_num(b)) {
-        (Ok(x), Ok(d)) => round_with(x, d, 2),
-        (Err(e), _) | (_, Err(e)) => Value::Error(e),
+    lift2(ctx, &args[0], &digits, |a, b| {
+        match (as_num(a), as_num(b)) {
+            (Ok(x), Ok(d)) => round_with(x, d, 2),
+            (Err(e), _) | (_, Err(e)) => Value::Error(e),
+        }
     })
 }
 
@@ -570,11 +626,25 @@ fn abs(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
 }
 
 fn sign(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    unary_math(ctx, args, |x| Ok(if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 }))
+    unary_math(ctx, args, |x| {
+        Ok(if x > 0.0 {
+            1.0
+        } else if x < 0.0 {
+            -1.0
+        } else {
+            0.0
+        })
+    })
 }
 
 fn sqrt(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    unary_math(ctx, args, |x| if x < 0.0 { Err(ErrorKind::Num) } else { Ok(x.sqrt()) })
+    unary_math(ctx, args, |x| {
+        if x < 0.0 {
+            Err(ErrorKind::Num)
+        } else {
+            Ok(x.sqrt())
+        }
+    })
 }
 
 fn exp(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
@@ -582,11 +652,23 @@ fn exp(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
 }
 
 fn ln(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    unary_math(ctx, args, |x| if x <= 0.0 { Err(ErrorKind::Num) } else { Ok(x.ln()) })
+    unary_math(ctx, args, |x| {
+        if x <= 0.0 {
+            Err(ErrorKind::Num)
+        } else {
+            Ok(x.ln())
+        }
+    })
 }
 
 fn log10(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    unary_math(ctx, args, |x| if x <= 0.0 { Err(ErrorKind::Num) } else { Ok(x.log10()) })
+    unary_math(ctx, args, |x| {
+        if x <= 0.0 {
+            Err(ErrorKind::Num)
+        } else {
+            Ok(x.log10())
+        }
+    })
 }
 
 fn even(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
@@ -629,10 +711,12 @@ fn modulo(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if args.len() != 2 {
         return bad_args();
     }
-    lift2(ctx, &args[0], &args[1], |a, b| match (as_num(a), as_num(b)) {
-        (Ok(_), Ok(d)) if d == 0.0 => Value::Error(ErrorKind::Div0),
-        (Ok(n), Ok(d)) => num_result(n - d * (n / d).floor()),
-        (Err(e), _) | (_, Err(e)) => Value::Error(e),
+    lift2(ctx, &args[0], &args[1], |a, b| {
+        match (as_num(a), as_num(b)) {
+            (Ok(_), Ok(0.0)) => Value::Error(ErrorKind::Div0),
+            (Ok(n), Ok(d)) => num_result(n - d * (n / d).floor()),
+            (Err(e), _) | (_, Err(e)) => Value::Error(e),
+        }
     })
 }
 
@@ -651,7 +735,9 @@ fn power(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if args.len() != 2 {
         return bad_args();
     }
-    lift2(ctx, &args[0], &args[1], |a, b| super::eval::binary(super::ast::BinaryOp::Pow, a, b))
+    lift2(ctx, &args[0], &args[1], |a, b| {
+        super::eval::binary(super::ast::BinaryOp::Pow, a, b)
+    })
 }
 
 fn pi(_: &mut Ctx<'_>, args: &[Expr]) -> R {
@@ -695,7 +781,11 @@ fn ceiling_math(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if sig == 0.0 {
         return Res::num(0.0);
     }
-    let r = if x < 0.0 && mode != 0.0 { (x / sig).floor() * sig } else { (x / sig).ceil() * sig };
+    let r = if x < 0.0 && mode != 0.0 {
+        (x / sig).floor() * sig
+    } else {
+        (x / sig).ceil() * sig
+    };
     Res::num(r)
 }
 
@@ -733,7 +823,11 @@ fn floor_math(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if sig == 0.0 {
         return Res::num(0.0);
     }
-    let r = if x < 0.0 && mode != 0.0 { (x / sig).ceil() * sig } else { (x / sig).floor() * sig };
+    let r = if x < 0.0 && mode != 0.0 {
+        (x / sig).ceil() * sig
+    } else {
+        (x / sig).floor() * sig
+    };
     Res::num(r)
 }
 
@@ -783,7 +877,11 @@ fn median(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         Ok(v) if v.is_empty() => Res::err(ErrorKind::Num),
         Ok(v) => {
             let n = v.len();
-            Res::num(if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 })
+            Res::num(if n % 2 == 1 {
+                v[n / 2]
+            } else {
+                (v[n / 2 - 1] + v[n / 2]) / 2.0
+            })
         }
     }
 }
@@ -842,19 +940,27 @@ fn variance(v: &[f64], sample: bool) -> Option<f64> {
 }
 
 fn var_s(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    agg(ctx, args, Agg::Numbers, |v| variance(&v, true).map_or(Value::Error(ErrorKind::Div0), Value::Number))
+    agg(ctx, args, Agg::Numbers, |v| {
+        variance(&v, true).map_or(Value::Error(ErrorKind::Div0), Value::Number)
+    })
 }
 
 fn var_p(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    agg(ctx, args, Agg::Numbers, |v| variance(&v, false).map_or(Value::Error(ErrorKind::Div0), Value::Number))
+    agg(ctx, args, Agg::Numbers, |v| {
+        variance(&v, false).map_or(Value::Error(ErrorKind::Div0), Value::Number)
+    })
 }
 
 fn stdev_s(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    agg(ctx, args, Agg::Numbers, |v| variance(&v, true).map_or(Value::Error(ErrorKind::Div0), |x| Value::Number(x.sqrt())))
+    agg(ctx, args, Agg::Numbers, |v| {
+        variance(&v, true).map_or(Value::Error(ErrorKind::Div0), |x| Value::Number(x.sqrt()))
+    })
 }
 
 fn stdev_p(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    agg(ctx, args, Agg::Numbers, |v| variance(&v, false).map_or(Value::Error(ErrorKind::Div0), |x| Value::Number(x.sqrt())))
+    agg(ctx, args, Agg::Numbers, |v| {
+        variance(&v, false).map_or(Value::Error(ErrorKind::Div0), |x| Value::Number(x.sqrt()))
+    })
 }
 
 fn rank(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
@@ -873,7 +979,10 @@ fn rank(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if !v.contains(&x) {
         return Res::err(ErrorKind::NA);
     }
-    let better = v.iter().filter(|&&y| if asc { y < x } else { y > x }).count();
+    let better = v
+        .iter()
+        .filter(|&&y| if asc { y < x } else { y > x })
+        .count();
     Res::num((better + 1) as f64)
 }
 
@@ -974,8 +1083,16 @@ impl Criterion {
                 };
                 Self { op, value, pattern }
             }
-            Value::Empty => Self { op: "=", value: Value::from(""), pattern: None },
-            other => Self { op: "=", value: other.clone(), pattern: None },
+            Value::Empty => Self {
+                op: "=",
+                value: Value::from(""),
+                pattern: None,
+            },
+            other => Self {
+                op: "=",
+                value: other.clone(),
+                pattern: None,
+            },
         }
     }
 
@@ -994,15 +1111,27 @@ impl Criterion {
             // "=" with nothing after it matches blanks; "<>" with nothing matches non-blanks.
             (Value::Text(t), _) if t.is_empty() => {
                 let blank = v.is_empty() || matches!(v, Value::Text(s) if s.is_empty());
-                return if self.op == "<>" { !blank } else if self.op == "=" { blank } else { false };
+                return if self.op == "<>" {
+                    !blank
+                } else if self.op == "=" {
+                    blank
+                } else {
+                    false
+                };
             }
-            (Value::Number(_), Value::Text(_)) | (Value::Number(_), Value::Empty) | (Value::Number(_), Value::Bool(_)) => {
+            (Value::Number(_), Value::Text(_))
+            | (Value::Number(_), Value::Empty)
+            | (Value::Number(_), Value::Bool(_)) => {
                 return self.op == "<>";
             }
-            (Value::Text(_), Value::Number(_)) | (Value::Text(_), Value::Bool(_)) | (Value::Text(_), Value::Empty) => {
+            (Value::Text(_), Value::Number(_))
+            | (Value::Text(_), Value::Bool(_))
+            | (Value::Text(_), Value::Empty) => {
                 return self.op == "<>";
             }
-            (Value::Bool(_), Value::Number(_)) | (Value::Bool(_), Value::Text(_)) | (Value::Bool(_), Value::Empty) => {
+            (Value::Bool(_), Value::Number(_))
+            | (Value::Bool(_), Value::Text(_))
+            | (Value::Bool(_), Value::Empty) => {
                 return self.op == "<>";
             }
             (_, Value::Error(e)) => {
@@ -1025,39 +1154,115 @@ impl Criterion {
     }
 }
 
+/// Which cells of the criteria ranges fulfil every criterion, counted row by row.
+enum Matches {
+    All(Vec<bool>),
+    /// Only those that do, first to last.
+    At(Vec<u32>),
+}
+
+impl Matches {
+    fn count(&self) -> usize {
+        match self {
+            Self::All(mask) => mask.iter().filter(|&&m| m).count(),
+            Self::At(at) => at.len(),
+        }
+    }
+
+    fn each(&self, mut f: impl FnMut(u32)) {
+        match self {
+            Self::All(mask) => mask
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| **m)
+                .for_each(|(i, _)| f(i as u32)),
+            Self::At(at) => at.iter().for_each(|&i| f(i)),
+        }
+    }
+}
+
 /// Pairs of (range, criterion) for the *IFS functions, and an optional range to aggregate.
-fn ifs_matches(ctx: &mut Ctx<'_>, pairs: &[Expr]) -> Result<(Vec<bool>, u32, u32), ErrorKind> {
-    if pairs.len() < 2 || pairs.len() % 2 != 0 {
+fn ifs_matches(ctx: &mut Ctx<'_>, pairs: &[Expr]) -> Result<(Matches, u32, u32), ErrorKind> {
+    if pairs.len() < 2 || !pairs.len().is_multiple_of(2) {
         return Err(ErrorKind::Value);
     }
-    let mut mask: Option<Vec<bool>> = None;
+    let mut found: Option<Matches> = None;
     let (mut rows, mut cols) = (0, 0);
     for pair in pairs.chunks(2) {
         let r = ctx.eval(&pair[0]);
         if let Some(e) = r.as_error() {
             return Err(e);
         }
-        let arr = criteria_range(ctx, &r);
+        // One row or column with nothing left to calculate is read only where it matters.
+        let line = settled_line(ctx, &r);
+        let arr = if line.is_none() {
+            Some(criteria_range(ctx, &r))
+        } else {
+            None
+        };
         let crit = ctx.scalar(&pair[1]);
         let c = Criterion::new(&crit);
-        let m: Vec<bool> = arr.data.iter().map(|v| c.matches(v)).collect();
-        match &mut mask {
-            None => {
-                rows = arr.rows;
-                cols = arr.cols;
-                mask = Some(m);
-            }
-            Some(existing) => {
-                if arr.rows != rows || arr.cols != cols {
-                    return Err(ErrorKind::Value);
-                }
-                for (a, b) in existing.iter_mut().zip(m) {
-                    *a &= b;
-                }
-            }
+        let (h, w) = match (&line, &arr) {
+            (Some(a), _) => (a.rect.rows(), a.rect.cols()),
+            (_, Some(a)) => (a.rows, a.cols),
+            _ => (0, 0),
+        };
+        if found.is_none() {
+            (rows, cols) = (h, w);
+        } else if (h, w) != (rows, cols) {
+            return Err(ErrorKind::Value);
         }
+        found = Some(match (found, line) {
+            (Some(Matches::At(mut at)), Some(line)) => {
+                at.retain(|&i| c.matches(&line.value(ctx.grid, i)));
+                Matches::At(at)
+            }
+            (before, line) => match line.and_then(|line| indexed(ctx, line, &c)) {
+                Some(mut at) => {
+                    if let Some(Matches::All(mask)) = before {
+                        at.retain(|&i| mask[i as usize]);
+                    }
+                    Matches::At(at)
+                }
+                None => {
+                    let arr = arr.unwrap_or_else(|| criteria_range(ctx, &r));
+                    let m = arr.data.iter().map(|v| c.matches(v));
+                    match before {
+                        None => Matches::All(m.collect()),
+                        Some(Matches::All(mut mask)) => {
+                            mask.iter_mut().zip(m).for_each(|(a, b)| *a &= b);
+                            Matches::All(mask)
+                        }
+                        Some(Matches::At(mut at)) => {
+                            at.retain(|&i| c.matches(&arr.data[i as usize]));
+                            Matches::At(at)
+                        }
+                    }
+                }
+            },
+        });
     }
-    Ok((mask.unwrap_or_default(), rows, cols))
+    Ok((found.unwrap_or(Matches::All(Vec::new())), rows, cols))
+}
+
+/// The cells of one row or column that fulfil "equal to this", from its index. None: it has to be read as a whole.
+fn indexed(ctx: &mut Ctx<'_>, line: Area, c: &Criterion) -> Option<Vec<u32>> {
+    let plain = match &c.value {
+        Value::Text(t) => !t.is_empty() && c.pattern.is_none(),
+        Value::Number(n) => !n.is_nan(),
+        Value::Bool(_) => true,
+        Value::Empty | Value::Error(_) => false,
+    };
+    if c.op != "=" || !plain {
+        return None;
+    }
+    let index = ctx.lookup_index(line)?;
+    let at = index.find(&c.value);
+    let right = !index.unusable
+        && at
+            .first()
+            .is_none_or(|&(_, i)| same_value(&line.value(ctx.grid, i), &c.value));
+    right.then(|| at.iter().map(|&(_, i)| i).collect())
 }
 
 /// A criteria range as an array, keeping whole-column ranges to the rows that have ids.
@@ -1065,25 +1270,31 @@ fn criteria_range(ctx: &mut Ctx<'_>, r: &Res) -> Arc<Array> {
     ctx.to_array(r)
 }
 
-/// The values of `r` at the positions where `mask` is true, reading `r` with the same shape as the mask.
-fn masked_values(ctx: &mut Ctx<'_>, r: &Res, mask: &[bool], rows: u32, cols: u32) -> Vec<Value> {
-    let arr = match r {
-        Res::R(a) => {
-            // The sum range takes its size from the criteria range (Excel's rule), starting at its top left.
-            let rect = Rect::new(a.rect.r1, a.rect.c1, a.rect.r1 + rows.max(1) - 1, a.rect.c1 + cols.max(1) - 1);
-            ctx.to_array(&Res::R(Area { tab: a.tab, rect }))
-        }
-        other => ctx.to_array(other),
-    };
+/// The values of `r` at the positions that match, reading `r` with the same shape as the criteria ranges.
+fn matched_values(ctx: &mut Ctx<'_>, r: &Res, found: &Matches, rows: u32, cols: u32) -> Vec<Value> {
     let mut out = Vec::new();
-    for (i, &m) in mask.iter().enumerate() {
-        if m {
-            let (r, c) = (i as u32 / cols.max(1), i as u32 % cols.max(1));
-            if r < arr.rows && c < arr.cols {
-                out.push(arr.get(r, c).clone());
-            }
-        }
+    if let Res::R(a) = r {
+        // The sum range takes its size from the criteria range (Excel's rule), starting at its top left.
+        let (r1, c1) = (a.rect.r1, a.rect.c1);
+        ctx.live_rect(&Area {
+            tab: a.tab,
+            rect: Rect::new(r1, c1, r1 + rows.max(1) - 1, c1 + cols.max(1) - 1),
+        });
+        found.each(|i| {
+            out.push(
+                ctx.grid
+                    .value(a.tab, r1 + i / cols.max(1), c1 + i % cols.max(1)),
+            )
+        });
+        return out;
     }
+    let arr = ctx.to_array(r);
+    found.each(|i| {
+        let (r, c) = (i / cols.max(1), i % cols.max(1));
+        if r < arr.rows && c < arr.cols {
+            out.push(arr.get(r, c).clone());
+        }
+    });
     out
 }
 
@@ -1091,7 +1302,7 @@ fn sumif(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if !arity(args, 2, 3) {
         return bad_args();
     }
-    let (mask, rows, cols) = match ifs_matches(ctx, &args[..2]) {
+    let (found, rows, cols) = match ifs_matches(ctx, &args[..2]) {
         Ok(m) => m,
         Err(e) => return Res::err(e),
     };
@@ -1099,7 +1310,7 @@ fn sumif(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         Some(e) => ctx.eval(e),
         None => ctx.eval(&args[0]),
     };
-    let vals = masked_values(ctx, &target, &mask, rows, cols);
+    let vals = matched_values(ctx, &target, &found, rows, cols);
     sum_values(&vals)
 }
 
@@ -1119,12 +1330,12 @@ fn sumifs(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if args.len() < 3 {
         return bad_args();
     }
-    let (mask, rows, cols) = match ifs_matches(ctx, &args[1..]) {
+    let (found, rows, cols) = match ifs_matches(ctx, &args[1..]) {
         Ok(m) => m,
         Err(e) => return Res::err(e),
     };
     let target = ctx.eval(&args[0]);
-    let vals = masked_values(ctx, &target, &mask, rows, cols);
+    let vals = matched_values(ctx, &target, &found, rows, cols);
     sum_values(&vals)
 }
 
@@ -1137,7 +1348,7 @@ fn countif(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
 
 fn countifs(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     match ifs_matches(ctx, args) {
-        Ok((mask, _, _)) => Res::num(mask.iter().filter(|&&m| m).count() as f64),
+        Ok((found, _, _)) => Res::num(found.count() as f64),
         Err(e) => Res::err(e),
     }
 }
@@ -1151,14 +1362,18 @@ fn average_values(vals: &[Value]) -> Res {
             _ => {}
         }
     }
-    if nums.is_empty() { Res::err(ErrorKind::Div0) } else { Res::num(kahan(&nums) / nums.len() as f64) }
+    if nums.is_empty() {
+        Res::err(ErrorKind::Div0)
+    } else {
+        Res::num(kahan(&nums) / nums.len() as f64)
+    }
 }
 
 fn averageif(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if !arity(args, 2, 3) {
         return bad_args();
     }
-    let (mask, rows, cols) = match ifs_matches(ctx, &args[..2]) {
+    let (found, rows, cols) = match ifs_matches(ctx, &args[..2]) {
         Ok(m) => m,
         Err(e) => return Res::err(e),
     };
@@ -1166,7 +1381,7 @@ fn averageif(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         Some(e) => ctx.eval(e),
         None => ctx.eval(&args[0]),
     };
-    let vals = masked_values(ctx, &target, &mask, rows, cols);
+    let vals = matched_values(ctx, &target, &found, rows, cols);
     average_values(&vals)
 }
 
@@ -1174,12 +1389,12 @@ fn averageifs(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if args.len() < 3 {
         return bad_args();
     }
-    let (mask, rows, cols) = match ifs_matches(ctx, &args[1..]) {
+    let (found, rows, cols) = match ifs_matches(ctx, &args[1..]) {
         Ok(m) => m,
         Err(e) => return Res::err(e),
     };
     let target = ctx.eval(&args[0]);
-    let vals = masked_values(ctx, &target, &mask, rows, cols);
+    let vals = matched_values(ctx, &target, &found, rows, cols);
     average_values(&vals)
 }
 
@@ -1187,16 +1402,18 @@ fn extreme_ifs(ctx: &mut Ctx<'_>, args: &[Expr], want_max: bool) -> R {
     if args.len() < 3 {
         return bad_args();
     }
-    let (mask, rows, cols) = match ifs_matches(ctx, &args[1..]) {
+    let (found, rows, cols) = match ifs_matches(ctx, &args[1..]) {
         Ok(m) => m,
         Err(e) => return Res::err(e),
     };
     let target = ctx.eval(&args[0]);
-    let vals = masked_values(ctx, &target, &mask, rows, cols);
+    let vals = matched_values(ctx, &target, &found, rows, cols);
     let mut best: Option<f64> = None;
     for v in vals {
         match v {
-            Value::Number(n) => best = Some(best.map_or(n, |b| if want_max { b.max(n) } else { b.min(n) })),
+            Value::Number(n) => {
+                best = Some(best.map_or(n, |b| if want_max { b.max(n) } else { b.min(n) }))
+            }
             Value::Error(e) => return Res::err(e),
             _ => {}
         }
@@ -1242,7 +1459,11 @@ fn if_(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     let v = ctx.to_scalar(cond);
     match v.coerce_bool() {
         Ok(true) => {
-            if matches!(args[1], Expr::Missing) { Res::num(0.0) } else { ctx.eval(&args[1]) }
+            if matches!(args[1], Expr::Missing) {
+                Res::num(0.0)
+            } else {
+                ctx.eval(&args[1])
+            }
         }
         Ok(false) => match args.get(2) {
             Some(Expr::Missing) => Res::num(0.0),
@@ -1254,7 +1475,7 @@ fn if_(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
 }
 
 fn ifs(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    if args.len() < 2 || args.len() % 2 != 0 {
+    if args.len() < 2 || !args.len().is_multiple_of(2) {
         return bad_args();
     }
     for pair in args.chunks(2) {
@@ -1275,7 +1496,13 @@ fn iferror(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         Res::V(_) => r,
         _ => {
             let fallback = ctx.scalar(&args[1]);
-            ctx.map1(r, |v| if v.is_error() { fallback.clone() } else { v.clone() })
+            ctx.map1(r, |v| {
+                if v.is_error() {
+                    fallback.clone()
+                } else {
+                    v.clone()
+                }
+            })
         }
     }
 }
@@ -1290,7 +1517,13 @@ fn ifna(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         Res::V(_) => r,
         _ => {
             let fallback = ctx.scalar(&args[1]);
-            ctx.map1(r, |v| if *v == Value::Error(ErrorKind::NA) { fallback.clone() } else { v.clone() })
+            ctx.map1(r, |v| {
+                if *v == Value::Error(ErrorKind::NA) {
+                    fallback.clone()
+                } else {
+                    v.clone()
+                }
+            })
         }
     }
 }
@@ -1376,11 +1609,17 @@ fn switch(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     let pairs = rest.len() / 2;
     for i in 0..pairs {
         let candidate = ctx.scalar(&rest[i * 2]);
-        if compare(&v, &candidate) == Ordering::Equal && std::mem::discriminant(&v) == std::mem::discriminant(&candidate) {
+        if compare(&v, &candidate) == Ordering::Equal
+            && std::mem::discriminant(&v) == std::mem::discriminant(&candidate)
+        {
             return ctx.eval(&rest[i * 2 + 1]);
         }
     }
-    if rest.len() % 2 == 1 { ctx.eval(&rest[rest.len() - 1]) } else { Res::err(ErrorKind::NA) }
+    if rest.len() % 2 == 1 {
+        ctx.eval(&rest[rest.len() - 1])
+    } else {
+        Res::err(ErrorKind::NA)
+    }
 }
 
 fn choose(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
@@ -1395,7 +1634,7 @@ fn choose(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
 }
 
 fn let_(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    if args.len() < 3 || args.len() % 2 == 0 {
+    if args.len() < 3 || args.len().is_multiple_of(2) {
         return bad_args();
     }
     let mut bound = 0;
@@ -1414,21 +1653,32 @@ fn let_(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
 }
 
 fn lambda(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    let Some((body, params)) = args.split_last() else { return bad_args() };
+    let Some((body, params)) = args.split_last() else {
+        return bad_args();
+    };
     let mut names = Vec::with_capacity(params.len());
     for p in params {
         let Expr::Name(n) = p else { return bad_args() };
-        if names.iter().any(|x: &Arc<str>| x.eq_ignore_ascii_case(n)) { return bad_args() }
+        if names.iter().any(|x: &Arc<str>| x.eq_ignore_ascii_case(n)) {
+            return bad_args();
+        }
         names.push(n.clone());
     }
     Res::L(Arc::new(Lambda {
-        params: names, body: Arc::new(body.clone()), captured: ctx.scope().to_vec(),
-        tab: ctx.tab, row: ctx.row, col: ctx.col, builtin: None,
+        params: names,
+        body: Arc::new(body.clone()),
+        captured: ctx.scope().to_vec(),
+        tab: ctx.tab,
+        row: ctx.row,
+        col: ctx.col,
+        builtin: None,
     }))
 }
 
 fn isomitted(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    if args.len() != 1 { return bad_args() }
+    if args.len() != 1 {
+        return bad_args();
+    }
     let omitted = match &args[0] {
         Expr::Missing => true,
         Expr::Name(n) => ctx.lookup(n).is_some_and(|b| b.omitted),
@@ -1471,7 +1721,9 @@ fn iserror(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
 }
 
 fn iserr(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    is_fn(ctx, args, |v| v.is_error() && *v != Value::Error(ErrorKind::NA))
+    is_fn(ctx, args, |v| {
+        v.is_error() && *v != Value::Error(ErrorKind::NA)
+    })
 }
 
 fn isna(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
@@ -1503,7 +1755,9 @@ fn isformula(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         return bad_args();
     }
     match ctx.eval(&args[0]) {
-        Res::R(a) => Res::V(Value::Bool(ctx.grid.formula_text(a.tab, a.rect.r1, a.rect.c1).is_some())),
+        Res::R(a) => Res::V(Value::Bool(
+            ctx.grid.formula_text(a.tab, a.rect.r1, a.rect.c1).is_some(),
+        )),
         Res::V(Value::Error(e)) => Res::err(e),
         _ => Res::err(ErrorKind::Value),
     }
@@ -1675,22 +1929,35 @@ fn proper(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
 }
 
 fn trim(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    text1(ctx, args, |s| s.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "))
+    text1(ctx, args, |s| {
+        s.split(' ')
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    })
 }
 
 fn clean(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    text1(ctx, args, |s| s.chars().filter(|c| (*c as u32) >= 32).collect())
+    text1(ctx, args, |s| {
+        s.chars().filter(|c| (*c as u32) >= 32).collect()
+    })
 }
 
 fn left(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if !arity(args, 1, 2) {
         return bad_args();
     }
-    let count = args.get(1).cloned().filter(|e| !matches!(e, Expr::Missing)).unwrap_or(Expr::Number(1.0));
-    lift2(ctx, &args[0], &count, |s, n| match (s.coerce_text(), as_num(n)) {
-        (Ok(_), Ok(n)) if n < 0.0 => Value::Error(ErrorKind::Value),
-        (Ok(s), Ok(n)) => Value::from(s.chars().take(n as usize).collect::<String>()),
-        (Err(e), _) | (_, Err(e)) => Value::Error(e),
+    let count = args
+        .get(1)
+        .cloned()
+        .filter(|e| !matches!(e, Expr::Missing))
+        .unwrap_or(Expr::Number(1.0));
+    lift2(ctx, &args[0], &count, |s, n| {
+        match (s.coerce_text(), as_num(n)) {
+            (Ok(_), Ok(n)) if n < 0.0 => Value::Error(ErrorKind::Value),
+            (Ok(s), Ok(n)) => Value::from(s.chars().take(n as usize).collect::<String>()),
+            (Err(e), _) | (_, Err(e)) => Value::Error(e),
+        }
     })
 }
 
@@ -1698,15 +1965,21 @@ fn right(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if !arity(args, 1, 2) {
         return bad_args();
     }
-    let count = args.get(1).cloned().filter(|e| !matches!(e, Expr::Missing)).unwrap_or(Expr::Number(1.0));
-    lift2(ctx, &args[0], &count, |s, n| match (s.coerce_text(), as_num(n)) {
-        (Ok(_), Ok(n)) if n < 0.0 => Value::Error(ErrorKind::Value),
-        (Ok(s), Ok(n)) => {
-            let chars: Vec<char> = s.chars().collect();
-            let k = (n as usize).min(chars.len());
-            Value::from(chars[chars.len() - k..].iter().collect::<String>())
+    let count = args
+        .get(1)
+        .cloned()
+        .filter(|e| !matches!(e, Expr::Missing))
+        .unwrap_or(Expr::Number(1.0));
+    lift2(ctx, &args[0], &count, |s, n| {
+        match (s.coerce_text(), as_num(n)) {
+            (Ok(_), Ok(n)) if n < 0.0 => Value::Error(ErrorKind::Value),
+            (Ok(s), Ok(n)) => {
+                let chars: Vec<char> = s.chars().collect();
+                let k = (n as usize).min(chars.len());
+                Value::from(chars[chars.len() - k..].iter().collect::<String>())
+            }
+            (Err(e), _) | (_, Err(e)) => Value::Error(e),
         }
-        (Err(e), _) | (_, Err(e)) => Value::Error(e),
     })
 }
 
@@ -1720,7 +1993,12 @@ fn mid(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if start < 1.0 || n < 0.0 {
         return bad_args();
     }
-    Res::V(Value::from(s.chars().skip(start as usize - 1).take(n as usize).collect::<String>()))
+    Res::V(Value::from(
+        s.chars()
+            .skip(start as usize - 1)
+            .take(n as usize)
+            .collect::<String>(),
+    ))
 }
 
 fn text(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
@@ -1751,7 +2029,9 @@ fn value(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     lift(ctx, &args[0], |v| match v {
         Value::Number(n) => Value::Number(*n),
         Value::Empty => Value::Number(0.0),
-        Value::Text(s) => crate::value::parse_number_text(s).map(Value::Number).unwrap_or(Value::Error(ErrorKind::Value)),
+        Value::Text(s) => crate::value::parse_number_text(s)
+            .map(Value::Number)
+            .unwrap_or(Value::Error(ErrorKind::Value)),
         Value::Bool(_) => Value::Error(ErrorKind::Value),
         Value::Error(e) => Value::Error(*e),
     })
@@ -1773,7 +2053,8 @@ fn find_impl(ctx: &mut Ctx<'_>, args: &[Expr], case_insensitive: bool) -> R {
     }
     let s0 = start as usize - 1;
     if case_insensitive {
-        let pattern = wildcard(&needle).unwrap_or_else(|| needle.chars().map(WildTok::Lit).collect());
+        let pattern =
+            wildcard(&needle).unwrap_or_else(|| needle.chars().map(WildTok::Lit).collect());
         for i in s0..=hay_chars.len() {
             for j in i..=hay_chars.len() {
                 if wild_match(&pattern, &hay_chars[i..j]) {
@@ -1874,9 +2155,11 @@ fn exact(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if args.len() != 2 {
         return bad_args();
     }
-    lift2(ctx, &args[0], &args[1], |a, b| match (a.coerce_text(), b.coerce_text()) {
-        (Ok(x), Ok(y)) => Value::Bool(x == y),
-        (Err(e), _) | (_, Err(e)) => Value::Error(e),
+    lift2(ctx, &args[0], &args[1], |a, b| {
+        match (a.coerce_text(), b.coerce_text()) {
+            (Ok(x), Ok(y)) => Value::Bool(x == y),
+            (Err(e), _) | (_, Err(e)) => Value::Error(e),
+        }
     })
 }
 
@@ -1885,7 +2168,9 @@ fn char_(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         return bad_args();
     }
     lift(ctx, &args[0], |v| match as_num(v) {
-        Ok(n) if n >= 1.0 => char::from_u32(n as u32).map(|c| Value::from(c.to_string())).unwrap_or(Value::Error(ErrorKind::Value)),
+        Ok(n) if n >= 1.0 => char::from_u32(n as u32)
+            .map(|c| Value::from(c.to_string()))
+            .unwrap_or(Value::Error(ErrorKind::Value)),
         Ok(_) => Value::Error(ErrorKind::Value),
         Err(e) => Value::Error(e),
     })
@@ -1896,7 +2181,11 @@ fn code(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         return bad_args();
     }
     lift(ctx, &args[0], |v| match v.coerce_text() {
-        Ok(s) => s.chars().next().map(|c| Value::Number(c as u32 as f64)).unwrap_or(Value::Error(ErrorKind::Value)),
+        Ok(s) => s
+            .chars()
+            .next()
+            .map(|c| Value::Number(c as u32 as f64))
+            .unwrap_or(Value::Error(ErrorKind::Value)),
         Err(e) => Value::Error(e),
     })
 }
@@ -1920,7 +2209,11 @@ fn fixed(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     };
     let decimals = d.max(0) as usize;
     let code = if no_commas {
-        if decimals > 0 { format!("0.{}", "0".repeat(decimals)) } else { "0".into() }
+        if decimals > 0 {
+            format!("0.{}", "0".repeat(decimals))
+        } else {
+            "0".into()
+        }
     } else if decimals > 0 {
         format!("#,##0.{}", "0".repeat(decimals))
     } else {
@@ -1964,15 +2257,26 @@ fn text_split_at(ctx: &mut Ctx<'_>, args: &[Expr], after: bool) -> R {
     if instance == 0 || delim.is_empty() {
         return bad_args();
     }
-    let (hay, needle) = if ci { (s.to_lowercase(), delim.to_lowercase()) } else { (s.to_string(), delim.to_string()) };
+    let (hay, needle) = if ci {
+        (s.to_lowercase(), delim.to_lowercase())
+    } else {
+        (s.to_string(), delim.to_string())
+    };
     let positions: Vec<usize> = hay.match_indices(&needle).map(|(i, _)| i).collect();
     let idx = if instance > 0 {
         positions.get(instance as usize - 1)
     } else {
-        positions.len().checked_sub((-instance) as usize).and_then(|i| positions.get(i))
+        positions
+            .len()
+            .checked_sub((-instance) as usize)
+            .and_then(|i| positions.get(i))
     };
     match idx {
-        Some(&i) => Res::V(Value::from(if after { s[i + delim.len()..].to_string() } else { s[..i].to_string() })),
+        Some(&i) => Res::V(Value::from(if after {
+            s[i + delim.len()..].to_string()
+        } else {
+            s[..i].to_string()
+        })),
         None => match opt(args, 5) {
             Some(e) => ctx.eval(e),
             None => Res::err(ErrorKind::NA),
@@ -2012,7 +2316,11 @@ fn textsplit(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     let mut grid: Vec<Vec<Value>> = Vec::new();
     for r in rows {
         let cells: Vec<Value> = match &col_delim {
-            Some(d) if !d.is_empty() => r.split(&**d).filter(|p| !(ignore_empty && p.is_empty())).map(Value::from).collect(),
+            Some(d) if !d.is_empty() => r
+                .split(&**d)
+                .filter(|p| !(ignore_empty && p.is_empty()))
+                .map(Value::from)
+                .collect(),
             _ => vec![Value::from(r)],
         };
         if !(ignore_empty && cells.is_empty()) {
@@ -2025,28 +2333,22 @@ fn textsplit(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     for row in grid {
         let n = row.len();
         data.extend(row);
-        data.extend(std::iter::repeat_n(Value::Error(ErrorKind::NA), width as usize - n));
+        data.extend(std::iter::repeat_n(
+            Value::Error(ErrorKind::NA),
+            width as usize - n,
+        ));
     }
     Res::A(Arc::new(Array::new(height, width, data)))
 }
 
 // ---- lookup ------------------------------------------------------------------------------------------------
 
-/// Excel's "same value" for lookups: case-insensitive text, numbers by value, no type coercion.
-fn lookup_eq(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Number(x), Value::Number(y)) => x == y,
-        (Value::Text(x), Value::Text(y)) => cmp_text_ci(x, y) == Ordering::Equal,
-        (Value::Bool(x), Value::Bool(y)) => x == y,
-        (Value::Empty, Value::Empty) => true,
-        _ => false,
-    }
-}
-
 fn same_type(a: &Value, b: &Value) -> bool {
     matches!(
         (a, b),
-        (Value::Number(_), Value::Number(_)) | (Value::Text(_), Value::Text(_)) | (Value::Bool(_), Value::Bool(_))
+        (Value::Number(_), Value::Number(_))
+            | (Value::Text(_), Value::Text(_))
+            | (Value::Bool(_), Value::Bool(_))
     )
 }
 
@@ -2061,7 +2363,33 @@ fn exact_index(values: &[Value], needle: &Value, wildcards: bool) -> Option<usiz
             _ => false,
         });
     }
-    values.iter().position(|v| lookup_eq(v, needle))
+    values.iter().position(|v| same_value(v, needle))
+}
+
+/// Where `needle` stands exactly in a settled row or column: `Some(None)` when it doesn't. None: the values have to be read,
+/// because there is no index for them (yet) or the needle needs more than one.
+fn indexed_position(
+    ctx: &mut Ctx<'_>,
+    line: Area,
+    needle: &Value,
+    wildcards: bool,
+    last: bool,
+) -> Option<Option<u32>> {
+    match needle {
+        Value::Empty | Value::Error(_) => return None,
+        Value::Text(t) if wildcards && wildcard(t).is_some() => return None,
+        _ => {}
+    }
+    let index = ctx.lookup_index(line)?;
+    let same = index.find(needle);
+    // Different values with one hash are so rare that reading everything is good enough.
+    if same
+        .iter()
+        .any(|&(_, i)| !same_value(&line.value(ctx.grid, i), needle))
+    {
+        return None;
+    }
+    Some(if last { same.last() } else { same.first() }.map(|&(_, i)| i))
 }
 
 /// Approximate match in ascending data: the last position whose value is <= needle (binary search, like Excel).
@@ -2095,10 +2423,20 @@ fn approx_index(values: &[Value], needle: &Value) -> Option<usize> {
     found
 }
 
+/// One row or column whose cells can be read one by one.
+fn settled_line(ctx: &mut Ctx<'_>, r: &Res) -> Option<Area> {
+    ctx.settled(r)
+        .filter(|a| a.rect.rows() == 1 || a.rect.cols() == 1)
+}
+
 /// A lookup vector from a range or array: one row or one column.
 fn vector(ctx: &mut Ctx<'_>, r: &Res) -> Option<Vec<Value>> {
     let a = ctx.to_array(r);
-    if a.rows == 1 || a.cols == 1 { Some(a.data.clone()) } else { None }
+    if a.rows == 1 || a.cols == 1 {
+        Some(a.data.clone())
+    } else {
+        None
+    }
 }
 
 fn vlookup(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
@@ -2126,20 +2464,73 @@ fn hv_lookup(ctx: &mut Ctx<'_>, args: &[Expr], vertical: bool) -> R {
         Some(e) => boolean!(ctx, e),
         None => true,
     };
+    if !approximate
+        && idx >= 1.0
+        && let Some(area) = ctx.settled(&table)
+        && let Rect { r1, c1, r2, c2 } = area.rect
+        && idx as u32
+            <= if vertical {
+                area.rect.cols()
+            } else {
+                area.rect.rows()
+            }
+        && let keys = if vertical {
+            Rect::new(r1, c1, r2, c1)
+        } else {
+            Rect::new(r1, c1, r1, c2)
+        }
+        && let Some(at) = indexed_position(
+            ctx,
+            Area {
+                tab: area.tab,
+                rect: keys,
+            },
+            &needle,
+            true,
+            false,
+        )
+    {
+        let k = idx as u32 - 1;
+        return match at {
+            Some(i) if vertical => Res::V(ctx.grid.value(area.tab, r1 + i, c1 + k)),
+            Some(i) => Res::V(ctx.grid.value(area.tab, r1 + k, c1 + i)),
+            None => Res::err(ErrorKind::NA),
+        };
+    }
     let arr = ctx.to_array(&table);
-    let (n, width) = if vertical { (arr.rows, arr.cols) } else { (arr.cols, arr.rows) };
+    let (n, width) = if vertical {
+        (arr.rows, arr.cols)
+    } else {
+        (arr.cols, arr.rows)
+    };
     if idx < 1.0 {
         return bad_args();
     }
     if idx as u32 > width {
         return Res::err(ErrorKind::Ref);
     }
-    let keys: Vec<Value> = (0..n).map(|i| if vertical { arr.get(i, 0).clone() } else { arr.get(0, i).clone() }).collect();
-    let pos = if approximate { approx_index(&keys, &needle) } else { exact_index(&keys, &needle, true) };
+    let keys: Vec<Value> = (0..n)
+        .map(|i| {
+            if vertical {
+                arr.get(i, 0).clone()
+            } else {
+                arr.get(0, i).clone()
+            }
+        })
+        .collect();
+    let pos = if approximate {
+        approx_index(&keys, &needle)
+    } else {
+        exact_index(&keys, &needle, true)
+    };
     match pos {
         Some(i) => {
             let k = idx as u32 - 1;
-            Res::V(if vertical { arr.get(i as u32, k).clone() } else { arr.get(k, i as u32).clone() })
+            Res::V(if vertical {
+                arr.get(i as u32, k).clone()
+            } else {
+                arr.get(k, i as u32).clone()
+            })
         }
         None => Res::err(ErrorKind::NA),
     }
@@ -2154,10 +2545,27 @@ fn match_(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         return Res::err(e);
     }
     let r = ctx.eval(&args[1]);
-    let Some(values) = vector(ctx, &r) else { return Res::err(ErrorKind::NA) };
+    let line = settled_line(ctx, &r);
+    let early = if line.is_none() {
+        Some(vector(ctx, &r))
+    } else {
+        None
+    };
+    if let Some(None) = early {
+        return Res::err(ErrorKind::NA);
+    }
     let mode = match opt(args, 2) {
         Some(e) => num!(ctx, e),
         None => 1.0,
+    };
+    if mode == 0.0
+        && let Some(line) = line
+        && let Some(at) = indexed_position(ctx, line, &needle, true, false)
+    {
+        return at.map_or(Res::err(ErrorKind::NA), |i| Res::num((i + 1) as f64));
+    }
+    let Some(values) = early.unwrap_or_else(|| vector(ctx, &r)) else {
+        return Res::err(ErrorKind::NA);
     };
     let pos = if mode == 0.0 {
         exact_index(&values, &needle, true)
@@ -2184,32 +2592,61 @@ fn match_(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
 /// XLOOKUP/XMATCH matching: `match_mode` 0 exact, -1 exact or next smaller, 1 exact or next larger, 2 wildcard;
 /// `search_mode` 1 first to last, -1 last to first, 2/-2 binary (treated as linear, same answer on sorted data).
 fn x_index(values: &[Value], needle: &Value, match_mode: i32, search_mode: i32) -> Option<usize> {
-    let order: Vec<usize> = if search_mode < 0 { (0..values.len()).rev().collect() } else { (0..values.len()).collect() };
-    if match_mode == 2 {
-        if let Value::Text(t) = needle {
-            let p = wildcard(t).unwrap_or_else(|| t.chars().map(WildTok::Lit).collect());
-            return order.into_iter().find(|&i| match &values[i] {
-                Value::Text(s) => wild_match(&p, &s.chars().collect::<Vec<_>>()),
-                _ => false,
-            });
-        }
+    let order: Vec<usize> = if search_mode < 0 {
+        (0..values.len()).rev().collect()
+    } else {
+        (0..values.len()).collect()
+    };
+    if match_mode == 2
+        && let Value::Text(t) = needle
+    {
+        let p = wildcard(t).unwrap_or_else(|| t.chars().map(WildTok::Lit).collect());
+        return order.into_iter().find(|&i| match &values[i] {
+            Value::Text(s) => wild_match(&p, &s.chars().collect::<Vec<_>>()),
+            _ => false,
+        });
     }
-    if let Some(i) = order.iter().copied().find(|&i| lookup_eq(&values[i], needle)) {
+    if let Some(i) = order
+        .iter()
+        .copied()
+        .find(|&i| same_value(&values[i], needle))
+    {
         return Some(i);
     }
     match match_mode {
         -1 => order
             .iter()
             .copied()
-            .filter(|&i| same_type(&values[i], needle) && compare(&values[i], needle) == Ordering::Less)
+            .filter(|&i| {
+                same_type(&values[i], needle) && compare(&values[i], needle) == Ordering::Less
+            })
             .max_by(|&a, &b| compare(&values[a], &values[b])),
         1 => order
             .iter()
             .copied()
-            .filter(|&i| same_type(&values[i], needle) && compare(&values[i], needle) == Ordering::Greater)
+            .filter(|&i| {
+                same_type(&values[i], needle) && compare(&values[i], needle) == Ordering::Greater
+            })
             .min_by(|&a, &b| compare(&values[a], &values[b])),
         _ => None,
     }
+}
+
+/// `x_index` in a settled row or column, when its index can answer it.
+fn indexed_x(
+    ctx: &mut Ctx<'_>,
+    line: Area,
+    needle: &Value,
+    match_mode: i32,
+    search_mode: i32,
+) -> Option<Option<u32>> {
+    // Patterns compare text letter by letter, which isn't the same for a few letters.
+    if match_mode == 2 && matches!(needle, Value::Text(_)) {
+        return None;
+    }
+    let at = indexed_position(ctx, line, needle, false, search_mode < 0)?;
+    // Without an exact match, the next smaller or larger value is wanted.
+    (at.is_some() || !matches!(match_mode, -1 | 1)).then_some(at)
 }
 
 fn xlookup(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
@@ -2218,9 +2655,22 @@ fn xlookup(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     }
     let needle_res = ctx.eval(&args[0]);
     let lookup_res = ctx.eval(&args[1]);
-    let Some(values) = vector(ctx, &lookup_res) else { return bad_args() };
+    let line = settled_line(ctx, &lookup_res);
+    let early = if line.is_none() {
+        Some(vector(ctx, &lookup_res))
+    } else {
+        None
+    };
+    if let Some(None) = early {
+        return bad_args();
+    }
     let ret = ctx.eval(&args[2]);
-    let ret_arr = ctx.to_array(&ret);
+    let ret_area = ctx.settled(&ret);
+    let ret_arr = if ret_area.is_none() {
+        Some(ctx.to_array(&ret))
+    } else {
+        None
+    };
     let match_mode = match opt(args, 4) {
         Some(e) => num!(ctx, e) as i32,
         None => 0,
@@ -2229,10 +2679,50 @@ fn xlookup(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         Some(e) => num!(ctx, e) as i32,
         None => 1,
     };
-    let vertical = {
-        let a = ctx.to_array(&lookup_res);
-        a.cols == 1
+    let vertical = match line {
+        Some(line) => line.rect.cols() == 1,
+        None => ctx.to_array(&lookup_res).cols == 1,
     };
+    let single = if needle_res.dims() == (1, 1) {
+        Some(ctx.to_scalar(needle_res.clone()))
+    } else {
+        None
+    };
+    if let (Some(needle), Some(line), Some(area)) = (&single, line, ret_area)
+        && let Some(at) = indexed_x(ctx, line, needle, match_mode, search_mode)
+    {
+        let Some(i) = at else {
+            return match opt(args, 3) {
+                Some(e) => ctx.eval(e),
+                None => Res::err(ErrorKind::NA),
+            };
+        };
+        let Rect { r1, c1, r2, c2 } = area.rect;
+        let answer = if vertical {
+            if area.rect.rows() != line.rect.rows() {
+                return bad_args();
+            }
+            Rect::new(r1 + i, c1, r1 + i, c2)
+        } else {
+            if area.rect.cols() != line.rect.cols() {
+                return bad_args();
+            }
+            Rect::new(r1, c1 + i, r2, c1 + i)
+        };
+        let answer = ctx.to_array(&Res::R(Area {
+            tab: area.tab,
+            rect: answer,
+        }));
+        return if answer.data.len() == 1 {
+            Res::V(answer.data[0].clone())
+        } else {
+            Res::A(answer)
+        };
+    }
+    let Some(values) = early.unwrap_or_else(|| vector(ctx, &lookup_res)) else {
+        return bad_args();
+    };
+    let ret_arr = ret_arr.unwrap_or_else(|| ctx.to_array(&ret));
     let one = |ctx: &mut Ctx<'_>, needle: &Value| -> Res {
         if let Value::Error(e) = needle {
             return Res::err(*e);
@@ -2246,7 +2736,9 @@ fn xlookup(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
                     if ret_arr.cols == 1 {
                         Res::V(ret_arr.get(i as u32, 0).clone())
                     } else {
-                        let row: Vec<Value> = (0..ret_arr.cols).map(|c| ret_arr.get(i as u32, c).clone()).collect();
+                        let row: Vec<Value> = (0..ret_arr.cols)
+                            .map(|c| ret_arr.get(i as u32, c).clone())
+                            .collect();
                         Res::A(Arc::new(Array::row(row)))
                     }
                 } else {
@@ -2256,7 +2748,9 @@ fn xlookup(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
                     if ret_arr.rows == 1 {
                         Res::V(ret_arr.get(0, i as u32).clone())
                     } else {
-                        let col: Vec<Value> = (0..ret_arr.rows).map(|r| ret_arr.get(r, i as u32).clone()).collect();
+                        let col: Vec<Value> = (0..ret_arr.rows)
+                            .map(|r| ret_arr.get(r, i as u32).clone())
+                            .collect();
                         Res::A(Arc::new(Array::column(col)))
                     }
                 }
@@ -2267,8 +2761,7 @@ fn xlookup(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
             },
         }
     };
-    if needle_res.dims() == (1, 1) {
-        let needle = ctx.to_scalar(needle_res);
+    if let Some(needle) = single {
         return one(ctx, &needle);
     }
     // An array of lookups gives an array of answers.
@@ -2287,7 +2780,15 @@ fn xmatch(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     }
     let needle = ctx.scalar(&args[0]);
     let r = ctx.eval(&args[1]);
-    let Some(values) = vector(ctx, &r) else { return bad_args() };
+    let line = settled_line(ctx, &r);
+    let early = if line.is_none() {
+        Some(vector(ctx, &r))
+    } else {
+        None
+    };
+    if let Some(None) = early {
+        return bad_args();
+    }
     let match_mode = match opt(args, 2) {
         Some(e) => num!(ctx, e) as i32,
         None => 0,
@@ -2295,6 +2796,14 @@ fn xmatch(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     let search_mode = match opt(args, 3) {
         Some(e) => num!(ctx, e) as i32,
         None => 1,
+    };
+    if let Some(line) = line
+        && let Some(at) = indexed_x(ctx, line, &needle, match_mode, search_mode)
+    {
+        return at.map_or(Res::err(ErrorKind::NA), |i| Res::num((i + 1) as f64));
+    }
+    let Some(values) = early.unwrap_or_else(|| vector(ctx, &r)) else {
+        return bad_args();
     };
     match x_index(&values, &needle, match_mode, search_mode) {
         Some(i) => Res::num((i + 1) as f64),
@@ -2313,19 +2822,38 @@ fn lookup_fn(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         Some(e) => {
             let rr = ctx.eval(e);
             let res = ctx.to_array(&rr);
-            let keys = if arr.cols == 1 || arr.rows == 1 { arr.data.clone() } else { (0..arr.rows).map(|i| arr.get(i, 0).clone()).collect() };
+            let keys = if arr.cols == 1 || arr.rows == 1 {
+                arr.data.clone()
+            } else {
+                (0..arr.rows).map(|i| arr.get(i, 0).clone()).collect()
+            };
             (keys, res.data.clone())
         }
         None => {
             if arr.rows >= arr.cols {
-                ((0..arr.rows).map(|i| arr.get(i, 0).clone()).collect(), (0..arr.rows).map(|i| arr.get(i, arr.cols - 1).clone()).collect())
+                (
+                    (0..arr.rows).map(|i| arr.get(i, 0).clone()).collect(),
+                    (0..arr.rows)
+                        .map(|i| arr.get(i, arr.cols - 1).clone())
+                        .collect(),
+                )
             } else {
-                ((0..arr.cols).map(|i| arr.get(0, i).clone()).collect(), (0..arr.cols).map(|i| arr.get(arr.rows - 1, i).clone()).collect())
+                (
+                    (0..arr.cols).map(|i| arr.get(0, i).clone()).collect(),
+                    (0..arr.cols)
+                        .map(|i| arr.get(arr.rows - 1, i).clone())
+                        .collect(),
+                )
             }
         }
     };
     match approx_index(&keys, &needle) {
-        Some(i) => Res::V(results.get(i).cloned().unwrap_or(Value::Error(ErrorKind::NA))),
+        Some(i) => Res::V(
+            results
+                .get(i)
+                .cloned()
+                .unwrap_or(Value::Error(ErrorKind::NA)),
+        ),
         None => Res::err(ErrorKind::NA),
     }
 }
@@ -2355,17 +2883,36 @@ fn index(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     match r {
         Res::R(a) => {
             let rect = a.rect;
-            let (r1, r2) = if ri == 0 { (rect.r1, rect.r2) } else { (rect.r1 + ri as u32 - 1, rect.r1 + ri as u32 - 1) };
-            let (c1, c2) = if ci == 0 { (rect.c1, rect.c2) } else { (rect.c1 + ci as u32 - 1, rect.c1 + ci as u32 - 1) };
-            Res::R(Area { tab: a.tab, rect: Rect::new(r1, c1, r2, c2) })
+            let (r1, r2) = if ri == 0 {
+                (rect.r1, rect.r2)
+            } else {
+                (rect.r1 + ri as u32 - 1, rect.r1 + ri as u32 - 1)
+            };
+            let (c1, c2) = if ci == 0 {
+                (rect.c1, rect.c2)
+            } else {
+                (rect.c1 + ci as u32 - 1, rect.c1 + ci as u32 - 1)
+            };
+            Res::R(Area {
+                tab: a.tab,
+                rect: Rect::new(r1, c1, r2, c2),
+            })
         }
         other => {
             let arr = ctx.to_array(&other);
             match (ri, ci) {
                 (0, 0) => Res::A(arr),
-                (0, c) => Res::A(Arc::new(Array::column((0..arr.rows).map(|r| arr.get(r, c as u32 - 1).clone()).collect()))),
+                (0, c) => Res::A(Arc::new(Array::column(
+                    (0..arr.rows)
+                        .map(|r| arr.get(r, c as u32 - 1).clone())
+                        .collect(),
+                ))),
                 (r, 0) if arr.cols == 1 => Res::V(arr.get(r as u32 - 1, 0).clone()),
-                (r, 0) => Res::A(Arc::new(Array::row((0..arr.cols).map(|c| arr.get(r as u32 - 1, c).clone()).collect()))),
+                (r, 0) => Res::A(Arc::new(Array::row(
+                    (0..arr.cols)
+                        .map(|c| arr.get(r as u32 - 1, c).clone())
+                        .collect(),
+                ))),
                 (r, c) => Res::V(arr.get(r as u32 - 1, c as u32 - 1).clone()),
             }
         }
@@ -2376,8 +2923,14 @@ fn row(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     match opt(args, 0) {
         None => Res::num((ctx.row + 1) as f64),
         Some(e) => match ctx.eval(e) {
-            Res::R(a) if a.rect.rows() == 1 || a.rect.r2 == MAX_ROWS - 1 => Res::num((a.rect.r1 + 1) as f64),
-            Res::R(a) => Res::A(Arc::new(Array::column((a.rect.r1..=a.rect.r2).map(|r| Value::Number((r + 1) as f64)).collect()))),
+            Res::R(a) if a.rect.rows() == 1 || a.rect.r2 == MAX_ROWS - 1 => {
+                Res::num((a.rect.r1 + 1) as f64)
+            }
+            Res::R(a) => Res::A(Arc::new(Array::column(
+                (a.rect.r1..=a.rect.r2)
+                    .map(|r| Value::Number((r + 1) as f64))
+                    .collect(),
+            ))),
             Res::V(Value::Error(e)) => Res::err(e),
             _ => bad_args(),
         },
@@ -2388,8 +2941,14 @@ fn column(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     match opt(args, 0) {
         None => Res::num((ctx.col + 1) as f64),
         Some(e) => match ctx.eval(e) {
-            Res::R(a) if a.rect.cols() == 1 || a.rect.c2 == MAX_COLS - 1 => Res::num((a.rect.c1 + 1) as f64),
-            Res::R(a) => Res::A(Arc::new(Array::row((a.rect.c1..=a.rect.c2).map(|c| Value::Number((c + 1) as f64)).collect()))),
+            Res::R(a) if a.rect.cols() == 1 || a.rect.c2 == MAX_COLS - 1 => {
+                Res::num((a.rect.c1 + 1) as f64)
+            }
+            Res::R(a) => Res::A(Arc::new(Array::row(
+                (a.rect.c1..=a.rect.c2)
+                    .map(|c| Value::Number((c + 1) as f64))
+                    .collect(),
+            ))),
             Res::V(Value::Error(e)) => Res::err(e),
             _ => bad_args(),
         },
@@ -2464,7 +3023,15 @@ fn offset(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if r1 < 0 || c1 < 0 || h < 1 || w < 1 || r1 + h > MAX_ROWS as i64 || c1 + w > MAX_COLS as i64 {
         return Res::err(ErrorKind::Ref);
     }
-    Res::R(Area { tab: base.tab, rect: Rect::new(r1 as u32, c1 as u32, (r1 + h - 1) as u32, (c1 + w - 1) as u32) })
+    Res::R(Area {
+        tab: base.tab,
+        rect: Rect::new(
+            r1 as u32,
+            c1 as u32,
+            (r1 + h - 1) as u32,
+            (c1 + w - 1) as u32,
+        ),
+    })
 }
 
 fn address(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
@@ -2501,8 +3068,16 @@ fn address(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     } else {
         format!(
             "R{}C{}",
-            if ar { (r as u32).to_string() } else { format!("[{}]", r as u32) },
-            if ac { (c as u32).to_string() } else { format!("[{}]", c as u32) }
+            if ar {
+                (r as u32).to_string()
+            } else {
+                format!("[{}]", r as u32)
+            },
+            if ac {
+                (c as u32).to_string()
+            } else {
+                format!("[{}]", c as u32)
+            }
         )
     };
     let full = match opt(args, 4) {
@@ -2579,7 +3154,9 @@ fn date_part(ctx: &mut Ctx<'_>, args: &[Expr], f: fn(f64) -> Option<f64>) -> R {
         return bad_args();
     }
     lift(ctx, &args[0], |v| match as_num(v) {
-        Ok(s) => f(s).map(Value::Number).unwrap_or(Value::Error(ErrorKind::Num)),
+        Ok(s) => f(s)
+            .map(Value::Number)
+            .unwrap_or(Value::Error(ErrorKind::Num)),
         Err(e) => Value::Error(e),
     })
 }
@@ -2597,15 +3174,21 @@ fn day(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
 }
 
 fn hour(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    date_part(ctx, args, |s| (s >= 0.0).then(|| dates::hms_from_serial(s).0 as f64))
+    date_part(ctx, args, |s| {
+        (s >= 0.0).then(|| dates::hms_from_serial(s).0 as f64)
+    })
 }
 
 fn minute(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    date_part(ctx, args, |s| (s >= 0.0).then(|| dates::hms_from_serial(s).1 as f64))
+    date_part(ctx, args, |s| {
+        (s >= 0.0).then(|| dates::hms_from_serial(s).1 as f64)
+    })
 }
 
 fn second(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
-    date_part(ctx, args, |s| (s >= 0.0).then(|| dates::hms_from_serial(s).2 as f64))
+    date_part(ctx, args, |s| {
+        (s >= 0.0).then(|| dates::hms_from_serial(s).2 as f64)
+    })
 }
 
 fn weekday(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
@@ -2678,7 +3261,9 @@ fn datedif(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if a > b {
         return Res::err(ErrorKind::Num);
     }
-    let (Some((y1, m1, d1)), Some((y2, m2, d2))) = (dates::ymd_from_serial(a), dates::ymd_from_serial(b)) else {
+    let (Some((y1, m1, d1)), Some((y2, m2, d2))) =
+        (dates::ymd_from_serial(a), dates::ymd_from_serial(b))
+    else {
         return Res::err(ErrorKind::Num);
     };
     let months = (y2 - y1) * 12 + m2 as i64 - m1 as i64 - if d2 < d1 { 1 } else { 0 };
@@ -2742,7 +3327,8 @@ fn timevalue(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
 fn holiday_set(ctx: &mut Ctx<'_>, e: Option<&Expr>) -> Result<Vec<f64>, ErrorKind> {
     match e {
         None => Ok(Vec::new()),
-        Some(e) => numbers(ctx, std::slice::from_ref(e), Agg::Numbers).map(|v| v.into_iter().map(f64::trunc).collect()),
+        Some(e) => numbers(ctx, std::slice::from_ref(e), Agg::Numbers)
+            .map(|v| v.into_iter().map(f64::trunc).collect()),
     }
 }
 
@@ -2813,7 +3399,9 @@ fn weeknum(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if kind == 21 {
         return isoweeknum(ctx, &args[..1]);
     }
-    let Some((y, _, _)) = dates::ymd_from_serial(s) else { return Res::err(ErrorKind::Num) };
+    let Some((y, _, _)) = dates::ymd_from_serial(s) else {
+        return Res::err(ErrorKind::Num);
+    };
     let jan1 = dates::serial_from_ymd(y, 1, 1).unwrap_or(s);
     let start_dow = match kind {
         1 | 17 => 0,
@@ -2838,7 +3426,9 @@ fn isoweeknum(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     // ISO weeks start on Monday; week 1 holds the year's first Thursday.
     let wd = (dates::weekday_from_serial(s) as i64 + 6) % 7; // 0 = Monday
     let thursday = s - wd as f64 + 3.0;
-    let Some((ty, _, _)) = dates::ymd_from_serial(thursday) else { return Res::err(ErrorKind::Num) };
+    let Some((ty, _, _)) = dates::ymd_from_serial(thursday) else {
+        return Res::err(ErrorKind::Num);
+    };
     let jan1 = dates::serial_from_ymd(ty, 1, 1).unwrap_or(thursday);
     Res::num(((thursday - jan1) / 7.0).floor() + 1.0)
 }
@@ -2856,7 +3446,9 @@ fn yearfrac(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         Some(e) => num!(ctx, e) as i64,
         None => 0,
     };
-    let (Some((y1, m1, d1)), Some((y2, m2, d2))) = (dates::ymd_from_serial(a), dates::ymd_from_serial(b)) else {
+    let (Some((y1, m1, d1)), Some((y2, m2, d2))) =
+        (dates::ymd_from_serial(a), dates::ymd_from_serial(b))
+    else {
         return Res::err(ErrorKind::Num);
     };
     let r = match basis {
@@ -2873,7 +3465,13 @@ fn yearfrac(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         1 => {
             let years = (y2 - y1 + 1) as f64;
             let total: f64 = (y1..=y2)
-                .map(|y| if dates::days_in_month(y, 2) == 29 { 366.0 } else { 365.0 })
+                .map(|y| {
+                    if dates::days_in_month(y, 2) == 29 {
+                        366.0
+                    } else {
+                        365.0
+                    }
+                })
                 .sum();
             let avg = if y1 == y2 { total } else { total / years };
             (b - a) / avg
@@ -2915,7 +3513,9 @@ fn sequence(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         return Res::err(ErrorKind::Num);
     }
     let (r, c) = (rows as u32, cols as u32);
-    let data = (0..r * c).map(|i| Value::Number(start + step * i as f64)).collect();
+    let data = (0..r * c)
+        .map(|i| Value::Number(start + step * i as f64))
+        .collect();
     Res::A(Arc::new(Array::new(r, c, data)))
 }
 
@@ -2947,7 +3547,11 @@ fn randarray(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     let data = (0..n)
         .map(|_| {
             let r = ctx.grid.random();
-            Value::Number(if whole { (lo + (r * (hi - lo + 1.0)).floor()).min(hi) } else { lo + r * (hi - lo) })
+            Value::Number(if whole {
+                (lo + (r * (hi - lo + 1.0)).floor()).min(hi)
+            } else {
+                lo + r * (hi - lo)
+            })
         })
         .collect();
     Res::A(Arc::new(Array::new(rows as u32, cols as u32, data)))
@@ -2984,7 +3588,10 @@ fn filter(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         rows = kept;
         cols = arr.cols;
     } else if mask.rows == 1 && mask.cols == arr.cols {
-        let keep_cols: Vec<u32> = match (0..arr.cols).map(|c| keep(mask.get(0, c)).map(|k| (c, k))).collect::<Result<Vec<_>, _>>() {
+        let keep_cols: Vec<u32> = match (0..arr.cols)
+            .map(|c| keep(mask.get(0, c)).map(|k| (c, k)))
+            .collect::<Result<Vec<_>, _>>()
+        {
             Ok(v) => v.into_iter().filter(|(_, k)| *k).map(|(c, _)| c).collect(),
             Err(e) => return Res::err(e),
         };
@@ -3012,7 +3619,11 @@ fn sort_rows_by(arr: &Array, keys: &[(Arc<Array>, bool)], by_col: bool) -> Array
     let mut idx: Vec<u32> = (0..n).collect();
     idx.sort_by(|&a, &b| {
         for (k, asc) in keys {
-            let (va, vb) = if by_col { (k.get(0, a), k.get(0, b)) } else { (k.get(a, 0), k.get(b, 0)) };
+            let (va, vb) = if by_col {
+                (k.get(0, a), k.get(0, b))
+            } else {
+                (k.get(a, 0), k.get(b, 0))
+            };
             let o = va.sort_cmp(vb);
             let o = if *asc { o } else { o.reverse() };
             if o != Ordering::Equal {
@@ -3064,9 +3675,17 @@ fn sort(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         return bad_args();
     }
     let key: Arc<Array> = if by_col {
-        Arc::new(Array::row((0..arr.cols).map(|c| arr.get(index - 1, c).clone()).collect()))
+        Arc::new(Array::row(
+            (0..arr.cols)
+                .map(|c| arr.get(index - 1, c).clone())
+                .collect(),
+        ))
     } else {
-        Arc::new(Array::column((0..arr.rows).map(|r| arr.get(r, index - 1).clone()).collect()))
+        Arc::new(Array::column(
+            (0..arr.rows)
+                .map(|r| arr.get(r, index - 1).clone())
+                .collect(),
+        ))
     };
     Res::A(Arc::new(sort_rows_by(&arr, &[(key, order >= 0.0)], by_col)))
 }
@@ -3092,7 +3711,9 @@ fn sortby(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         keys.push((ka, asc));
         i += 2;
     }
-    let by_col = keys.first().is_some_and(|(k, _)| k.rows == 1 && arr.rows != 1 && k.cols == arr.cols);
+    let by_col = keys
+        .first()
+        .is_some_and(|(k, _)| k.rows == 1 && arr.rows != 1 && k.cols == arr.cols);
     Res::A(Arc::new(sort_rows_by(&arr, &keys, by_col)))
 }
 
@@ -3115,9 +3736,17 @@ fn unique(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     };
     let n = if by_col { arr.cols } else { arr.rows };
     let line = |i: u32| -> Vec<Value> {
-        if by_col { (0..arr.rows).map(|r| arr.get(r, i).clone()).collect() } else { (0..arr.cols).map(|c| arr.get(i, c).clone()).collect() }
+        if by_col {
+            (0..arr.rows).map(|r| arr.get(r, i).clone()).collect()
+        } else {
+            (0..arr.cols).map(|c| arr.get(i, c).clone()).collect()
+        }
     };
-    let same = |a: &[Value], b: &[Value]| a.iter().zip(b).all(|(x, y)| lookup_eq(x, y) || (x.is_empty() && y.is_empty()));
+    let same = |a: &[Value], b: &[Value]| {
+        a.iter()
+            .zip(b)
+            .all(|(x, y)| same_value(x, y) || (x.is_empty() && y.is_empty()))
+    };
     let lines: Vec<Vec<Value>> = (0..n).map(line).collect();
     let mut keep: Vec<usize> = Vec::new();
     for (i, l) in lines.iter().enumerate() {
@@ -3182,7 +3811,11 @@ fn stack(ctx: &mut Ctx<'_>, args: &[Expr], vertical: bool) -> R {
         for a in &arrays {
             for r in 0..a.rows {
                 for c in 0..cols {
-                    data.push(if c < a.cols { a.get(r, c).clone() } else { Value::Error(ErrorKind::NA) });
+                    data.push(if c < a.cols {
+                        a.get(r, c).clone()
+                    } else {
+                        Value::Error(ErrorKind::NA)
+                    });
                 }
             }
         }
@@ -3194,7 +3827,11 @@ fn stack(ctx: &mut Ctx<'_>, args: &[Expr], vertical: bool) -> R {
         for r in 0..rows {
             for a in &arrays {
                 for c in 0..a.cols {
-                    data.push(if r < a.rows { a.get(r, c).clone() } else { Value::Error(ErrorKind::NA) });
+                    data.push(if r < a.rows {
+                        a.get(r, c).clone()
+                    } else {
+                        Value::Error(ErrorKind::NA)
+                    });
                 }
             }
         }
@@ -3220,7 +3857,11 @@ fn slice(a: &Array, rows: std::ops::Range<u32>, cols: std::ops::Range<u32>) -> R
             data.push(a.get(r, c).clone());
         }
     }
-    Res::A(Arc::new(Array::new(rows.len() as u32, cols.len() as u32, data)))
+    Res::A(Arc::new(Array::new(
+        rows.len() as u32,
+        cols.len() as u32,
+        data,
+    )))
 }
 
 fn take_drop(ctx: &mut Ctx<'_>, args: &[Expr], take: bool) -> R {
@@ -3242,10 +3883,18 @@ fn take_drop(ctx: &mut Ctx<'_>, args: &[Expr], take: bool) -> R {
         match n {
             None => 0..len,
             Some(n) if take => {
-                if n >= 0 { 0..(n.min(len_i) as u32) } else { ((len_i + n).max(0) as u32)..len }
+                if n >= 0 {
+                    0..(n.min(len_i) as u32)
+                } else {
+                    ((len_i + n).max(0) as u32)..len
+                }
             }
             Some(n) => {
-                if n >= 0 { (n.min(len_i) as u32)..len } else { 0..((len_i + n).max(0) as u32) }
+                if n >= 0 {
+                    (n.min(len_i) as u32)..len
+                } else {
+                    0..((len_i + n).max(0) as u32)
+                }
             }
         }
     };
@@ -3355,7 +4004,11 @@ fn to_line(ctx: &mut Ctx<'_>, args: &[Expr], col: bool) -> R {
     if out.is_empty() {
         return Res::err(ErrorKind::Calc);
     }
-    Res::A(Arc::new(if col { Array::column(out) } else { Array::row(out) }))
+    Res::A(Arc::new(if col {
+        Array::column(out)
+    } else {
+        Array::row(out)
+    }))
 }
 
 fn tocol(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {

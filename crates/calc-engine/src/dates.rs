@@ -102,10 +102,28 @@ pub fn serial_from_unix(secs: f64) -> f64 {
 }
 
 pub const MONTHS: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
     "December",
 ];
-pub const WEEKDAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+pub const WEEKDAYS: [&str; 7] = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
 
 /// What a typed date or time looks like, so the cell gets a matching number format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,7 +159,10 @@ fn month_from_name(s: &str) -> Option<u32> {
     }
     MONTHS
         .iter()
-        .position(|m| m.to_ascii_lowercase().starts_with(&l) || (l.len() == 4 && l == "sept" && m.starts_with("Sep")))
+        .position(|m| {
+            m.to_ascii_lowercase().starts_with(&l)
+                || (l.len() == 4 && l == "sept" && m.starts_with("Sep"))
+        })
         .map(|i| i as u32 + 1)
 }
 
@@ -163,7 +184,11 @@ fn parse_time(t: &str) -> Option<(f64, bool)> {
     }
     let h: u32 = parts[0].parse().ok()?;
     let m: u32 = parts[1].parse().ok()?;
-    let s: f64 = if parts.len() == 3 { parts[2].parse().ok()? } else { 0.0 };
+    let s: f64 = if parts.len() == 3 {
+        parts[2].parse().ok()?
+    } else {
+        0.0
+    };
     if m >= 60 || s >= 60.0 {
         return None;
     }
@@ -176,16 +201,27 @@ fn parse_time(t: &str) -> Option<(f64, bool)> {
     if h >= 24 && pm.is_some() {
         return None;
     }
-    Some(((h as f64 * 3600.0 + m as f64 * 60.0 + s) / 86400.0, parts.len() == 3))
+    Some((
+        (h as f64 * 3600.0 + m as f64 * 60.0 + s) / 86400.0,
+        parts.len() == 3,
+    ))
 }
 
 fn parse_date(t: &str) -> Option<(f64, DateShape)> {
     let t = t.trim();
     // 2026-10-17 or 2026/10/17
     let iso: Vec<&str> = t.split(['-', '/']).collect();
-    if iso.len() == 3 && iso[0].len() == 4 && iso.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    if iso.len() == 3
+        && iso[0].len() == 4
+        && iso
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
     {
-        let (y, m, d) = (iso[0].parse().ok()?, iso[1].parse::<i64>().ok()?, iso[2].parse::<i64>().ok()?);
+        let (y, m, d) = (
+            iso[0].parse().ok()?,
+            iso[1].parse::<i64>().ok()?,
+            iso[2].parse::<i64>().ok()?,
+        );
         if (1..=12).contains(&m) && d >= 1 && d <= days_in_month(y, m as u32) as i64 {
             return Some((serial_from_ymd(y, m, d)?, DateShape::IsoDate));
         }
@@ -193,16 +229,28 @@ fn parse_date(t: &str) -> Option<(f64, DateShape)> {
     }
     // 10/17/2026 (month first, as Excel in en-US)
     let us: Vec<&str> = t.split('/').collect();
-    if us.len() == 3 && us.iter().all(|p| !p.is_empty() && p.len() <= 4 && p.bytes().all(|b| b.is_ascii_digit())) {
-        let (m, d, y) = (us[0].parse::<i64>().ok()?, us[1].parse::<i64>().ok()?, us[2].parse::<i64>().ok()?);
-        let y = if us[2].len() <= 2 { if y < 30 { 2000 + y } else { 1900 + y } } else { y };
+    if us.len() == 3
+        && us
+            .iter()
+            .all(|p| !p.is_empty() && p.len() <= 4 && p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        let (m, d, y) = (
+            us[0].parse::<i64>().ok()?,
+            us[1].parse::<i64>().ok()?,
+            us[2].parse::<i64>().ok()?,
+        );
+        let y = if us[2].len() <= 2 {
+            if y < 30 { 2000 + y } else { 1900 + y }
+        } else {
+            y
+        };
         if (1..=12).contains(&m) && d >= 1 && d <= days_in_month(y, m as u32) as i64 {
             return Some((serial_from_ymd(y, m, d)?, DateShape::UsDate));
         }
         return None;
     }
     // 17 Oct 2026, 17-Oct-2026, Oct 17 2026, Oct 17, 2026, October 17, 2026
-    let words: Vec<&str> = t.split(|c: char| c == ' ' || c == '-' || c == ',').filter(|w| !w.is_empty()).collect();
+    let words: Vec<&str> = t.split([' ', '-', ',']).filter(|w| !w.is_empty()).collect();
     if words.len() == 3 {
         let try_order = |d: &str, m: &str, y: &str| -> Option<f64> {
             let d: i64 = d.parse().ok()?;
@@ -216,7 +264,9 @@ fn parse_date(t: &str) -> Option<(f64, DateShape)> {
             }
             serial_from_ymd(y, m, d)
         };
-        if let Some(s) = try_order(words[0], words[1], words[2]).or_else(|| try_order(words[1], words[0], words[2])) {
+        if let Some(s) = try_order(words[0], words[1], words[2])
+            .or_else(|| try_order(words[1], words[0], words[2]))
+        {
             return Some((s, DateShape::NamedDate));
         }
     }
@@ -236,7 +286,11 @@ pub fn parse_date_time(t: &str) -> Option<(f64, DateShape)> {
     if t.contains(':')
         && let Some((time, _secs)) = parse_time(t)
     {
-        let shape = if t.matches(':').count() == 2 { DateShape::TimeSeconds } else { DateShape::Time };
+        let shape = if t.matches(':').count() == 2 {
+            DateShape::TimeSeconds
+        } else {
+            DateShape::Time
+        };
         return Some((time, shape));
     }
     // Date and time.
@@ -245,7 +299,10 @@ pub fn parse_date_time(t: &str) -> Option<(f64, DateShape)> {
     if let Some(i) = split {
         let (d, rest) = t2.split_at(i);
         let rest = &rest[1..];
-        if let (Some((ds, _)), Some((ts, _))) = (parse_date(d), parse_time(rest.split('.').next().unwrap_or(rest))) {
+        if let (Some((ds, _)), Some((ts, _))) = (
+            parse_date(d),
+            parse_time(rest.split('.').next().unwrap_or(rest)),
+        ) {
             return Some((ds + ts, DateShape::IsoDateTime));
         }
     }
@@ -282,7 +339,10 @@ mod tests {
         assert_eq!(parse_date_time("17 Oct 2026").map(|d| d.0), Some(46312.0));
         assert_eq!(parse_date_time("Oct 17, 2026").map(|d| d.0), Some(46312.0));
         assert_eq!(parse_date_time("12:00").map(|d| d.0), Some(0.5));
-        assert_eq!(parse_date_time("2:30 PM").map(|d| d.1), Some(DateShape::Time));
+        assert_eq!(
+            parse_date_time("2:30 PM").map(|d| d.1),
+            Some(DateShape::Time)
+        );
         assert!(parse_date_time("2026-10-17T12:00:00Z").is_some());
         assert!(parse_date_time("hello").is_none());
         assert!(parse_date_time("2026-02-30").is_none());

@@ -1,10 +1,19 @@
-# deploy: putting Calc's backend on a server
+# deploy: releases of Calc
 
-Last updated: 2026-12-26
+**Calc runs in the cluster.** Merging into `staging` tests everything and stores the image; merging `staging` into `main`
+puts that image live, then the website, then a new version of the `calc` command. How that works is in DEPLOYS.md of
+silicon-infrastructure. What the server needs is in [pod.yaml](pod.yaml), and how it runs in [pods](pods/README.md). What
+the command's packages are is in [packages.toml](packages.toml).
+
+Everything below is about the server Calc had before the cluster. Its files stay until that server is gone.
+
+## The server before the cluster
+
+Last updated: 2026-12-29
 
 The files that build a release of the backend and install it on Ubuntu 24.04 (ARM64) as a system service. The website is
-not part of it: it runs on Vercel ([web/PRODUCTION.md](../web/PRODUCTION.md)). Nothing here runs by itself: merging to
-`main` changes nothing on the server. Someone builds a release and runs the installer there.
+not part of it: it runs on Vercel ([web/PRODUCTION.md](../web/PRODUCTION.md)). Nothing here runs by itself: someone
+builds a release and runs the installer there.
 
 **Before you release, read [live/README.md](live/README.md).** Calc now shares a server with other apps, and some steps in
 this folder were written for a server of its own.
@@ -37,10 +46,10 @@ target host. That server keeps files on its own disk, so run one API process the
 ## Downloadable CLI releases
 
 The CLI has its own version in `crates/calc-cli/Cargo.toml`. A page or API deployment
-does not publish an Apps update. A push to a branch `build/cli-VERSION` builds and tries all four
-programs on GitHub (`.github/workflows/cli.yml`) and publishes nothing. Download the four artifacts
-into one folder with a subfolder for each target, and continue with packaging below. What people
-should know goes to `docs/releases/cli-VERSION.md`.
+does not publish an Apps update, a new version does: raise it, write what people should know into
+`docs/releases/cli-VERSION.md`, and merge. `.github/workflows/cli.yml` builds, tries and packs all four
+programs on `staging`, and they are published after the backend went live. A push to a branch
+`build/cli-VERSION` builds them to look at.
 
 To build on a Mac instead, after CLI/client tests pass, run
 `python3 scripts/build-cli-release.py --build --binaries-dir OUTPUT` on macOS with
