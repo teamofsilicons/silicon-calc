@@ -81,6 +81,12 @@ impl Runner {
                 ("HOME".into(), folder(&scratch.path)),
                 ("TMPDIR".into(), folder(&scratch.path.join("tmp"))),
                 ("TZ".into(), "UTC".into()),
+                // Else DuckDB looks in /proc for the memory it may use. The box for containers refuses that,
+                // and DuckDB then ends the whole process instead of saying so.
+                (
+                    "SLURM_MEM_PER_NODE".into(),
+                    format!("{}M", limits.memory_bytes >> 20),
+                ),
             ],
             scratch: &scratch.path,
             folder: scratch.folder.as_ref(),

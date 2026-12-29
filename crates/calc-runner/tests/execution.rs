@@ -107,6 +107,7 @@ fn a_broken_parquet_file_is_an_answer_and_not_a_crash() {
         )
         .unwrap_err();
     assert_eq!(error.kind, calc_runner::RunErrorKind::Failed, "{error:?}");
+    assert!(!format!("{error:?}").contains("terminate called"), "{error:?}");
 }
 fn workbook() -> Workbook {
     let imported = formats::import(
