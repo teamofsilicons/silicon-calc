@@ -121,6 +121,7 @@ def signing_in(t):
     left = token()
     t.call(left, "GET /v1/me")
     t.stand("POST /test/sign-out", {"token": left})
+    time.sleep(1)  # until every copy has heard of it
     for copy in range(len(t.copies)):
         t.call(left, "GET /v1/me", 401, "signed_out", copy=copy, case=SIGNED_OUT)
     t.call(None, f"GET /v1/me?access_token={ada.token}", 401, "signed_out")
@@ -701,6 +702,7 @@ def live(t, kind):
     token = t.stand("POST /test/tokens", {"uuid": ada.uuid})["token"]
     given = t.call(token, f"POST {line}/events/pass").json
     t.stand("POST /test/sign-out", {"token": token})
+    time.sleep(1)
     t.stream(None, f"{line}/events?pass={given['pass']}", headers=page, status=401)
 
 
@@ -1175,9 +1177,13 @@ def away(t):
     ada, bob = person(t, "Ada"), person(t, "Bob")
     line = new_line(t, ada, "sheet", "Away")
     try:
-        t.stand("POST /test/down", {"services": ["accounts"]})
         for copy in range(len(t.copies)):
-            t.call(ada, "GET /v1/me", 503, "unavailable", copy=copy, case=AWAY)
+            t.call(ada, "GET /v1/me", copy=copy)
+        t.stand("POST /test/down", {"services": ["accounts"]})
+        new = t.stand("POST /test/tokens", {"uuid": ada.uuid})["token"]
+        for copy in range(len(t.copies)):
+            t.call(ada, "GET /v1/me", copy=copy)  # each copy knows this sign-in already
+            t.call(new, "GET /v1/me", 503, "unavailable", copy=copy, case=AWAY)
             t.call(None, "GET /healthz", copy=copy)
             t.call(None, "GET /readyz", 200, copy=copy)
         t.stand("POST /test/down", {"services": ["organizations", "contacts", "ting"]})

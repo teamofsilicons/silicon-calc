@@ -13,7 +13,7 @@ use axum::{extract::FromRequestParts, http::request::Parts};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use crate::{error::ApiError, state::AppState};
+use crate::{error::ApiError, perms::SheetAccess, state::AppState};
 
 /// A signed-in account.
 #[derive(Clone)]
@@ -25,7 +25,12 @@ pub struct Caller {
     pub token: Arc<str>,
     pub(crate) directory: Arc<tokio::sync::OnceCell<serde_json::Value>>,
     pub(crate) organization: Arc<tokio::sync::OnceCell<crate::organizations::Context>>,
+    /// What the guard of this request found out, for the request's own first question about that sheet.
+    pub(crate) access: Arc<std::sync::Mutex<Option<(Instant, SheetAccess)>>>,
 }
+
+/// How long the guard's answer counts. Reading a large request can take longer: then it is asked again.
+const ACCESS_COUNTS: Duration = Duration::from_secs(2);
 
 impl std::fmt::Debug for Caller {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -45,6 +50,7 @@ impl Caller {
             token: Arc::from(token),
             directory: Default::default(),
             organization: Default::default(),
+            access: Default::default(),
         }
     }
 
@@ -52,12 +58,39 @@ impl Caller {
         Self {
             directory: Default::default(),
             organization: Default::default(),
+            access: Default::default(),
             ..self.clone()
         }
     }
 
+    pub(crate) fn keep_access(&self, access: SheetAccess) {
+        *self.access.lock().expect("access lock") = Some((Instant::now(), access));
+    }
+
+    /// Once only: a request that changes something reads what is true afterwards.
+    pub(crate) fn take_access(&self, sheet: &str) -> Option<SheetAccess> {
+        let (at, access) = self.access.lock().expect("access lock").take()?;
+        (access.sheet.id == sheet && at.elapsed() < ACCESS_COUNTS).then_some(access)
+    }
+
     pub fn is_silicon(&self) -> bool {
         self.kind == "silicon"
+    }
+}
+
+/// A signed-in account whose sign-in Accounts confirmed just now: for deleting forever, handing over and sharing.
+pub struct LiveCaller(pub Caller);
+
+impl FromRequestParts<AppState> for LiveCaller {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let caller = Caller::from_request_parts(parts, state).await?;
+        state.accounts.verify_live(&caller.token).await?;
+        Ok(Self(caller))
     }
 }
 

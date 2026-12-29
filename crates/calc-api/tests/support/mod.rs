@@ -55,6 +55,11 @@ struct MockState {
     known: Arc<Mutex<Known>>,
     key: Arc<SigningKey>,
     proofs: Arc<Mutex<Vec<Value>>>,
+    questions: Arc<std::sync::atomic::AtomicUsize>,
+    /// Who hears of sign-outs right now.
+    sign_outs: tokio::sync::broadcast::Sender<Uuid>,
+    /// Accounts is away: it answers no question.
+    away: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// The stand-in Silicon Accounts.
@@ -88,6 +93,9 @@ impl MockAccounts {
             known: Arc::default(),
             key: Arc::new(key),
             proofs: Arc::default(),
+            questions: Arc::default(),
+            sign_outs: tokio::sync::broadcast::channel(16).0,
+            away: Arc::default(),
         };
         let app = Router::new()
             .route("/.well-known/jwks.json", get(jwks))
@@ -96,6 +104,11 @@ impl MockAccounts {
             .route("/v1/accounts/{uuid}", get(by_uuid))
             .route("/v1/userinfo", get(userinfo))
             .route("/v1/oauth/introspect", axum::routing::post(introspect))
+            .route("/v1/events/stream", get(sign_outs))
+            .route(
+                "/v1/events/ack",
+                axum::routing::post(async || Json(json!({}))),
+            )
             .route("/v1/integrations/calc/me", get(org_context))
             .route("/v1/proofs/{kind}", axum::routing::post(issue_proof))
             .with_state(state.clone());
@@ -142,8 +155,13 @@ impl MockAccounts {
     pub fn mint_id_token(&self, uuid: Uuid) -> String {
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let header = json!({"alg":"EdDSA", "typ":"JWT", "kid":KID});
-        let claims = json!({"iss":ISSUER, "sub":uuid.to_string(), "aud":"calc", "exp":now+1800, "iat":now});
-        let input = format!("{}.{}", b64(header.to_string().as_bytes()), b64(claims.to_string().as_bytes()));
+        let claims =
+            json!({"iss":ISSUER, "sub":uuid.to_string(), "aud":"calc", "exp":now+1800, "iat":now});
+        let input = format!(
+            "{}.{}",
+            b64(header.to_string().as_bytes()),
+            b64(claims.to_string().as_bytes())
+        );
         let signature = self.state.key.sign(input.as_bytes());
         format!("{input}.{}", b64(&signature.to_bytes()))
     }
@@ -187,6 +205,36 @@ impl MockAccounts {
             .unwrap()
             .introspection
             .insert(uuid, response);
+    }
+
+    /// How often somebody asked whether a sign-in is active.
+    pub fn questions(&self) -> usize {
+        self.state
+            .questions
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Ends the sign-in and tells whoever listens, as Accounts does.
+    pub fn sign_out(&self, uuid: Uuid) {
+        self.set_introspection(uuid, json!({"active": false}));
+        let _ = self.state.sign_outs.send(uuid);
+    }
+
+    pub fn set_away(&self, away: bool) {
+        self.state
+            .away
+            .store(away, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Waits until the services started so far hear of sign-outs.
+    pub async fn heard_by(&self, listeners: usize) {
+        for _ in 0..200 {
+            if self.state.sign_outs.receiver_count() >= listeners {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("nobody listens for sign-outs");
     }
 
     pub fn proof_requests(&self) -> Vec<Value> {
@@ -233,10 +281,36 @@ async fn issue_proof(
     .into_response()
 }
 
+/// The feed of ended sign-ins, with the greeting for a receiver that Accounts doesn't know yet.
+async fn sign_outs(State(s): State<MockState>) -> axum::response::Response {
+    let ended = s.sign_outs.subscribe();
+    let first = "event: reset\ndata: {}\nid: 1\n\nevent: ready\ndata: {}\n\n".to_owned();
+    let frames = futures::stream::unfold(
+        (Some(first), ended, 1),
+        |(first, mut ended, id)| async move {
+            if let Some(first) = first {
+                return Some((Ok::<_, std::convert::Infallible>(first), (None, ended, id)));
+            }
+            let account = ended.recv().await.ok()?;
+            let frame = format!(
+                "event: signed_out\ndata: {{\"account_uuid\":\"{account}\"}}\nid: {}\n\n",
+                id + 1
+            );
+            Some((Ok(frame), (None, ended, id + 1)))
+        },
+    );
+    axum::body::Body::from_stream(frames).into_response()
+}
+
 async fn introspect(
     State(s): State<MockState>,
     axum::Form(form): axum::Form<HashMap<String, String>>,
-) -> Json<Value> {
+) -> axum::response::Response {
+    s.questions
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    if s.away.load(std::sync::atomic::Ordering::SeqCst) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     let db = s.known.lock().unwrap();
     let account = db
         .by_uuid
@@ -245,10 +319,12 @@ async fn introspect(
     Json(match account {
         Some(a) if db.introspection.contains_key(&a.uuid) => db.introspection[&a.uuid].clone(),
         Some(a) => {
-            json!({"active":true,"sub":a.uuid,"client_id":"calc","token_type":"access_token"})
+            json!({"active":true,"sub":a.uuid,"client_id":"calc","token_type":"access_token",
+                "exp":time::OffsetDateTime::now_utc().unix_timestamp() + 1800})
         }
         None => json!({"active":false}),
     })
+    .into_response()
 }
 
 async fn org_context(State(s): State<MockState>, headers: HeaderMap) -> Json<Value> {
@@ -266,9 +342,11 @@ async fn org_context(State(s): State<MockState>, headers: HeaderMap) -> Json<Val
 }
 
 async fn discovery() -> Json<Value> {
-    Json(json!({"issuer": ISSUER, "authorization_endpoint": format!("{ISSUER}/authorize"),
+    Json(
+        json!({"issuer": ISSUER, "authorization_endpoint": format!("{ISSUER}/authorize"),
         "token_endpoint": "https://backend.accounts.example/v1/oauth/token",
-        "jwks_uri": "https://backend.accounts.example/.well-known/jwks.json"}))
+        "jwks_uri": "https://backend.accounts.example/.well-known/jwks.json"}),
+    )
 }
 
 async fn jwks(State(s): State<MockState>) -> impl IntoResponse {
@@ -389,7 +467,9 @@ impl Harness {
             line_idle: Duration::from_secs(600),
             allow_http: true,
         };
-        calc_api::db::migrate(&cfg.database_url).await.expect("migrate");
+        calc_api::db::migrate(&cfg.database_url)
+            .await
+            .expect("migrate");
         Self::copy_of_service(accounts, cfg, true).await
     }
 
@@ -399,7 +479,11 @@ impl Harness {
         Self::copy_of_service(self.accounts.clone(), (*self.state.cfg).clone(), background).await
     }
 
-    async fn copy_of_service(accounts: MockAccounts, cfg: calc_api::config::Config, background: bool) -> Self {
+    async fn copy_of_service(
+        accounts: MockAccounts,
+        cfg: calc_api::config::Config,
+        background: bool,
+    ) -> Self {
         let blob_dir = cfg.blob_dir.clone();
         let state = calc_api::build_state(cfg).await.expect("state");
         if background {

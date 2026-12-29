@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use crate::{
     accounts::Account,
-    auth::Caller,
+    auth::{Caller, LiveCaller},
     db::rfc3339,
     error::{ApiError, ApiResult, JsonBody},
     folders, notify,
@@ -695,16 +695,14 @@ async fn invite(
     }
     tx.commit().await?;
     state.notify.wake();
-    if kind == Kind::Sheet {
-        crate::live::access_changed(&state, &id).await;
-    }
+    viewers_changed(&state, kind, &id).await;
     let item = self::item(&state, &caller, kind, &id).await?;
     Ok(Json(sharing_json(&state, &caller, &item).await?))
 }
 
 async fn sheet_invite(
     State(state): State<AppState>,
-    caller: Caller,
+    LiveCaller(caller): LiveCaller,
     Path(sheet): Path<String>,
     JsonBody(body): JsonBody<InviteBody>,
 ) -> ApiResult<Json<Value>> {
@@ -713,7 +711,7 @@ async fn sheet_invite(
 
 async fn folder_invite(
     State(state): State<AppState>,
-    caller: Caller,
+    LiveCaller(caller): LiveCaller,
     Path(folder): Path<String>,
     JsonBody(body): JsonBody<InviteBody>,
 ) -> ApiResult<Json<Value>> {
@@ -833,6 +831,14 @@ fn parse_member(account: &str) -> ApiResult<Uuid> {
             "Members are named by their account uuid, as GET …/sharing shows them.",
         )
     })
+}
+
+/// Whoever watches the sheet, or a sheet in the folder, checks again what they may see.
+async fn viewers_changed(state: &AppState, kind: Kind, id: &str) {
+    match kind {
+        Kind::Sheet => crate::live::access_changed(state, id).await,
+        Kind::Folder => crate::live::access_changed_in(state, id).await,
+    }
 }
 
 async fn direct_role(
@@ -960,16 +966,14 @@ async fn change(
         .bind(&tab_ids)
         .execute(&state.db)
         .await?;
-    if kind == Kind::Sheet {
-        crate::live::access_changed(&state, &id).await;
-    }
+    viewers_changed(&state, kind, &id).await;
     let item = self::item(&state, &caller, kind, &id).await?;
     Ok(Json(sharing_json(&state, &caller, &item).await?))
 }
 
 async fn sheet_change(
     State(state): State<AppState>,
-    caller: Caller,
+    LiveCaller(caller): LiveCaller,
     Path((sheet, account)): Path<(String, String)>,
     JsonBody(body): JsonBody<RoleBody>,
 ) -> ApiResult<Json<Value>> {
@@ -978,7 +982,7 @@ async fn sheet_change(
 
 async fn folder_change(
     State(state): State<AppState>,
-    caller: Caller,
+    LiveCaller(caller): LiveCaller,
     Path((folder, account)): Path<(String, String)>,
     JsonBody(body): JsonBody<RoleBody>,
 ) -> ApiResult<Json<Value>> {
@@ -1016,15 +1020,13 @@ async fn remove(
         .bind(account)
         .execute(&state.db)
         .await?;
-    if kind == Kind::Sheet {
-        crate::live::access_changed(&state, &id).await;
-    }
+    viewers_changed(&state, kind, &id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn sheet_remove(
     State(state): State<AppState>,
-    caller: Caller,
+    LiveCaller(caller): LiveCaller,
     Path((sheet, account)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
     remove(state, caller, Kind::Sheet, sheet, account).await
@@ -1032,7 +1034,7 @@ async fn sheet_remove(
 
 async fn folder_remove(
     State(state): State<AppState>,
-    caller: Caller,
+    LiveCaller(caller): LiveCaller,
     Path((folder, account)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
     remove(state, caller, Kind::Folder, folder, account).await
@@ -1072,7 +1074,7 @@ async fn uninvite(
 
 async fn sheet_uninvite(
     State(state): State<AppState>,
-    caller: Caller,
+    LiveCaller(caller): LiveCaller,
     Path((sheet, email)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
     uninvite(state, caller, Kind::Sheet, sheet, email).await
@@ -1080,7 +1082,7 @@ async fn sheet_uninvite(
 
 async fn folder_uninvite(
     State(state): State<AppState>,
-    caller: Caller,
+    LiveCaller(caller): LiveCaller,
     Path((folder, email)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
     uninvite(state, caller, Kind::Folder, folder, email).await
@@ -1101,7 +1103,7 @@ struct PublicBody {
 
 async fn sheet_public(
     State(state): State<AppState>,
-    caller: Caller,
+    LiveCaller(caller): LiveCaller,
     Path(sheet): Path<String>,
     JsonBody(body): JsonBody<PublicBody>,
 ) -> ApiResult<Json<Value>> {
@@ -1221,6 +1223,7 @@ async fn group_save(
         })?;
     sqlx::query("insert into group_shares(item_kind,item_id,principal,name,role) values($1,$2,$3,$4,$5) on conflict(item_kind,item_id,principal) do update set name=excluded.name, role=excluded.role")
         .bind(kind.as_str()).bind(id).bind(&grant.principal).bind(&target.name).bind(grant.role.as_str()).execute(&state.db).await?;
+    viewers_changed(state, kind, id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 async fn group_remove(
@@ -1237,6 +1240,7 @@ async fn group_remove(
         .bind(principal)
         .execute(&state.db)
         .await?;
+    viewers_changed(state, kind, id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1249,7 +1253,7 @@ async fn sheet_groups(
 }
 async fn sheet_group_save(
     State(state): State<AppState>,
-    caller: Caller,
+    LiveCaller(caller): LiveCaller,
     Path(id): Path<String>,
     JsonBody(grant): JsonBody<GroupGrant>,
 ) -> ApiResult<StatusCode> {
@@ -1257,7 +1261,7 @@ async fn sheet_group_save(
 }
 async fn sheet_group_remove(
     State(state): State<AppState>,
-    caller: Caller,
+    LiveCaller(caller): LiveCaller,
     Path(id): Path<String>,
     crate::error::QueryParams(key): crate::error::QueryParams<GroupKey>,
 ) -> ApiResult<StatusCode> {
@@ -1273,7 +1277,7 @@ async fn folder_groups(
 }
 async fn folder_group_save(
     State(state): State<AppState>,
-    caller: Caller,
+    LiveCaller(caller): LiveCaller,
     Path(id): Path<String>,
     JsonBody(grant): JsonBody<GroupGrant>,
 ) -> ApiResult<StatusCode> {
@@ -1281,7 +1285,7 @@ async fn folder_group_save(
 }
 async fn folder_group_remove(
     State(state): State<AppState>,
-    caller: Caller,
+    LiveCaller(caller): LiveCaller,
     Path(id): Path<String>,
     crate::error::QueryParams(key): crate::error::QueryParams<GroupKey>,
 ) -> ApiResult<StatusCode> {

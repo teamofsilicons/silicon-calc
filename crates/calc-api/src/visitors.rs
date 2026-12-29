@@ -145,6 +145,9 @@ pub async fn guard(
         ));
     }
     let access = perms::sheet_access(state, caller, parts[1]).await?;
+    if let Some(caller) = caller {
+        caller.keep_access(access.clone());
+    }
     crate::tab_scope::guard(&access, &parts[2..], method)?;
     if parts
         .get(2)
@@ -160,17 +163,6 @@ pub async fn guard(
         method == axum::http::Method::GET,
     )
     .await
-}
-
-/// Rechecked on live events so changing the public-link policy also closes existing streams.
-pub async fn live_access(
-    state: &AppState,
-    caller: Option<&Caller>,
-    id: &str,
-    headers: &HeaderMap,
-) -> ApiResult<()> {
-    let access = perms::sheet_access(state, caller, id).await?;
-    ensure(state, caller, &access.sheet, headers, false).await
 }
 
 pub fn router() -> Router<AppState> {

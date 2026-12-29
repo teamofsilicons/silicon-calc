@@ -12,7 +12,9 @@ use crate::{
     code::{self, LinePath},
     convert,
     error::{ApiError, ApiResult, JsonBody},
-    files, lines, passes::Opens, sheets,
+    files, lines,
+    passes::Opens,
+    sheets,
     state::AppState,
     turns::Turn,
 };
@@ -183,9 +185,17 @@ async fn create(
     }
     Ok(Json(answer(&state, job).await?))
 }
-async fn pass(State(state): State<AppState>, caller: Caller, Path(id): Path<Uuid>, OriginalUri(uri): OriginalUri, headers: HeaderMap) -> ApiResult<Json<Value>> {
+async fn pass(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
     owned(&state, &caller, id).await?;
-    Ok(Json(crate::passes::issue(&state, uri.path(), Opens::Parts, Some(&caller), &headers).await?))
+    Ok(Json(
+        crate::passes::issue(&state, uri.path(), Opens::Parts, Some(&caller), &headers).await?,
+    ))
 }
 async fn chunk(
     State(state): State<AppState>,
@@ -244,23 +254,37 @@ async fn chunk(
 }
 /// Whether access may come from a team or an organization. `validate_destination` has just looked.
 fn needs_sign_in(caller: &Caller) -> bool {
-    caller.organization.get().is_some_and(|ctx| !ctx.groups.is_empty())
+    caller
+        .organization
+        .get()
+        .is_some_and(|ctx| !ctx.groups.is_empty())
 }
 /// Keeps the owner's sign-in in this copy's memory for an import this copy was just given.
 async fn remember_sign_in(state: &AppState, id: Uuid, caller: &Caller) {
     if needs_sign_in(caller) {
-        state.import_sessions.lock().await.insert(id, caller.fresh());
+        state
+            .import_sessions
+            .lock()
+            .await
+            .insert(id, caller.fresh());
     }
 }
 /// The copy that had the sign-in for this import is gone, and here is its owner again.
 async fn adopt(state: &AppState, caller: &Caller, job: &Job) -> ApiResult<()> {
-    if !job.needs_sign_in || !matches!(job.state.as_str(), "queued" | "processing") || state.stopping.begun() {
+    if !job.needs_sign_in
+        || !matches!(job.state.as_str(), "queued" | "processing")
+        || state.stopping.begun()
+    {
         return Ok(());
     }
     let taken = sqlx::query("update import_jobs set sign_in_at=$2,sign_in_until=now()+make_interval(secs=>$3) where id=$1 and needs_sign_in and state in ('queued','processing') and (sign_in_until is null or sign_in_until<now())")
         .bind(job.id).bind(state.copy).bind(SIGN_IN_LASTS).execute(&state.db).await?;
     if taken.rows_affected() == 1 {
-        state.import_sessions.lock().await.insert(job.id, caller.fresh());
+        state
+            .import_sessions
+            .lock()
+            .await
+            .insert(job.id, caller.fresh());
         state.import_ready.notify_one();
     }
     Ok(())
@@ -331,7 +355,9 @@ async fn retry(
     let mut tx = state.db.begin().await?;
     let update = sqlx::query("update import_jobs set state='queued',error=null,attempts=0,next_attempt_at=now(),updated_at=now(),needs_sign_in=$2,sign_in_at=$3,sign_in_until=now()+make_interval(secs=>$4) where id=$1 and state='failed'")
         .bind(id).bind(needs_sign_in(&caller)).bind(state.copy).bind(SIGN_IN_LASTS).execute(&mut *tx).await?;
-    if update.rows_affected() > 0 { remember_sign_in(&state, id, &caller).await; }
+    if update.rows_affected() > 0 {
+        remember_sign_in(&state, id, &caller).await;
+    }
     tx.commit().await?;
     crate::live::import_ready(&state).await;
     Ok(Json(
@@ -393,7 +419,11 @@ pub fn spawn_worker(state: AppState) -> tokio::task::JoinHandle<()> {
 /// How long the worker may sleep when nothing is ready: until the next try of an import that failed, and never so long that
 /// this copy seems to have lost the sign-ins it holds.
 async fn next_look_in(state: &AppState) -> Duration {
-    let most = if state.import_sessions.lock().await.is_empty() { CHECK_EVERY } else { CHECK_EVERY / 3 };
+    let most = if state.import_sessions.lock().await.is_empty() {
+        CHECK_EVERY
+    } else {
+        CHECK_EVERY / 3
+    };
     let due: Result<Option<f64>, _> =
         sqlx::query_scalar("select extract(epoch from (min(next_attempt_at) - now()))::float8 from import_jobs where state in ('queued','processing') and next_attempt_at > now()")
             .fetch_one(&state.db)
@@ -436,14 +466,19 @@ async fn work_in_turn(state: &AppState) -> ApiResult<()> {
             }
             Err(error) => {
                 // Storage or another service that doesn't answer now, or a busy sheet: the import waits, however long it takes.
-                let waits = error.status == StatusCode::SERVICE_UNAVAILABLE || error.code == "changed_elsewhere";
+                let waits = error.status == StatusCode::SERVICE_UNAVAILABLE
+                    || error.code == "changed_elsewhere";
                 let again = waits || (error.status.is_server_error() && job.attempts < 5);
                 let mut tx = state.db.begin().await?;
                 let updated = sqlx::query("update import_jobs set state=$2,error=$3,attempts=attempts-$4,next_attempt_at=now()+interval '10 seconds',updated_at=now() where id=$1 and state='processing'")
                     .bind(job.id).bind(if again {"queued"}else{"failed"}).bind(json!({"message":error.message,"hint":error.hint})).bind(i32::from(waits)).execute(&mut *tx).await?;
-                if !again && updated.rows_affected() == 1 { crate::notify_sessions::enqueue_import(&mut tx, job.id).await?; }
+                if !again && updated.rows_affected() == 1 {
+                    crate::notify_sessions::enqueue_import(&mut tx, job.id).await?;
+                }
                 tx.commit().await?;
-                if !again { state.import_sessions.lock().await.remove(&job.id); }
+                if !again {
+                    state.import_sessions.lock().await.remove(&job.id);
+                }
             }
         }
     }
@@ -472,12 +507,16 @@ async fn process(state: &AppState, job: &Job) -> ApiResult<()> {
     let request: ImportRequest =
         serde_json::from_value(job.request.clone()).map_err(ApiError::internal)?;
     let session = state.import_sessions.lock().await.get(&job.id).cloned();
-    if let Some(ref caller) = session { state.accounts.verify(&caller.token).await?; }
+    if let Some(ref caller) = session {
+        state.accounts.verify(&caller.token).await?;
+    }
     let caller = session.unwrap_or_else(|| Caller {
         uuid: job.owner,
         id: job.caller_id.clone(),
         kind: job.caller_kind.clone(),
-        directory: Default::default(), organization: Default::default(),
+        directory: Default::default(),
+        organization: Default::default(),
+        access: Default::default(),
         token: Arc::from(""),
     });
     validate_destination(state, &caller, &request).await?;

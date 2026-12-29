@@ -269,7 +269,13 @@ impl Line {
 
     /// Waits until no other copy of the service is changing this line.
     async fn turn(&self) -> ApiResult<Turn> {
-        Turn::take(&self.app.db, &format!("line:{}", self.shared.line_id), PATIENCE).await?.ok_or_else(ApiError::changed_elsewhere)
+        Turn::take(
+            &self.app.db,
+            &format!("line:{}", self.shared.line_id),
+            PATIENCE,
+        )
+        .await?
+        .ok_or_else(ApiError::changed_elsewhere)
     }
 
     /// Applies what other copies of the service saved since, up to `head` at least, and tells the viewers here.
@@ -284,14 +290,18 @@ impl Line {
         while self.shared.version() < head {
             let after = self.shared.version();
             let page = store::ops_page(&self.app, &self.shared.line_id, after, None, 100).await?;
-            let complete = !page.is_empty() && page.iter().zip(after + 1..).all(|(op, seq)| op.seq == seq);
+            let complete =
+                !page.is_empty() && page.iter().zip(after + 1..).all(|(op, seq)| op.seq == seq);
             let last = after + page.len() as i64;
             let applied = if complete {
                 let guard = self.shared.state.clone().write_owned().await;
                 let replayed = blocking(move || {
                     let mut g = guard;
                     let ok = g.version == after
-                        && page.iter().all(|s| apply::replay(&mut g.wb, &s.op, s.staged, &s.author.to_string(), s.at).is_ok());
+                        && page.iter().all(|s| {
+                            apply::replay(&mut g.wb, &s.op, s.staged, &s.author.to_string(), s.at)
+                                .is_ok()
+                        });
                     g.version = last;
                     g.used.lock().expect("used lock").clear();
                     ok
@@ -311,7 +321,10 @@ impl Line {
             match events::replay_from_log(&self.app, &self.shared.line_id, from).await {
                 Ok(changes) => {
                     let now = self.shared.version();
-                    for change in changes.into_iter().filter(|c| c["version"].as_i64().is_some_and(|v| v <= now)) {
+                    for change in changes
+                        .into_iter()
+                        .filter(|c| c["version"].as_i64().is_some_and(|v| v <= now))
+                    {
                         self.shared.publish(LineEvent::Change(change));
                     }
                 }
@@ -371,14 +384,18 @@ impl Line {
             expected_scope,
         } = job;
         if let Some(expected_scope) = expected_scope {
-            let sheet = crate::perms::load_sheet(&self.app, &self.shared.sheet_id).await?
+            let sheet = crate::perms::load_sheet(&self.app, &self.shared.sheet_id)
+                .await?
                 .ok_or_else(|| ApiError::not_found("This sheet"))?;
             let groups = crate::organizations::groups(&self.app, session.as_ref()).await?;
-            let roles = crate::perms::sheet_roles(&self.app, Some(author), std::slice::from_ref(&sheet), groups).await?;
-            let can_edit = roles.get(&sheet.id).is_some_and(|(role, trash)| role.can_edit() && !trash);
-            let scope = crate::perms::tab_scope(&self.app, Some(author), &sheet, groups).await?;
+            let (role, in_trash, scope) =
+                crate::perms::standing(&self.app, Some(author), &sheet, groups).await?;
+            let can_edit = role.is_some_and(crate::perms::Role::can_edit) && !in_trash;
             if !can_edit || scope != expected_scope {
-                return Err(ApiError::not_allowed("Sharing changed before this edit was saved.", "Reload the sheet and try again."));
+                return Err(ApiError::not_allowed(
+                    "Sharing changed before this edit was saved.",
+                    "Reload the sheet and try again.",
+                ));
             }
         }
         let before = self.shared.version();
@@ -429,12 +446,19 @@ impl Line {
         let seq = before + 1;
         // Cells someone else changed after the version the caller was looking at.
         let overwrites = match base_version {
-            Some(b) if b < before && !info.candidates.is_empty() => {
-                store::overwrites(&self.app, &self.shared.line_id, b, before, author, &info.candidates).await.unwrap_or_else(|e| {
-                    tracing::warn!(error = %e.message, "finding overwritten cells failed");
-                    Vec::new()
-                })
-            }
+            Some(b) if b < before && !info.candidates.is_empty() => store::overwrites(
+                &self.app,
+                &self.shared.line_id,
+                b,
+                before,
+                author,
+                &info.candidates,
+            )
+            .await
+            .unwrap_or_else(|e| {
+                tracing::warn!(error = %e.message, "finding overwritten cells failed");
+                Vec::new()
+            }),
             _ => Vec::new(),
         };
         let meta = store::OpMeta {
@@ -448,7 +472,18 @@ impl Line {
             staged,
             overwrote: overwrites,
         };
-        if let Err(e) = store::persist(&self.app, &self.shared, &meta, op, inverse, &info, hook, turn).await {
+        if let Err(e) = store::persist(
+            &self.app,
+            &self.shared,
+            &meta,
+            op,
+            inverse,
+            &info,
+            hook,
+            turn,
+        )
+        .await
+        {
             // What is in memory is not what is saved. If it can't be loaded again, the line is not usable: it stays behind and
             // the next request tries once more.
             let error = match e {
@@ -464,11 +499,16 @@ impl Line {
             self.reload().await?;
             // The answer to a commit can get lost on its way. Then the change is there, and saying it failed would invite
             // the caller to make it twice.
-            if self.shared.version() < seq || !store::is_saved(&self.app, &self.shared.line_id, &meta).await? {
+            if self.shared.version() < seq
+                || !store::is_saved(&self.app, &self.shared.line_id, &meta).await?
+            {
                 return Err(error);
             }
         }
-        let store::OpMeta { overwrote: overwrites, .. } = meta;
+        let store::OpMeta {
+            overwrote: overwrites,
+            ..
+        } = meta;
         self.shared.version.fetch_max(seq, Ordering::SeqCst);
         crate::live::line_changed(&self.app, &self.shared.line_id, seq);
         self.app.notify.wake();
@@ -618,7 +658,9 @@ impl Line {
         client_id: Option<String>,
     ) -> ApiResult<ApplyOutcome> {
         let mut turn = self.turn().await?;
-        let res = self.undo_in_turn(author, redo, base_version, client_id, &mut turn).await;
+        let res = self
+            .undo_in_turn(author, redo, base_version, client_id, &mut turn)
+            .await;
         turn.end().await;
         res
     }
@@ -741,7 +783,12 @@ impl Line {
     /// Another copy of the service may have written a newer snapshot of this line.
     async fn see_snapshots(&mut self) -> ApiResult<()> {
         if self.shared.version() > self.last_snapshot {
-            let newest = store::snapshot_version_at_most(&self.app, &self.shared.line_id, self.shared.version()).await?;
+            let newest = store::snapshot_version_at_most(
+                &self.app,
+                &self.shared.line_id,
+                self.shared.version(),
+            )
+            .await?;
             self.last_snapshot = self.last_snapshot.max(newest.unwrap_or(0));
         }
         Ok(())

@@ -1,4 +1,5 @@
-//! Silicon Accounts: verifying access tokens (locally, against the JWKS), and turning uuids into the ids and names
+//! Silicon Accounts: verifying access tokens (against its keys here, and once with Accounts, which then says when a
+//! sign-in ends), and turning uuids into the ids and names
 //! people see (cached, with the app's credentials).
 
 use std::{
@@ -9,7 +10,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use silicon_accounts_client::{AccountKind, AccountsClient, Jwks};
+use silicon_accounts_client::{AccountKind, AccountsClient, Jwks, TokenChecker};
 use tokio::sync::{Mutex, OnceCell, RwLock};
 use uuid::Uuid;
 
@@ -51,6 +52,7 @@ struct Jw {
 #[derive(Clone)]
 pub struct Accounts {
     client: Arc<AccountsClient>,
+    checker: TokenChecker,
     app_id: String,
     app_secret: Arc<str>,
     issuer: Arc<OnceCell<String>>,
@@ -88,6 +90,7 @@ impl Accounts {
             .timeout(Duration::from_secs(15))
             .build()?;
         Ok(Self {
+            checker: TokenChecker::new(client.clone(), app_id, app_secret),
             client: Arc::new(client),
             app_id: app_id.to_owned(),
             app_secret: Arc::from(app_secret),
@@ -160,11 +163,18 @@ impl Accounts {
         Ok(fresh)
     }
 
-    /// Checks an access token: signature, expiry, audience (`calc`) and issuer.
+    /// Checks an access token: signature, expiry, audience (`calc`), issuer, and that its sign-in hasn't ended. Accounts is
+    /// asked about a token once and says when the sign-in ends, normally within a second and at most 3 minutes later.
     pub async fn verify(&self, token: &str) -> ApiResult<TokenAccount> {
-        let app = self
-            .client
-            .as_app(self.app_id.clone(), self.app_secret.to_string());
+        self.check(token, false).await
+    }
+
+    /// The same, but asks Accounts now: for what can't be taken back, and for giving others access.
+    pub async fn verify_live(&self, token: &str) -> ApiResult<TokenAccount> {
+        self.check(token, true).await
+    }
+
+    async fn check(&self, token: &str, now: bool) -> ApiResult<TokenAccount> {
         let mut jwks = self.jwks(false).await?;
         let mut options = silicon_accounts_client::VerifyOptions::for_app(&self.app_id)
             .with_issuer(self.issuer().await?);
@@ -178,7 +188,12 @@ impl Accounts {
                     .map_err(|_| ApiError::signed_out())?
             }
         };
-        let live = app.introspect(token).await.map_err(|_| {
+        let live = if now {
+            self.checker.check_live(token).await
+        } else {
+            self.checker.check(token).await
+        };
+        let live = live.map_err(|_| {
             ApiError::unavailable(
                 "Silicon Accounts could not check this sign-in.",
                 "Retry when Accounts is available.",

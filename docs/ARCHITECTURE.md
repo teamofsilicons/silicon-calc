@@ -128,7 +128,9 @@ unsuitable for an exposed or unattended service. See [`runner/README.md`](../run
 
 ## Accounts, sharing, Ting
 
-- Every request carries a Silicon Accounts access token (`aud` = `calc`), verified locally against the JWKS.
+- Every request carries a Silicon Accounts access token (`aud` = `calc`), verified here against the JWKS.
+  Accounts is asked once whether its sign-in is active, and then says when it ends (`TokenChecker`). Before deleting
+  forever, a transfer or a change of sharing it is asked again.
   Accounts are stored by uuid and shown by their current `c:`/`si:` id, looked up with the app's credentials.
 - The CLI signs Carbons in with the device flow and Silicons with an SLT exchanged as a public client, and keeps
   its session in `~/.calc/session.json`.

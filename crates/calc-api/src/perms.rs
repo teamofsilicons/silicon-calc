@@ -396,6 +396,9 @@ pub async fn sheet_access(
     caller: Option<&Caller>,
     sheet_id: &str,
 ) -> ApiResult<SheetAccess> {
+    if let Some(known) = caller.and_then(|c| c.take_access(sheet_id)) {
+        return Ok(known);
+    }
     let me = caller.map(|c| c.uuid);
     let denied = || {
         if me.is_some() {
@@ -412,11 +415,10 @@ pub async fn sheet_access(
     } else {
         crate::organizations::groups(state, caller).await?
     };
-    let mut roles = sheet_roles(state, me, std::slice::from_ref(&sheet), groups).await?;
-    let Some((role, in_trash)) = roles.remove(&sheet.id) else {
+    let (role, in_trash, tab_ids) = standing(state, me, &sheet, groups).await?;
+    let Some(role) = role else {
         return Err(denied());
     };
-    let tab_ids = tab_scope(state, me, &sheet, groups).await?;
     Ok(SheetAccess {
         sheet,
         role,
@@ -425,43 +427,61 @@ pub async fn sheet_access(
     })
 }
 
+/// `me`'s role on one sheet, whether the sheet is in the trash, and the tabs `me` is limited to.
+///
 /// An explicit direct scope is a ceiling even when a folder or public link also grants access.
 /// Without a direct membership, folder members see all tabs; link-only readers use the link scope.
+pub(crate) async fn standing(
+    state: &AppState,
+    me: Option<Uuid>,
+    sheet: &SheetRow,
+    groups: &[String],
+) -> ApiResult<(Option<Role>, bool, Option<Vec<u32>>)> {
+    let chain = match sheet.folder_id {
+        Some(_) => sheet_chains(state, me, std::slice::from_ref(&sheet.id), groups)
+            .await?
+            .remove(&sheet.id)
+            .unwrap_or_default(),
+        None => Chain::default(),
+    };
+    let owner = me == Some(sheet.owner);
+    // (invited themselves, role, tabs)
+    let direct: Vec<(bool, String, Option<Vec<i64>>)> = match me {
+        Some(me) if !owner => {
+            sqlx::query_as(
+                "select true, role, tab_ids from members where item_kind = 'sheet' and item_id = $1 and account = $2
+                 union all
+                 select false, role, null from group_shares where item_kind = 'sheet' and item_id = $1 and principal = any($3)",
+            )
+            .bind(&sheet.id)
+            .bind(me)
+            .bind(groups)
+            .fetch_all(&state.db)
+            .await?
+        }
+        _ => Vec::new(),
+    };
+    let best = direct.iter().filter_map(|d| Role::parse(&d.1)).max();
+    let (role, in_trash) = decide_sheet(sheet, me, best, &chain);
+    let tabs = |ids: &Vec<i64>| ids.iter().filter_map(|v| u32::try_from(*v).ok()).collect();
+    let scope = if let Some((_, _, ids)) = direct.iter().find(|d| d.0) {
+        ids.as_ref().map(tabs)
+    } else if owner || !direct.is_empty() || (me.is_some() && chain.role.is_some()) {
+        None
+    } else {
+        sheet.public_tab_ids.as_ref().map(tabs)
+    };
+    Ok((role, in_trash, scope))
+}
+
+/// The tabs `me` is limited to: see `standing`.
 pub async fn tab_scope(
     state: &AppState,
     me: Option<Uuid>,
     sheet: &SheetRow,
     groups: &[String],
 ) -> ApiResult<Option<Vec<u32>>> {
-    if me == Some(sheet.owner) {
-        return Ok(None);
-    }
-    if let Some(me) = me {
-        let direct: Option<(Option<Vec<i64>>,)> = sqlx::query_as(
-            "select tab_ids from members where item_kind='sheet' and item_id=$1 and account=$2",
-        )
-        .bind(&sheet.id)
-        .bind(me)
-        .fetch_optional(&state.db)
-        .await?;
-        if let Some((tabs,)) = direct {
-            return Ok(tabs.map(|ids| {
-                ids.into_iter()
-                    .filter_map(|v| u32::try_from(v).ok())
-                    .collect()
-            }));
-        }
-        if !groups.is_empty() && sqlx::query_scalar::<_, bool>("select exists(select 1 from group_shares where item_kind='sheet' and item_id=$1 and principal=any($2))")
-            .bind(&sheet.id).bind(groups).fetch_one(&state.db).await? { return Ok(None); }
-        let chain = sheet_chains(state, Some(me), std::slice::from_ref(&sheet.id), groups).await?;
-        if chain.get(&sheet.id).is_some_and(|c| c.role.is_some()) {
-            return Ok(None);
-        }
-    }
-    Ok(sheet
-        .public_tab_ids
-        .as_ref()
-        .map(|ids| ids.iter().filter_map(|v| u32::try_from(*v).ok()).collect()))
+    Ok(standing(state, me, sheet, groups).await?.2)
 }
 
 pub async fn can_read_tab(
