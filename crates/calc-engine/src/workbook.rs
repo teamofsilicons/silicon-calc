@@ -926,6 +926,7 @@ impl Workbook {
             }
             return;
         }
+        let mut moved: Vec<(TabId, Expr, Vec<(RowId, ColId)>)> = Vec::new();
         for gid in gids {
             let Some(g) = self.groups.get(gid) else {
                 continue;
@@ -967,10 +968,16 @@ impl Workbook {
             if unchanged {
                 continue;
             }
-            for (_, (new_expr, cells)) in by_new {
-                for (rid, cid) in cells {
-                    self.regroup(gtab, rid, cid, new_expr.clone());
-                }
+            moved.extend(
+                by_new
+                    .into_values()
+                    .map(|(new_expr, cells)| (gtab, new_expr, cells)),
+            );
+        }
+        // Only now: a formula that joined the group of another one before that group's turn would be rewritten twice.
+        for (gtab, new_expr, cells) in moved {
+            for (rid, cid) in cells {
+                self.regroup(gtab, rid, cid, new_expr.clone());
             }
         }
         let gids: Vec<GroupId> = self.groups.ids().collect();
