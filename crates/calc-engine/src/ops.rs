@@ -35,6 +35,15 @@ pub struct FormulaAt {
     pub col: u32,
 }
 
+/// Whether an operation changes the contents and looks of cells and nothing else.
+fn writes_cells(op: &Op) -> bool {
+    match op {
+        Op::Extend { .. } | Op::SetCells { .. } => true,
+        Op::Batch { ops } => ops.iter().all(writes_cells),
+        _ => false,
+    }
+}
+
 /// What to write into one cell. Fields are applied in this order: `clear`, then `input` / `formula` / `value`
 /// (the first present), then `style`, then `style_patch`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -615,12 +624,13 @@ impl Workbook {
             out.recalc.evaluated += changed.evaluated;
         }
         self.javascript.lock().unwrap().prune();
-        out.changes.tabs_reload.extend(
-            self.tabs
-                .iter()
-                .filter(|t| !t.format_rules.is_empty())
-                .map(|t| t.id),
-        );
+        let ruled = if writes_cells(op) {
+            self.tabs_with_other_colours(&changes, &out.recalc)
+        } else {
+            let ruled = self.tabs.iter().filter(|t| !t.format_rules.is_empty());
+            ruled.map(|t| t.id).collect()
+        };
+        out.changes.tabs_reload.extend(ruled);
         out.changes.cells = changes;
         out.changes.tabs_reload.sort_unstable();
         out.changes.tabs_reload.dedup();

@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     addr::{CellPos, MAX_COLS, MAX_ROWS, Rect},
+    conditional::Kind,
     formula::{
         ast::{Coord, Expr, TabId},
         eval::{Area, Array, Ctx, Grid, Key, LookupCache, Res},
@@ -1244,6 +1245,71 @@ fn rewrite_expr(
             _ => None,
         }
     })
+}
+
+impl Workbook {
+    /// The tabs where a change of these cells may colour others that didn't change: those of a colour scale, whose lowest
+    /// and highest value count for all, and those of a rule with a formula that reads a changed cell. What a rule says about
+    /// a cell's own value goes along with that cell.
+    pub(crate) fn tabs_with_other_colours(
+        &self,
+        written: &[(TabId, Rect)],
+        recalc: &Recalc,
+    ) -> Vec<TabId> {
+        let ruled = self.tabs.iter().filter(|t| !t.format_rules.is_empty());
+        let ruled: Vec<&Tab> = ruled.collect();
+        if ruled.is_empty() {
+            return Vec::new();
+        }
+        let cell = |&(t, r, c): &(TabId, u32, u32)| (t, Rect::new(r, c, r, c));
+        let all = Rect::new(0, 0, MAX_ROWS - 1, MAX_COLS - 1);
+        let mut changed = written.to_vec();
+        changed.extend(recalc.cells.iter().map(cell));
+        changed.extend(recalc.overflow.iter().map(|&t| (t, all)));
+        let changed = joined(changed);
+        let affected = |tab: &Tab| {
+            tab.format_rules.iter().any(|rule| {
+                let Some(area) = tab.pos_rect(&rule.area) else {
+                    return false;
+                };
+                match &rule.kind {
+                    Kind::Alternating { .. } => false,
+                    Kind::Scale { .. } => changed
+                        .iter()
+                        .any(|(t, r)| *t == tab.id && r.intersects(&area)),
+                    Kind::Condition {
+                        condition, value, ..
+                    } => condition == "formula" && self.reads_any(value, tab.id, area, &changed),
+                }
+            })
+        };
+        ruled
+            .into_iter()
+            .filter(|t| affected(t))
+            .map(|t| t.id)
+            .collect()
+    }
+
+    /// Whether a formula written for the first cell of `area`, and moved along over it, reads any of these cells.
+    fn reads_any(&self, text: &str, tab: TabId, area: Rect, changed: &[(TabId, Rect)]) -> bool {
+        let text = text.trim().trim_start_matches('=');
+        let Ok(expr) = parse_formula(text, area.r1, area.c1, &self.names()) else {
+            return false;
+        };
+        let mut unclear = expr.is_volatile();
+        expr.walk(&mut |e| unclear |= matches!(e, Expr::Name(_)));
+        let within = |span: Option<(i64, i64)>, from: u32, to: u32| {
+            span.is_some_and(|(lo, hi)| lo <= to as i64 && hi >= from as i64)
+        };
+        unclear
+            || patterns_of(&expr).iter().any(|p| {
+                changed.iter().any(|(t, r)| {
+                    *t == p.tab.unwrap_or(tab)
+                        && within(member_interval(p.rows, r.r1, r.r2), area.r1, area.r2)
+                        && within(member_interval(p.cols, r.c1, r.c2), area.c1, area.c2)
+                })
+            })
+    }
 }
 
 /// The same cells in fewer rectangles: those of the same columns that touch or overlap become one.
