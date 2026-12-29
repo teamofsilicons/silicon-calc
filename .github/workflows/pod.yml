@@ -1,4 +1,4 @@
-# The Rust tests, on ARM as in production: for every pull request and every push to main. Nothing is uploaded.
+# The Rust tests, on ARM as in production: for every pull request and every push to staging. Nothing is uploaded.
 # The image and its tests with two copies: backend.yml. Here only by hand, with a single copy as well.
 name: Pod
 
@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request ends its older run. On main every commit is tested.
+# A new push to a pull request ends its older run. On staging every commit is tested.
 concurrency:
   group: pod-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -82,12 +82,11 @@ jobs:
           cargo test --workspace --locked --no-fail-fast 2>&1 | tee tests.log
           # The converters once more, in the box they get in a pod. With --workspace too, or cargo builds everything again.
           CALC_CODE_SANDBOX=landlock cargo test --workspace --test execution --locked --no-fail-fast 2>&1 | tee -a tests.log
-      # Only what clippy calls an error fails. Its other remarks (138 on 26 December) are in the log.
       - name: Lint
         if: steps.changed.outputs.backend == 'true'
         run: |
           set -o pipefail
-          cargo clippy --workspace --all-targets --locked 2>&1 | tee lint.log
+          cargo clippy --workspace --all-targets --locked -- -D warnings 2>&1 | tee lint.log
       - name: What failed
         if: failure()
         run: |

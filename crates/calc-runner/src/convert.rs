@@ -1,6 +1,6 @@
 use crate::{
     RunError, RunOutput, Runner, SheetSource,
-    duck::{Duck, Settings, quote_literal},
+    duck::{Duck, Settings},
     script,
 };
 use calc_engine::{
@@ -45,21 +45,7 @@ impl Runner {
         let input = scratch.path.join(format!("input.{}", format.extension()));
         std::fs::write(&input, bytes)?;
         if format == Format::Parquet {
-            let db = Duck::open(&Settings {
-                files: true,
-                threads: self.cfg.limits.threads,
-                memory_bytes: self.cfg.limits.memory_bytes,
-                spill_dir: &scratch.path.join("tmp"),
-            })?;
-            let (columns, row_count) = db.query(
-                &format!(
-                    "SELECT * FROM read_parquet({})",
-                    quote_literal(&input.to_string_lossy())
-                ),
-                None,
-                self.cfg.limits.result_cells,
-                self.cfg.limits.timeout,
-            )?;
+            let (columns, row_count) = self.parquet(&scratch)?;
             let output = RunOutput {
                 columns,
                 row_count,

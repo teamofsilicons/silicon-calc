@@ -49,8 +49,14 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/sheets/{sheet}/comments", get(list_main).post(create_main))
-        .route("/sheets/{sheet}/copies/{copy}/comments", get(list_copy).post(create_copy))
-        .route("/comments/{id}", get(get_thread).patch(edit_comment).delete(delete_comment))
+        .route(
+            "/sheets/{sheet}/copies/{copy}/comments",
+            get(list_copy).post(create_copy),
+        )
+        .route(
+            "/comments/{id}",
+            get(get_thread).patch(edit_comment).delete(delete_comment),
+        )
         .route("/comments/{id}/replies", post(reply))
         .route("/comments/{id}/resolve", post(resolve))
         .route("/comments/{id}/reopen", post(reopen))
@@ -84,10 +90,16 @@ enum TabRef {
 
 impl TabRef {
     fn from_json(v: Option<&Value>) -> ApiResult<Self> {
-        let bad = || ApiError::invalid_field("tab", "Name the tab by its id (1) or its name (\"Sales\").");
+        let bad = || {
+            ApiError::invalid_field("tab", "Name the tab by its id (1) or its name (\"Sales\").")
+        };
         match v {
             None | Some(Value::Null) => Ok(Self::First),
-            Some(Value::Number(n)) => n.as_u64().and_then(|n| u32::try_from(n).ok()).map(Self::Id).ok_or_else(bad),
+            Some(Value::Number(n)) => n
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .map(Self::Id)
+                .ok_or_else(bad),
             Some(Value::String(s)) if !s.trim().is_empty() => Ok(Self::Name(s.trim().to_owned())),
             _ => Err(bad()),
         }
@@ -106,7 +118,9 @@ fn find_tab<'a>(wb: &'a Workbook, r: &TabRef) -> ApiResult<&'a Tab> {
     let found = match r {
         TabRef::First => wb.tabs.first(),
         TabRef::Id(id) => wb.tab(*id),
-        TabRef::Name(n) => wb.tab_by_name(n).or_else(|| n.parse::<u32>().ok().and_then(|id| wb.tab(id))),
+        TabRef::Name(n) => wb
+            .tab_by_name(n)
+            .or_else(|| n.parse::<u32>().ok().and_then(|id| wb.tab(id))),
     };
     found.ok_or_else(|| {
         ApiError::new(
@@ -130,7 +144,9 @@ enum Target {
 impl Target {
     /// `B7`, `A1:C9`, `B:D`, `3:5`, or nothing (the whole tab). A tab name in front (`Sales!B7`) comes back too.
     fn parse(text: Option<&str>) -> ApiResult<(Option<String>, Self)> {
-        let Some(t) = text.map(str::trim).filter(|t| !t.is_empty()) else { return Ok((None, Self::Tab)) };
+        let Some(t) = text.map(str::trim).filter(|t| !t.is_empty()) else {
+            return Ok((None, Self::Tab));
+        };
         let bad = || {
             ApiError::invalid_field(
                 "range",
@@ -149,7 +165,10 @@ impl Target {
         let letters = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphabetic());
         let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
         let target = if letters(&a) && letters(&b) {
-            let (c1, c2) = (col_index(&a).ok_or_else(bad)?, col_index(&b).ok_or_else(bad)?);
+            let (c1, c2) = (
+                col_index(&a).ok_or_else(bad)?,
+                col_index(&b).ok_or_else(bad)?,
+            );
             Self::Cols(c1.min(c2), c1.max(c2))
         } else if digits(&a) && digits(&b) {
             let r1: u32 = a.parse().map_err(|_| bad())?;
@@ -234,13 +253,25 @@ fn span(axis: &Axis, all: Option<&[u32]>, first: Option<u32>, last: Option<u32>)
 
 fn locate(wb: &Workbook, a: &Anchor) -> Located {
     let Some((index, tab)) = wb.tabs.iter().enumerate().find(|(_, t)| t.id == a.tab) else {
-        return Located { tab_name: None, tab_index: None, range: None, detached: true, top: (0, 0) };
+        return Located {
+            tab_name: None,
+            tab_index: None,
+            range: None,
+            detached: true,
+            top: (0, 0),
+        };
     };
     let rows = span(&tab.rows, a.row_ids.as_deref(), a.r1, a.r2);
     let cols = span(&tab.cols, a.col_ids.as_deref(), a.c1, a.c2);
     let (rows, cols) = match (rows, cols) {
         (Span::Gone, _) | (_, Span::Gone) => {
-            return Located { tab_name: Some(tab.name.clone()), tab_index: Some(index), range: None, detached: true, top: (u32::MAX, u32::MAX) };
+            return Located {
+                tab_name: Some(tab.name.clone()),
+                tab_index: Some(index),
+                range: None,
+                detached: true,
+                top: (u32::MAX, u32::MAX),
+            };
         }
         (r, c) => (
             match r {
@@ -267,7 +298,9 @@ fn quote(wb: &Workbook, tab: &Tab, rows: Option<(u32, u32)>, cols: Option<(u32, 
     if rows.is_none() && cols.is_none() {
         return String::new();
     }
-    let (Some(last_row), Some(last_col)) = (tab.rows.len().checked_sub(1), tab.cols.len().checked_sub(1)) else {
+    let (Some(last_row), Some(last_col)) =
+        (tab.rows.len().checked_sub(1), tab.cols.len().checked_sub(1))
+    else {
         return String::new();
     };
     let (r1, r2) = rows.unwrap_or((0, last_row));
@@ -286,8 +319,15 @@ fn quote(wb: &Workbook, tab: &Tab, rows: Option<(u32, u32)>, cols: Option<(u32, 
             if cell.value.is_empty() {
                 continue;
             }
-            let shown = calc_engine::numfmt::format_value(&cell.value, wb.style_of(cell.style).num_fmt.as_deref()).0;
-            let shown: String = shown.chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect();
+            let shown = calc_engine::numfmt::format_value(
+                &cell.value,
+                wb.style_of(cell.style).num_fmt.as_deref(),
+            )
+            .0;
+            let shown: String = shown
+                .chars()
+                .map(|ch| if ch.is_control() { ' ' } else { ch })
+                .collect();
             if parts.len() == QUOTE_CELLS || chars + shown.chars().count() > QUOTE_CHARS {
                 more = true;
                 break 'rows;
@@ -315,7 +355,11 @@ struct Placed {
 enum Placing {
     Ready(Placed),
     /// Some of the cells have no ids yet: the tab needs this many rows and columns of ids first.
-    Extend { tab: u32, rows: u32, cols: u32 },
+    Extend {
+        tab: u32,
+        rows: u32,
+        cols: u32,
+    },
 }
 
 fn place(wb: &Workbook, tab: &TabRef, target: Target) -> ApiResult<Placing> {
@@ -324,21 +368,35 @@ fn place(wb: &Workbook, tab: &TabRef, target: Target) -> ApiResult<Placing> {
     let need_rows = rows.map_or(0, |(_, b)| b + 1);
     let need_cols = cols.map_or(0, |(_, b)| b + 1);
     if need_rows > t.rows.len() || need_cols > t.cols.len() {
-        return Ok(Placing::Extend { tab: t.id, rows: need_rows, cols: need_cols });
+        return Ok(Placing::Extend {
+            tab: t.id,
+            rows: need_rows,
+            cols: need_cols,
+        });
     }
-    let side = |axis: &Axis, s: Option<(u32, u32)>| -> (Option<u32>, Option<u32>, Option<Vec<u32>>) {
-        match s {
-            None => (None, None, None),
-            Some((a, b)) => {
-                let all = (b - a < ID_LIST_MAX).then(|| (a..=b).filter_map(|p| axis.id_at(p)).collect());
-                (axis.id_at(a), axis.id_at(b), all)
+    let side =
+        |axis: &Axis, s: Option<(u32, u32)>| -> (Option<u32>, Option<u32>, Option<Vec<u32>>) {
+            match s {
+                None => (None, None, None),
+                Some((a, b)) => {
+                    let all = (b - a < ID_LIST_MAX)
+                        .then(|| (a..=b).filter_map(|p| axis.id_at(p)).collect());
+                    (axis.id_at(a), axis.id_at(b), all)
+                }
             }
-        }
-    };
+        };
     let (r1, r2, row_ids) = side(&t.rows, rows);
     let (c1, c2, col_ids) = side(&t.cols, cols);
     Ok(Placing::Ready(Placed {
-        anchor: Anchor { tab: t.id, r1, r2, c1, c2, row_ids, col_ids },
+        anchor: Anchor {
+            tab: t.id,
+            r1,
+            r2,
+            c1,
+            c2,
+            row_ids,
+            col_ids,
+        },
         tab_name: t.name.clone(),
         range: range_text(rows, cols),
         quote: quote(wb, t, rows, cols),
@@ -346,11 +404,20 @@ fn place(wb: &Workbook, tab: &TabRef, target: Target) -> ApiResult<Placing> {
 }
 
 /// Places a new thread on the line, giving never-written cells ids first if they need them.
-async fn place_on_line(handle: &LineHandle, caller: &Caller, tab: TabRef, target: Target) -> ApiResult<Placed> {
+async fn place_on_line(
+    handle: &LineHandle,
+    caller: &Caller,
+    tab: TabRef,
+    target: Target,
+) -> ApiResult<Placed> {
     let (t, g) = (tab.clone(), target);
     match handle.read(move |wb, _| place(wb, &t, g)).await?? {
         Placing::Ready(p) => Ok(p),
-        Placing::Extend { tab: tab_id, rows, cols } => {
+        Placing::Extend {
+            tab: tab_id,
+            rows,
+            cols,
+        } => {
             let place_text = range_text(target.spans().0, target.spans().1).unwrap_or_default();
             handle
                 .apply(lines::ApplyRequest {
@@ -372,13 +439,19 @@ async fn place_on_line(handle: &LineHandle, caller: &Caller, tab: TabRef, target
                         if r == t.rows.len() && c == t.cols.len() {
                             return Ok(None);
                         }
-                        Ok(Some(calc_engine::Op::Extend { tab: tab_id, rows: r, cols: c }))
+                        Ok(Some(calc_engine::Op::Extend {
+                            tab: tab_id,
+                            rows: r,
+                            cols: c,
+                        }))
                     }),
                 })
                 .await?;
             match handle.read(move |wb, _| place(wb, &tab, target)).await?? {
                 Placing::Ready(p) => Ok(p),
-                Placing::Extend { .. } => Err(ApiError::internal("cells still had no ids after extending the tab")),
+                Placing::Extend { .. } => Err(ApiError::internal(
+                    "cells still had no ids after extending the tab",
+                )),
             }
         }
     }
@@ -416,7 +489,10 @@ struct ThreadRow {
 impl ThreadRow {
     fn anchor(&self) -> Anchor {
         let u = |v: Option<i32>| v.and_then(|v| u32::try_from(v).ok());
-        let list = |v: &Option<Vec<i32>>| v.as_ref().map(|l| l.iter().filter_map(|&i| u32::try_from(i).ok()).collect());
+        let list = |v: &Option<Vec<i32>>| {
+            v.as_ref()
+                .map(|l| l.iter().filter_map(|&i| u32::try_from(i).ok()).collect())
+        };
         Anchor {
             tab: u32::try_from(self.tab_id).unwrap_or(u32::MAX),
             r1: u(self.r1),
@@ -443,10 +519,12 @@ struct CommentRow {
 }
 
 async fn thread_row(state: &AppState, id: Uuid) -> ApiResult<Option<ThreadRow>> {
-    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!("select {THREAD_COLUMNS} from threads where id = $1")))
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await?)
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "select {THREAD_COLUMNS} from threads where id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?)
 }
 
 async fn comment_row(state: &AppState, id: Uuid) -> ApiResult<Option<CommentRow>> {
@@ -463,7 +541,8 @@ fn to_i32(v: Option<u32>) -> Option<i32> {
 }
 
 fn to_i32s(v: &Option<Vec<u32>>) -> Option<Vec<i32>> {
-    v.as_ref().map(|l| l.iter().filter_map(|&i| i32::try_from(i).ok()).collect())
+    v.as_ref()
+        .map(|l| l.iter().filter_map(|&i| i32::try_from(i).ok()).collect())
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -498,22 +577,45 @@ impl Ctx {
     }
 }
 
-async fn ctx_for(state: &AppState, caller: Option<&Caller>, sheet: &str, copy: Option<&str>) -> ApiResult<Ctx> {
+async fn ctx_for(
+    state: &AppState,
+    caller: Option<&Caller>,
+    sheet: &str,
+    copy: Option<&str>,
+) -> ApiResult<Ctx> {
     let access = perms::sheet_access(state, caller, sheet).await?;
-    if copy.is_some() { access.require_all_tabs()?; }
+    if copy.is_some() {
+        access.require_all_tabs()?;
+    }
     let line = lines::line_for(state, &access.sheet.id, copy).await?;
     Ok(Ctx { access, line })
 }
 
 /// A thread and its context, as long as the caller can open its sheet.
-async fn thread_ctx(state: &AppState, caller: Option<&Caller>, thread: Uuid) -> ApiResult<(Ctx, ThreadRow)> {
-    let Some(t) = thread_row(state, thread).await? else { return Err(ApiError::not_found("This comment thread")) };
-    let access = perms::sheet_access(state, caller, &t.sheet_id).await.map_err(|e| {
-        if e.code == "not_found" { ApiError::not_found("This comment thread") } else { e }
-    })?;
-    if !access.allows_tab(t.tab_id as u32) { return Err(ApiError::not_found("This comment thread")); }
+async fn thread_ctx(
+    state: &AppState,
+    caller: Option<&Caller>,
+    thread: Uuid,
+) -> ApiResult<(Ctx, ThreadRow)> {
+    let Some(t) = thread_row(state, thread).await? else {
+        return Err(ApiError::not_found("This comment thread"));
+    };
+    let access = perms::sheet_access(state, caller, &t.sheet_id)
+        .await
+        .map_err(|e| {
+            if e.code == "not_found" {
+                ApiError::not_found("This comment thread")
+            } else {
+                e
+            }
+        })?;
+    if !access.allows_tab(t.tab_id as u32) {
+        return Err(ApiError::not_found("This comment thread"));
+    }
     let copy = (t.line_id != crate::ids::main_line(&t.sheet_id)).then(|| t.line_id.clone());
-    if copy.is_some() { access.require_all_tabs()?; }
+    if copy.is_some() {
+        access.require_all_tabs()?;
+    }
     let line = lines::line_for(state, &t.sheet_id, copy.as_deref()).await?;
     Ok((Ctx { access, line }, t))
 }
@@ -529,10 +631,16 @@ fn parse_uuid(id: &str, what: &str) -> ApiResult<Uuid> {
 fn clean_body(body: Option<&str>) -> ApiResult<String> {
     let b = body.map(str::trim).unwrap_or("");
     if b.is_empty() {
-        return Err(ApiError::invalid_field("body", "A comment needs some text."));
+        return Err(ApiError::invalid_field(
+            "body",
+            "A comment needs some text.",
+        ));
     }
     if b.chars().count() > MAX_BODY {
-        return Err(ApiError::invalid_field("body", format!("A comment can be at most {MAX_BODY} characters.")));
+        return Err(ApiError::invalid_field(
+            "body",
+            format!("A comment can be at most {MAX_BODY} characters."),
+        ));
     }
     Ok(b.to_owned())
 }
@@ -544,7 +652,11 @@ pub fn mention_ids(body: &str) -> Vec<String> {
     let is_id_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
     let mut i = 0;
     while i < chars.len() {
-        if chars[i] == '@' && (i == 0 || !(chars[i - 1].is_alphanumeric() || matches!(chars[i - 1], '.' | '_' | '-' | '@'))) {
+        if chars[i] == '@'
+            && (i == 0
+                || !(chars[i - 1].is_alphanumeric()
+                    || matches!(chars[i - 1], '.' | '_' | '-' | '@')))
+        {
             let rest: String = chars[i + 1..].iter().take(80).collect();
             let lower = rest.to_ascii_lowercase();
             for prefix in ["c:", "si:"] {
@@ -582,7 +694,11 @@ async fn resolve_mentions(state: &AppState, body: &str) -> ApiResult<Vec<Account
         }
     }
     if !unknown.is_empty() {
-        let list = unknown.iter().map(|u| format!("@{u}")).collect::<Vec<_>>().join(", ");
+        let list = unknown
+            .iter()
+            .map(|u| format!("@{u}"))
+            .collect::<Vec<_>>()
+            .join(", ");
         let message = if unknown.len() == 1 {
             format!("No Carbon or Silicon has the id {list}, so it can't be mentioned.")
         } else {
@@ -623,7 +739,12 @@ fn comment_json(c: &CommentRow, reactions: &[Reaction], acct: &dyn Fn(Uuid) -> A
 }
 
 /// docs/API.md `Thread` for each row (all on `ctx`'s line), with where it is now.
-async fn threads_json(state: &AppState, ctx: &Ctx, rows: &[ThreadRow], located: &[Located]) -> ApiResult<Vec<Value>> {
+async fn threads_json(
+    state: &AppState,
+    ctx: &Ctx,
+    rows: &[ThreadRow],
+    located: &[Located],
+) -> ApiResult<Vec<Value>> {
     if rows.is_empty() {
         return Ok(Vec::new());
     }
@@ -652,7 +773,12 @@ async fn threads_json(state: &AppState, ctx: &Ctx, rows: &[ThreadRow], located: 
     }
     uuids.extend(reactions.iter().map(|r| r.1));
     let accounts = state.accounts.get_map(uuids).await;
-    let acct = |u: Uuid| accounts.get(&u).cloned().unwrap_or_else(|| Account::unknown(u));
+    let acct = |u: Uuid| {
+        accounts
+            .get(&u)
+            .cloned()
+            .unwrap_or_else(|| Account::unknown(u))
+    };
     let copy_id = ctx.copy_id();
     Ok(rows
         .iter()
@@ -685,15 +811,27 @@ async fn threads_json(state: &AppState, ctx: &Ctx, rows: &[ThreadRow], located: 
 /// Where each thread is now, read from the line.
 async fn locate_all(handle: &LineHandle, rows: &[ThreadRow]) -> ApiResult<Vec<Located>> {
     let anchors: Vec<Anchor> = rows.iter().map(ThreadRow::anchor).collect();
-    handle.read(move |wb, _| anchors.iter().map(|a| locate(wb, a)).collect()).await
+    handle
+        .read(move |wb, _| anchors.iter().map(|a| locate(wb, a)).collect())
+        .await
 }
 
 /// One thread as JSON, read fresh.
-async fn one_thread(state: &AppState, ctx: &Ctx, handle: &LineHandle, id: Uuid) -> ApiResult<Value> {
-    let Some(t) = thread_row(state, id).await? else { return Err(ApiError::not_found("This comment thread")) };
+async fn one_thread(
+    state: &AppState,
+    ctx: &Ctx,
+    handle: &LineHandle,
+    id: Uuid,
+) -> ApiResult<Value> {
+    let Some(t) = thread_row(state, id).await? else {
+        return Err(ApiError::not_found("This comment thread"));
+    };
     let rows = vec![t];
     let located = locate_all(handle, &rows).await?;
-    Ok(threads_json(state, ctx, &rows, &located).await?.pop().unwrap_or(Value::Null))
+    Ok(threads_json(state, ctx, &rows, &located)
+        .await?
+        .pop()
+        .unwrap_or(Value::Null))
 }
 
 /// Tells everyone watching the line about the thread.
@@ -724,13 +862,24 @@ impl TingCtx {
         Self {
             sheet_id: ctx.access.sheet.id.clone(),
             sheet_title: ctx.access.sheet.title.clone(),
-            copy: (!ctx.line.is_main).then(|| (ctx.line.id.clone(), ctx.line.name.clone().unwrap_or_default())),
+            copy: (!ctx.line.is_main).then(|| {
+                (
+                    ctx.line.id.clone(),
+                    ctx.line.name.clone().unwrap_or_default(),
+                )
+            }),
             tab,
             tab_name: at.tab_name.clone().unwrap_or_else(|| t.tab_name.clone()),
             range: at.range.clone(),
             quote: t.quote.clone(),
             thread_id: t.id,
-            url: state.cfg.sheet_place_url(&t.sheet_id, ctx.copy_id(), Some(tab), at.range.as_deref(), Some(&t.id.to_string())),
+            url: state.cfg.sheet_place_url(
+                &t.sheet_id,
+                ctx.copy_id(),
+                Some(tab),
+                at.range.as_deref(),
+                Some(&t.id.to_string()),
+            ),
         }
     }
 
@@ -750,7 +899,10 @@ impl TingCtx {
 }
 
 #[derive(Clone, Copy)]
-enum NoticeDetail { Full, Hint }
+enum NoticeDetail {
+    Full,
+    Hint,
+}
 
 impl NoticeDetail {
     fn payload(self, full: &Value) -> Value {
@@ -761,12 +913,27 @@ impl NoticeDetail {
     }
 }
 
-async fn notification_access(state: &AppState, caller: &Caller, recipient: Uuid, sheet: &perms::SheetRow, tab: u32) -> ApiResult<Option<NoticeDetail>> {
-    if perms::can_read_tab(state, recipient, &sheet.id, tab).await? { return Ok(Some(NoticeDetail::Full)); }
+async fn notification_access(
+    state: &AppState,
+    caller: &Caller,
+    recipient: Uuid,
+    sheet: &perms::SheetRow,
+    tab: u32,
+) -> ApiResult<Option<NoticeDetail>> {
+    if perms::can_read_tab(state, recipient, &sheet.id, tab).await? {
+        return Ok(Some(NoticeDetail::Full));
+    }
     let groups = crate::organizations::visible_recipient_groups(state, caller, recipient).await;
-    if groups.is_empty() { return Ok(None); }
-    let access = perms::sheet_roles(state, Some(recipient), std::slice::from_ref(sheet), &groups).await?;
-    if access.contains_key(&sheet.id) && perms::tab_scope(state, Some(recipient), sheet, &groups).await?.is_none_or(|ids| ids.contains(&tab)) {
+    if groups.is_empty() {
+        return Ok(None);
+    }
+    let access =
+        perms::sheet_roles(state, Some(recipient), std::slice::from_ref(sheet), &groups).await?;
+    if access.contains_key(&sheet.id)
+        && perms::tab_scope(state, Some(recipient), sheet, &groups)
+            .await?
+            .is_none_or(|ids| ids.contains(&tab))
+    {
         return Ok(Some(NoticeDetail::Hint));
     }
     Ok(None)
@@ -798,7 +965,9 @@ async fn recipients(
     }
     if let Some(participants) = participants {
         for &p in participants {
-            if told.insert(p) && let Some(detail) = notification_access(state, caller, p, sheet, tab).await? {
+            if told.insert(p)
+                && let Some(detail) = notification_access(state, caller, p, sheet, tab).await?
+            {
                 out.push((p, "calc.commentReplied", detail));
             }
         }
@@ -819,7 +988,15 @@ async fn queue_comment_tings(
     let data = tc.data(comment, author);
     for (recipient, kind, detail) in to {
         let key = format!("{kind}:{}:{recipient}", comment.id);
-        notify::enqueue_from(tx, kind, *recipient, &key, detail.payload(&data), Some(comment.author)).await?;
+        notify::enqueue_from(
+            tx,
+            kind,
+            *recipient,
+            &key,
+            detail.payload(&data),
+            Some(comment.author),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -859,12 +1036,29 @@ struct ListQuery {
     tab: Option<String>,
 }
 
-async fn list(state: AppState, caller: Option<Caller>, sheet: String, copy: Option<String>, q: ListQuery) -> ApiResult<Json<Value>> {
+async fn list(
+    state: AppState,
+    caller: Option<Caller>,
+    sheet: String,
+    copy: Option<String>,
+    q: ListQuery,
+) -> ApiResult<Json<Value>> {
     let ctx = ctx_for(&state, caller.as_ref(), &sheet, copy.as_deref()).await?;
-    let status = match q.status.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("open") {
+    let status = match q
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("open")
+    {
         "all" => None,
         s @ ("open" | "resolved") => Some(s.to_owned()),
-        other => return Err(ApiError::invalid_field("status", format!("There is no status \"{other}\"; use open, resolved or all."))),
+        other => {
+            return Err(ApiError::invalid_field(
+                "status",
+                format!("There is no status \"{other}\"; use open, resolved or all."),
+            ));
+        }
     };
     let rows: Vec<ThreadRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "select {THREAD_COLUMNS} from threads where line_id = $1 and ($2::text is null or status = $2) order by created_at, id"
@@ -876,17 +1070,25 @@ async fn list(state: AppState, caller: Option<Caller>, sheet: String, copy: Opti
     if rows.is_empty() {
         return Ok(Json(json!({"threads": []})));
     }
-    let tab_filter = q.tab.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(|t| TabRef::Name(t.to_owned()));
+    let tab_filter = q
+        .tab
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(|t| TabRef::Name(t.to_owned()));
     let handle = state.lines.open(&state, &ctx.line.id).await?;
     let anchors: Vec<Anchor> = rows.iter().map(ThreadRow::anchor).collect();
     let scope = ctx.access.tab_ids.clone();
     let (located, tab_id) = handle
         .read(move |wb, _| {
-            let tab_id = match &tab_filter {
-                Some(r) => Some(match &scope { Some(ids) => find_tab(&wb.project_tabs(ids), r).map(|t| t.id), None => find_tab(wb, r).map(|t| t.id) }),
-                None => None,
-            };
-            (anchors.iter().map(|a| locate(wb, a)).collect::<Vec<_>>(), tab_id)
+            let tab_id = tab_filter.as_ref().map(|r| match &scope {
+                Some(ids) => find_tab(&wb.project_tabs(ids), r).map(|t| t.id),
+                None => find_tab(wb, r).map(|t| t.id),
+            });
+            (
+                anchors.iter().map(|a| locate(wb, a)).collect::<Vec<_>>(),
+                tab_id,
+            )
         })
         .await?;
     let tab_id = tab_id.transpose()?;
@@ -896,12 +1098,26 @@ async fn list(state: AppState, caller: Option<Caller>, sheet: String, copy: Opti
         .filter(|(t, _)| tab_id.is_none_or(|id| u32::try_from(t.tab_id).ok() == Some(id)))
         .collect();
     // In sheet order: by tab, then position; detached threads after the rest of their tab.
-    picked.sort_by_key(|(t, at)| (at.tab_index.unwrap_or(usize::MAX), at.detached, at.top, t.created_at));
+    picked.sort_by_key(|(t, at)| {
+        (
+            at.tab_index.unwrap_or(usize::MAX),
+            at.detached,
+            at.top,
+            t.created_at,
+        )
+    });
     let (rows, located): (Vec<ThreadRow>, Vec<Located>) = picked.into_iter().unzip();
-    Ok(Json(json!({"threads": threads_json(&state, &ctx, &rows, &located).await?})))
+    Ok(Json(
+        json!({"threads": threads_json(&state, &ctx, &rows, &located).await?}),
+    ))
 }
 
-async fn list_main(State(state): State<AppState>, MaybeCaller(caller): MaybeCaller, Path(sheet): Path<String>, QueryParams(q): QueryParams<ListQuery>) -> ApiResult<Json<Value>> {
+async fn list_main(
+    State(state): State<AppState>,
+    MaybeCaller(caller): MaybeCaller,
+    Path(sheet): Path<String>,
+    QueryParams(q): QueryParams<ListQuery>,
+) -> ApiResult<Json<Value>> {
     list(state, caller, sheet, None, q).await
 }
 
@@ -921,7 +1137,13 @@ struct NewThread {
     body: Option<String>,
 }
 
-async fn create(state: AppState, caller: Caller, sheet: String, copy: Option<String>, body: NewThread) -> ApiResult<(StatusCode, Json<Value>)> {
+async fn create(
+    state: AppState,
+    caller: Caller,
+    sheet: String,
+    copy: Option<String>,
+    body: NewThread,
+) -> ApiResult<(StatusCode, Json<Value>)> {
     let ctx = ctx_for(&state, Some(&caller), &sheet, copy.as_deref()).await?;
     ctx.require_write()?;
     let text = clean_body(body.body.as_deref())?;
@@ -934,7 +1156,9 @@ async fn create(state: AppState, caller: Caller, sheet: String, copy: Option<Str
             _ => {
                 return Err(ApiError::invalid_field(
                     "range",
-                    format!("The range names the tab \"{name}\" but the request's tab is another one."),
+                    format!(
+                        "The range names the tab \"{name}\" but the request's tab is another one."
+                    ),
                 ));
             }
         }
@@ -943,11 +1167,21 @@ async fn create(state: AppState, caller: Caller, sheet: String, copy: Option<Str
     let handle = state.lines.open(&state, &ctx.line.id).await?;
     let scope = ctx.access.tab_ids.clone();
     if let Some(ids) = scope {
-        tab = handle.read(move |wb, _| find_tab(&wb.project_tabs(&ids), &tab).map(|t| TabRef::Id(t.id))).await??;
+        tab = handle
+            .read(move |wb, _| find_tab(&wb.project_tabs(&ids), &tab).map(|t| TabRef::Id(t.id)))
+            .await??;
     }
     let placed = place_on_line(&handle, &caller, tab, target).await?;
     let author = sheets::caller_account(&state, &caller).await;
-    let (to, without) = recipients(&state, &ctx.access.sheet, &caller, &mentioned, None, placed.anchor.tab).await?;
+    let (to, without) = recipients(
+        &state,
+        &ctx.access.sheet,
+        &caller,
+        &mentioned,
+        None,
+        placed.anchor.tab,
+    )
+    .await?;
     let thread_id = Uuid::now_v7();
     let now = OffsetDateTime::now_utc();
     let comment = CommentRow {
@@ -1033,7 +1267,12 @@ async fn insert_comment(tx: &mut sqlx::PgConnection, c: &CommentRow) -> ApiResul
     Ok(())
 }
 
-async fn create_main(State(state): State<AppState>, caller: Caller, Path(sheet): Path<String>, JsonBody(body): JsonBody<NewThread>) -> ApiResult<(StatusCode, Json<Value>)> {
+async fn create_main(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(sheet): Path<String>,
+    JsonBody(body): JsonBody<NewThread>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
     create(state, caller, sheet, None, body).await
 }
 
@@ -1051,7 +1290,11 @@ async fn create_copy(
 // ------------------------------------------------------------------------------------------------
 
 /// `GET /v1/comments/{id}`: a thread by its id (or by the id of a comment in it), for `calc comments show`.
-async fn get_thread(State(state): State<AppState>, MaybeCaller(caller): MaybeCaller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn get_thread(
+    State(state): State<AppState>,
+    MaybeCaller(caller): MaybeCaller,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
     let id = parse_uuid(&id, "This comment thread")?;
     let thread_id = match thread_row(&state, id).await? {
         Some(t) => t.id,
@@ -1070,7 +1313,12 @@ struct BodyOnly {
     body: Option<String>,
 }
 
-async fn reply(State(state): State<AppState>, caller: Caller, Path(id): Path<String>, JsonBody(body): JsonBody<BodyOnly>) -> ApiResult<(StatusCode, Json<Value>)> {
+async fn reply(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<String>,
+    JsonBody(body): JsonBody<BodyOnly>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
     let thread_id = parse_uuid(&id, "This comment thread")?;
     let (ctx, t) = thread_ctx(&state, Some(&caller), thread_id).await?;
     ctx.require_write()?;
@@ -1078,7 +1326,15 @@ async fn reply(State(state): State<AppState>, caller: Caller, Path(id): Path<Str
     let mentioned = resolve_mentions(&state, &text).await?;
     let handle = state.lines.open(&state, &ctx.line.id).await?;
     let in_thread = participants(&state, &t).await?;
-    let (to, without) = recipients(&state, &ctx.access.sheet, &caller, &mentioned, Some(&in_thread), t.tab_id as u32).await?;
+    let (to, without) = recipients(
+        &state,
+        &ctx.access.sheet,
+        &caller,
+        &mentioned,
+        Some(&in_thread),
+        t.tab_id as u32,
+    )
+    .await?;
     let author = sheets::caller_account(&state, &caller).await;
     let comment = CommentRow {
         id: Uuid::now_v7(),
@@ -1089,7 +1345,10 @@ async fn reply(State(state): State<AppState>, caller: Caller, Path(id): Path<Str
         created_at: OffsetDateTime::now_utc(),
         edited_at: None,
     };
-    let at = locate_all(&handle, std::slice::from_ref(&t)).await?.pop().ok_or_else(|| ApiError::internal("no place for a thread"))?;
+    let at = locate_all(&handle, std::slice::from_ref(&t))
+        .await?
+        .pop()
+        .ok_or_else(|| ApiError::internal("no place for a thread"))?;
     let tc = TingCtx::new(&state, &ctx, &t, &at);
     let mut tx = state.db.begin().await?;
     insert_comment(&mut tx, &comment).await?;
@@ -1098,23 +1357,51 @@ async fn reply(State(state): State<AppState>, caller: Caller, Path(id): Path<Str
     state.notify.wake();
     let thread = one_thread(&state, &ctx, &handle, thread_id).await?;
     tell_viewers(&state, &handle, &thread).await;
-    let reply = thread["comments"].as_array().and_then(|cs| cs.iter().find(|c| c["id"] == json!(comment.id)).cloned());
-    let reply = reply.unwrap_or_else(|| comment_json(&comment, &[], &|u| if u == author.uuid { author.clone() } else { Account::unknown(u) }));
+    let reply = thread["comments"]
+        .as_array()
+        .and_then(|cs| cs.iter().find(|c| c["id"] == json!(comment.id)).cloned());
+    let reply = reply.unwrap_or_else(|| {
+        comment_json(&comment, &[], &|u| {
+            if u == author.uuid {
+                author.clone()
+            } else {
+                Account::unknown(u)
+            }
+        })
+    });
     Ok((StatusCode::CREATED, Json(with_unnotified(reply, &without))))
 }
 
 /// A live comment, its thread and its context.
-async fn comment_ctx(state: &AppState, caller: &Caller, id: &str) -> ApiResult<(Ctx, ThreadRow, CommentRow)> {
+async fn comment_ctx(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+) -> ApiResult<(Ctx, ThreadRow, CommentRow)> {
     let id = parse_uuid(id, "This comment")?;
-    let Some(c) = comment_row(state, id).await? else { return Err(ApiError::not_found("This comment")) };
-    let (ctx, t) = thread_ctx(state, Some(caller), c.thread_id).await.map_err(|e| {
-        if e.code == "not_found" { ApiError::not_found("This comment") } else { e }
-    })?;
+    let Some(c) = comment_row(state, id).await? else {
+        return Err(ApiError::not_found("This comment"));
+    };
+    let (ctx, t) = thread_ctx(state, Some(caller), c.thread_id)
+        .await
+        .map_err(|e| {
+            if e.code == "not_found" {
+                ApiError::not_found("This comment")
+            } else {
+                e
+            }
+        })?;
     Ok((ctx, t, c))
 }
 
 /// The comment as JSON, from the thread read fresh (and the thread, to tell viewers).
-async fn comment_answer(state: &AppState, ctx: &Ctx, handle: &LineHandle, thread_id: Uuid, comment_id: Uuid) -> ApiResult<(Value, Value)> {
+async fn comment_answer(
+    state: &AppState,
+    ctx: &Ctx,
+    handle: &LineHandle,
+    thread_id: Uuid,
+    comment_id: Uuid,
+) -> ApiResult<(Value, Value)> {
     let thread = one_thread(state, ctx, handle, thread_id).await?;
     let comment = thread["comments"]
         .as_array()
@@ -1123,32 +1410,53 @@ async fn comment_answer(state: &AppState, ctx: &Ctx, handle: &LineHandle, thread
     Ok((comment, thread))
 }
 
-async fn edit_comment(State(state): State<AppState>, caller: Caller, Path(id): Path<String>, JsonBody(body): JsonBody<BodyOnly>) -> ApiResult<Json<Value>> {
+async fn edit_comment(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<String>,
+    JsonBody(body): JsonBody<BodyOnly>,
+) -> ApiResult<Json<Value>> {
     let (ctx, t, c) = comment_ctx(&state, &caller, &id).await?;
     ctx.require_write()?;
     if c.author != caller.uuid {
-        return Err(ApiError::not_allowed("Only a comment's author can edit it.", "Reply to it instead."));
+        return Err(ApiError::not_allowed(
+            "Only a comment's author can edit it.",
+            "Reply to it instead.",
+        ));
     }
     let text = clean_body(body.body.as_deref())?;
     let mentioned = resolve_mentions(&state, &text).await?;
     let handle = state.lines.open(&state, &ctx.line.id).await?;
     // Only the newly mentioned hear about it.
-    let fresh: Vec<Account> = mentioned.iter().filter(|m| !c.mentions.contains(&m.uuid)).cloned().collect();
+    let fresh: Vec<Account> = mentioned
+        .iter()
+        .filter(|m| !c.mentions.contains(&m.uuid))
+        .cloned()
+        .collect();
     let mut to = Vec::new();
     let mut without = Vec::new();
     for m in &fresh {
         if m.uuid == caller.uuid {
             continue;
         }
-        if let Some(detail) = notification_access(&state, &caller, m.uuid, &ctx.access.sheet, t.tab_id as u32).await? {
+        if let Some(detail) =
+            notification_access(&state, &caller, m.uuid, &ctx.access.sheet, t.tab_id as u32).await?
+        {
             to.push((m.uuid, "calc.mentionReceived", detail));
         } else {
             without.push(m.clone());
         }
     }
     let author = sheets::caller_account(&state, &caller).await;
-    let updated = CommentRow { body: text, mentions: mentioned.iter().map(|m| m.uuid).collect(), ..c.clone() };
-    let at = locate_all(&handle, std::slice::from_ref(&t)).await?.pop().ok_or_else(|| ApiError::internal("no place for a thread"))?;
+    let updated = CommentRow {
+        body: text,
+        mentions: mentioned.iter().map(|m| m.uuid).collect(),
+        ..c.clone()
+    };
+    let at = locate_all(&handle, std::slice::from_ref(&t))
+        .await?
+        .pop()
+        .ok_or_else(|| ApiError::internal("no place for a thread"))?;
     let tc = TingCtx::new(&state, &ctx, &t, &at);
     let mut tx = state.db.begin().await?;
     sqlx::query("update comments set body = $2, mentions = $3, edited_at = now() where id = $1")
@@ -1165,11 +1473,18 @@ async fn edit_comment(State(state): State<AppState>, caller: Caller, Path(id): P
     Ok(Json(with_unnotified(comment, &without)))
 }
 
-async fn delete_comment(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<StatusCode> {
+async fn delete_comment(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
     let (ctx, t, c) = comment_ctx(&state, &caller, &id).await?;
     if c.author != caller.uuid && ctx.access.role != Role::Owner {
         return Err(ApiError::not_allowed(
-            format!("Only a comment's author, or the owner of \"{}\", can delete it.", ctx.access.sheet.title),
+            format!(
+                "Only a comment's author, or the owner of \"{}\", can delete it.",
+                ctx.access.sheet.title
+            ),
             "Resolve the thread instead, or ask its author.",
         ));
     }
@@ -1181,13 +1496,20 @@ async fn delete_comment(State(state): State<AppState>, caller: Caller, Path(id):
     if let Ok(handle) = state.lines.open(&state, &ctx.line.id).await {
         match one_thread(&state, &ctx, &handle, t.id).await {
             Ok(thread) => tell_viewers(&state, &handle, &thread).await,
-            Err(e) => tracing::warn!(error = %e.message, "telling viewers about a deleted comment failed"),
+            Err(e) => {
+                tracing::warn!(error = %e.message, "telling viewers about a deleted comment failed")
+            }
         }
     }
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn set_status(state: AppState, caller: Caller, id: String, resolve: bool) -> ApiResult<Json<Value>> {
+async fn set_status(
+    state: AppState,
+    caller: Caller,
+    id: String,
+    resolve: bool,
+) -> ApiResult<Json<Value>> {
     let thread_id = parse_uuid(&id, "This comment thread")?;
     let (ctx, t) = thread_ctx(&state, Some(&caller), thread_id).await?;
     ctx.require_write()?;
@@ -1198,7 +1520,14 @@ async fn set_status(state: AppState, caller: Caller, id: String, resolve: bool) 
         let mut ting = None;
         if resolve
             && t.created_by != caller.uuid
-            && let Some(detail) = notification_access(&state, &caller, t.created_by, &ctx.access.sheet, t.tab_id as u32).await?
+            && let Some(detail) = notification_access(
+                &state,
+                &caller,
+                t.created_by,
+                &ctx.access.sheet,
+                t.tab_id as u32,
+            )
+            .await?
         {
             let first: Option<CommentRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "select {COMMENT_COLUMNS} from comments where thread_id = $1 and deleted_at is null order by created_at, id limit 1"
@@ -1206,7 +1535,10 @@ async fn set_status(state: AppState, caller: Caller, id: String, resolve: bool) 
             .bind(t.id)
             .fetch_optional(&state.db)
             .await?;
-            let place = locate_all(&handle, std::slice::from_ref(&t)).await?.pop().ok_or_else(|| ApiError::internal("no place for a thread"))?;
+            let place = locate_all(&handle, std::slice::from_ref(&t))
+                .await?
+                .pop()
+                .ok_or_else(|| ApiError::internal("no place for a thread"))?;
             let tc = TingCtx::new(&state, &ctx, &t, &place);
             let resolver = sheets::caller_account(&state, &caller).await;
             let mut data = match &first {
@@ -1256,8 +1588,20 @@ async fn set_status(state: AppState, caller: Caller, id: String, resolve: bool) 
         if let Some((Some(at),)) = changed
             && let Some(data) = ting
         {
-            let key = format!("calc.threadResolved:{}:{}", t.id, at.unix_timestamp_nanos() / 1000);
-            notify::enqueue_from(&mut tx, "calc.threadResolved", t.created_by, &key, data, Some(caller.uuid)).await?;
+            let key = format!(
+                "calc.threadResolved:{}:{}",
+                t.id,
+                at.unix_timestamp_nanos() / 1000
+            );
+            notify::enqueue_from(
+                &mut tx,
+                "calc.threadResolved",
+                t.created_by,
+                &key,
+                data,
+                Some(caller.uuid),
+            )
+            .await?;
         }
         tx.commit().await?;
         state.notify.wake();
@@ -1269,11 +1613,19 @@ async fn set_status(state: AppState, caller: Caller, id: String, resolve: bool) 
     Ok(Json(thread))
 }
 
-async fn resolve(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn resolve(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
     set_status(state, caller, id, true).await
 }
 
-async fn reopen(State(state): State<AppState>, caller: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn reopen(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
     set_status(state, caller, id, false).await
 }
 
@@ -1284,13 +1636,24 @@ struct EmojiBody {
 
 fn clean_emoji(e: Option<&str>) -> ApiResult<String> {
     let e = e.map(str::trim).unwrap_or("");
-    if e.is_empty() || e.chars().count() > 16 || e.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(ApiError::invalid_field("emoji", "A reaction is one emoji (or a short word), like 👍."));
+    if e.is_empty()
+        || e.chars().count() > 16
+        || e.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(ApiError::invalid_field(
+            "emoji",
+            "A reaction is one emoji (or a short word), like 👍.",
+        ));
     }
     Ok(e.to_owned())
 }
 
-async fn react(State(state): State<AppState>, caller: Caller, Path(id): Path<String>, JsonBody(body): JsonBody<EmojiBody>) -> ApiResult<Json<Value>> {
+async fn react(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<String>,
+    JsonBody(body): JsonBody<EmojiBody>,
+) -> ApiResult<Json<Value>> {
     let (ctx, t, c) = comment_ctx(&state, &caller, &id).await?;
     ctx.require_write()?;
     let emoji = clean_emoji(body.emoji.as_deref())?;
@@ -1306,7 +1669,11 @@ async fn react(State(state): State<AppState>, caller: Caller, Path(id): Path<Str
     Ok(Json(comment))
 }
 
-async fn unreact(State(state): State<AppState>, caller: Caller, Path((id, emoji)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+async fn unreact(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path((id, emoji)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
     let (ctx, t, c) = comment_ctx(&state, &caller, &id).await?;
     ctx.require_write()?;
     let handle = state.lines.open(&state, &ctx.line.id).await?;
@@ -1322,8 +1689,23 @@ async fn unreact(State(state): State<AppState>, caller: Caller, Path((id, emoji)
 }
 
 /// Contract: every open thread of a line as JSON (for reading cells "with comments shown"), in sheet order.
-pub async fn line_threads(state: &AppState, caller: Option<&Caller>, sheet_id: &str, copy_id: Option<&str>) -> ApiResult<Vec<Value>> {
-    let Json(v) = list(state.clone(), caller.cloned(), sheet_id.to_owned(), copy_id.map(str::to_owned), ListQuery { status: None, tab: None }).await?;
+pub async fn line_threads(
+    state: &AppState,
+    caller: Option<&Caller>,
+    sheet_id: &str,
+    copy_id: Option<&str>,
+) -> ApiResult<Vec<Value>> {
+    let Json(v) = list(
+        state.clone(),
+        caller.cloned(),
+        sheet_id.to_owned(),
+        copy_id.map(str::to_owned),
+        ListQuery {
+            status: None,
+            tab: None,
+        },
+    )
+    .await?;
     Ok(v["threads"].as_array().cloned().unwrap_or_default())
 }
 
@@ -1333,8 +1715,14 @@ mod tests {
 
     #[test]
     fn mentions_are_found() {
-        assert_eq!(mention_ids("@si:analyst why did March drop?"), vec!["si:analyst"]);
-        assert_eq!(mention_ids("ask @C:Ada and @si:ana-lyst."), vec!["c:ada", "si:ana-lyst"]);
+        assert_eq!(
+            mention_ids("@si:analyst why did March drop?"),
+            vec!["si:analyst"]
+        );
+        assert_eq!(
+            mention_ids("ask @C:Ada and @si:ana-lyst."),
+            vec!["c:ada", "si:ana-lyst"]
+        );
         assert_eq!(mention_ids("mail me at x@c:ada"), Vec::<String>::new());
         assert_eq!(mention_ids("@c:ada, @c:ada!"), vec!["c:ada"]);
         assert_eq!(mention_ids("@c: nothing @si:"), Vec::<String>::new());
@@ -1343,16 +1731,25 @@ mod tests {
     #[test]
     fn targets_parse() {
         assert_eq!(Target::parse(None).unwrap().1, Target::Tab);
-        assert_eq!(Target::parse(Some("B2:B9")).unwrap().1, Target::Cells(Rect::new(1, 1, 8, 1)));
+        assert_eq!(
+            Target::parse(Some("B2:B9")).unwrap().1,
+            Target::Cells(Rect::new(1, 1, 8, 1))
+        );
         assert_eq!(Target::parse(Some("B:B")).unwrap().1, Target::Cols(1, 1));
         assert_eq!(Target::parse(Some("D:B")).unwrap().1, Target::Cols(1, 3));
         assert_eq!(Target::parse(Some("3:3")).unwrap().1, Target::Rows(2, 2));
-        assert_eq!(Target::parse(Some("Sales!$B$7")).unwrap(), (Some("Sales".into()), Target::Cells(Rect::new(6, 1, 6, 1))));
+        assert_eq!(
+            Target::parse(Some("Sales!$B$7")).unwrap(),
+            (Some("Sales".into()), Target::Cells(Rect::new(6, 1, 6, 1)))
+        );
         assert!(Target::parse(Some("A1:A")).is_err());
         assert!(Target::parse(Some("0:3")).is_err());
         assert_eq!(range_text(Some((2, 4)), None).as_deref(), Some("3:5"));
         assert_eq!(range_text(None, Some((1, 3))).as_deref(), Some("B:D"));
-        assert_eq!(range_text(Some((1, 8)), Some((1, 1))).as_deref(), Some("B2:B9"));
+        assert_eq!(
+            range_text(Some((1, 8)), Some((1, 1))).as_deref(),
+            Some("B2:B9")
+        );
     }
 
     #[test]
@@ -1364,7 +1761,12 @@ mod tests {
             t.rows.ensure_len(10);
             t.cols.ensure_len(3);
         }
-        let Placing::Ready(p) = place(&wb, &TabRef::Id(tab), Target::parse(Some("B2:B4")).unwrap().1).unwrap() else {
+        let Placing::Ready(p) = place(
+            &wb,
+            &TabRef::Id(tab),
+            Target::parse(Some("B2:B4")).unwrap().1,
+        )
+        .unwrap() else {
             panic!("ids exist")
         };
         assert_eq!(locate(&wb, &p.anchor).range.as_deref(), Some("B2:B4"));
@@ -1383,6 +1785,13 @@ mod tests {
         assert!(at.detached);
         assert_eq!(at.range, None);
         // Never-written cells need ids first.
-        assert!(matches!(place(&wb, &TabRef::First, Target::parse(Some("Z500")).unwrap().1).unwrap(), Placing::Extend { rows: 500, cols: 26, .. }));
+        assert!(matches!(
+            place(&wb, &TabRef::First, Target::parse(Some("Z500")).unwrap().1).unwrap(),
+            Placing::Extend {
+                rows: 500,
+                cols: 26,
+                ..
+            }
+        ));
     }
 }

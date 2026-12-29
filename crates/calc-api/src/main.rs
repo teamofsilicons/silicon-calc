@@ -13,24 +13,43 @@ calc-api move-data [DIR]    copy the files of CALC_BLOB_DIR (or DIR) to the buck
 All settings come from the environment: see .env.example.";
 
 fn main() -> anyhow::Result<()> {
-    let filter = EnvFilter::try_from_env("CALC_LOG").unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn"));
+    // Started by itself, inside the box for file converters: without settings, log or threads of its own.
+    if std::env::args().nth(1).as_deref() == Some(calc_runner::READ_PARQUET) {
+        return Ok(calc_runner::read_parquet()?);
+    }
+    let filter =
+        EnvFilter::try_from_env("CALC_LOG").unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn"));
     let log = tracing_subscriber::fmt().with_env_filter(filter);
     if std::env::var("CALC_LOG_FORMAT").as_deref() == Ok("json") {
-        log.json().flatten_event(true).with_current_span(false).init();
+        log.json()
+            .flatten_event(true)
+            .with_current_span(false)
+            .init();
     } else {
         log.init();
     }
     // In a pod the program sees every core of the server, so the number is a setting and not counted.
     let threads = config::threads()?;
-    tokio::runtime::Builder::new_multi_thread().worker_threads(threads).enable_all().build()?.block_on(run())
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(threads)
+        .enable_all()
+        .build()?
+        .block_on(run())
 }
 
 async fn run() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+    match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
         [] | ["serve"] => calc_api::serve(Config::from_env()?).await,
         ["migrate"] => {
-            calc_api::db::migrate(&config::database_url()?).await.context("migrating the database")?;
+            calc_api::db::migrate(&config::database_url()?)
+                .await
+                .context("migrating the database")?;
             tracing::info!("the database is ready for this version");
             Ok(())
         }

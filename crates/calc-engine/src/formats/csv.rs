@@ -12,7 +12,10 @@ use std::sync::Arc;
 use ahash::{HashMap, HashSet};
 
 use crate::{
-    formats::{ExportOptions, FormatError, ImportOptions, Imported, export_tab, number_text, text::decode_text},
+    formats::{
+        ExportOptions, FormatError, ImportOptions, Imported, export_tab, number_text,
+        text::decode_text,
+    },
     input::{Entry, parse_entry},
     numfmt,
     ops::{ColumnContent, TabContent},
@@ -21,7 +24,7 @@ use crate::{
     workbook::Workbook,
 };
 
-const CANDIDATES: [u8; 4] = [b',', b'\t', b';', b'|'];
+const CANDIDATES: [u8; 4] = *b",\t;|";
 
 /// Picks the delimiter that splits the first records most consistently (and into the most fields).
 fn sniff_delimiter(bytes: &[u8]) -> u8 {
@@ -29,7 +32,11 @@ fn sniff_delimiter(bytes: &[u8]) -> u8 {
     let truncated = sample.len() < bytes.len();
     let mut best: (u8, u32, usize) = (b',', 0, 0);
     for d in CANDIDATES {
-        let mut reader = ::csv::ReaderBuilder::new().delimiter(d).has_headers(false).flexible(true).from_reader(sample);
+        let mut reader = ::csv::ReaderBuilder::new()
+            .delimiter(d)
+            .has_headers(false)
+            .flexible(true)
+            .from_reader(sample);
         let mut counts: Vec<usize> = Vec::new();
         let mut record = ::csv::ByteRecord::new();
         while counts.len() < 64 {
@@ -45,7 +52,9 @@ fn sniff_delimiter(bytes: &[u8]) -> u8 {
         for &c in &counts {
             *freq.entry(c).or_default() += 1;
         }
-        let Some((&mode, &n)) = freq.iter().max_by_key(|(c, n)| (**n, **c)) else { continue };
+        let Some((&mode, &n)) = freq.iter().max_by_key(|(c, n)| (**n, **c)) else {
+            continue;
+        };
         if mode <= 1 {
             continue;
         }
@@ -91,13 +100,19 @@ fn keeps_as_text(s: &str) -> bool {
     let t = s.trim();
     let t = t.strip_prefix(['-', '+']).unwrap_or(t);
     let b = t.as_bytes();
-    if b.len() >= 2 && b[0] == b'0' && b[1].is_ascii_digit() && b.iter().all(|c| c.is_ascii_digit() || *c == b'.') {
+    if b.len() >= 2
+        && b[0] == b'0'
+        && b[1].is_ascii_digit()
+        && b.iter().all(|c| c.is_ascii_digit() || *c == b'.')
+    {
         return true;
     }
     b.len() > 15 && b.iter().all(u8::is_ascii_digit)
 }
 
-const MONTH_PREFIXES: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH_PREFIXES: [&str; 12] = [
+    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+];
 
 fn parse_field(s: &str) -> Parsed {
     let b = s.as_bytes();
@@ -108,13 +123,20 @@ fn parse_field(s: &str) -> Parsed {
         return Parsed::Number(n, None);
     }
     let t = s.trim_start();
-    let Some(&first) = t.as_bytes().first() else { return Parsed::Text };
+    let Some(&first) = t.as_bytes().first() else {
+        return Parsed::Text;
+    };
     let worth_parsing = match first {
         b'0'..=b'9' | b'-' | b'+' | b'.' | b'$' | b'(' | b'#' => true,
         c if c.is_ascii_alphabetic() => {
             let l = t.len();
-            (l == 4 || l == 5) && (t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("false"))
-                || l <= 40 && t.len() >= 3 && MONTH_PREFIXES.iter().any(|m| t[..3].eq_ignore_ascii_case(m))
+            (l == 4 || l == 5)
+                && (t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("false"))
+                || l <= 40
+                    && t.len() >= 3
+                    && MONTH_PREFIXES
+                        .iter()
+                        .any(|m| t[..3].eq_ignore_ascii_case(m))
         }
         _ => false,
     };
@@ -149,7 +171,9 @@ fn field_kind(f: &str) -> FieldKind {
     match parse_field(f) {
         Parsed::Text => FieldKind::Text,
         Parsed::Number(_, Some(fmt)) if numfmt::is_date_format(&fmt) => FieldKind::Date,
-        Parsed::Number(n, None) if n.fract() == 0.0 && (1000.0..3000.0).contains(&n) => FieldKind::Year,
+        Parsed::Number(n, None) if n.fract() == 0.0 && (1000.0..3000.0).contains(&n) => {
+            FieldKind::Year
+        }
         Parsed::Number(..) => FieldKind::Number,
         Parsed::Bool(_) | Parsed::Error(_) => FieldKind::Other,
     }
@@ -159,7 +183,9 @@ fn field_kind(f: &str) -> FieldKind {
 /// (`amount` over numbers), or when the row is complete, has some text, and each of its other fields is a year or
 /// a date over a column that holds other kinds of values (`region,2024,2025` over counts).
 fn detect_header(sample: &[Vec<String>]) -> bool {
-    let Some((first, rest)) = sample.split_first() else { return false };
+    let Some((first, rest)) = sample.split_first() else {
+        return false;
+    };
     if rest.is_empty() {
         return false;
     }
@@ -167,8 +193,11 @@ fn detect_header(sample: &[Vec<String>]) -> bool {
     let mut all_header_like = true;
     for (c, head) in first.iter().enumerate() {
         let hk = field_kind(head);
-        let below: Vec<FieldKind> =
-            rest.iter().map(|row| row.get(c).map_or(FieldKind::Empty, |f| field_kind(f))).filter(|k| *k != FieldKind::Empty).collect();
+        let below: Vec<FieldKind> = rest
+            .iter()
+            .map(|row| row.get(c).map_or(FieldKind::Empty, |f| field_kind(f)))
+            .filter(|k| *k != FieldKind::Empty)
+            .collect();
         match hk {
             FieldKind::Empty => all_header_like = false,
             FieldKind::Text => {
@@ -210,8 +239,16 @@ impl Interner {
 
 /// Reads CSV or TSV: values are read the way typing them would be (numbers, dates, percentages), and the format
 /// their spelling implies is kept per cell. `delimiter` is the format's own (tab for TSV); `,` still sniffs.
-pub fn import(bytes: &[u8], delimiter: Option<u8>, opts: &ImportOptions) -> Result<Imported, FormatError> {
-    let format = if delimiter == Some(b'\t') { "TSV" } else { "CSV" };
+pub fn import(
+    bytes: &[u8],
+    delimiter: Option<u8>,
+    opts: &ImportOptions,
+) -> Result<Imported, FormatError> {
+    let format = if delimiter == Some(b'\t') {
+        "TSV"
+    } else {
+        "CSV"
+    };
     let (text, encoding) = decode_text(bytes);
     let mut body: &str = text.as_ref();
     let mut declared = None;
@@ -263,12 +300,18 @@ pub fn import(bytes: &[u8], delimiter: Option<u8>, opts: &ImportOptions) -> Resu
             Ok(false) => break,
             Ok(true) => {}
             Err(e) => {
-                let line = e.position().map(|p| format!(" (line {})", p.line())).unwrap_or_default();
+                let line = e
+                    .position()
+                    .map(|p| format!(" (line {})", p.line()))
+                    .unwrap_or_default();
                 return Err(FormatError::read(format, format!("{e}{line}")));
             }
         }
         if rows >= crate::addr::MAX_ROWS {
-            return Err(FormatError::read(format, format!("it has more than {} rows", crate::addr::MAX_ROWS)));
+            return Err(FormatError::read(
+                format,
+                format!("it has more than {} rows", crate::addr::MAX_ROWS),
+            ));
         }
         if record.len() > columns.len() {
             if record.len() > crate::addr::MAX_COLS as usize {
@@ -289,7 +332,10 @@ pub fn import(bytes: &[u8], delimiter: Option<u8>, opts: &ImportOptions) -> Resu
                         if let Some(f) = fmt {
                             let next = styles.len() as u32;
                             let ix = *style_of_fmt.entry(f.clone()).or_insert_with(|| {
-                                styles.push(Style { num_fmt: Some(f), ..Default::default() });
+                                styles.push(Style {
+                                    num_fmt: Some(f),
+                                    ..Default::default()
+                                });
                                 next
                             });
                             columns[c].styles.push((rows, ix));
@@ -310,12 +356,22 @@ pub fn import(bytes: &[u8], delimiter: Option<u8>, opts: &ImportOptions) -> Resu
         rows += 1;
     }
     let cols = columns.len() as u32;
-    let content = TabContent { rows, cols, columns, styles, ..Default::default() };
+    let content = TabContent {
+        rows,
+        cols,
+        columns,
+        styles,
+        ..Default::default()
+    };
     let mut warnings = Vec::new();
     if encoding != "UTF-8" {
         warnings.push(format!("The file was read as {encoding} text."));
     }
-    Ok(Imported { tabs: vec![("Tab 1".to_owned(), content)], warnings, ..Default::default() })
+    Ok(Imported {
+        tabs: vec![("Tab 1".to_owned(), content)],
+        warnings,
+        ..Default::default()
+    })
 }
 
 /// The text a cell is written as in CSV, TSV and JSON: dates, percentages and currency as they show, other
@@ -323,7 +379,9 @@ pub fn import(bytes: &[u8], delimiter: Option<u8>, opts: &ImportOptions) -> Resu
 pub(crate) fn shown_for_data(value: &Value, num_fmt: Option<&str>) -> String {
     match value {
         Value::Number(n) => match num_fmt {
-            Some(f) if numfmt::is_date_format(f) || f.contains('%') || f.contains('$') => numfmt::format_value(value, Some(f)).0,
+            Some(f) if numfmt::is_date_format(f) || f.contains('%') || f.contains('$') => {
+                numfmt::format_value(value, Some(f)).0
+            }
             _ => number_text(*n),
         },
         v => v.display(),
@@ -335,25 +393,36 @@ pub(crate) fn shown_for_data(value: &Value, num_fmt: Option<&str>) -> String {
 pub fn export(wb: &Workbook, opts: &ExportOptions, delimiter: u8) -> Result<Vec<u8>, FormatError> {
     let format = if delimiter == b'\t' { "TSV" } else { "CSV" };
     let tab_id = export_tab(wb, opts).ok_or(FormatError::write(format, "it has no tabs"))?;
-    let tab = wb.tab(tab_id).ok_or(FormatError::write(format, "that tab doesn't exist"))?;
-    let mut w = ::csv::WriterBuilder::new().delimiter(delimiter).flexible(true).from_writer(Vec::new());
+    let tab = wb
+        .tab(tab_id)
+        .ok_or(FormatError::write(format, "that tab doesn't exist"))?;
+    let mut w = ::csv::WriterBuilder::new()
+        .delimiter(delimiter)
+        .flexible(true)
+        .from_writer(Vec::new());
     if let Some(used) = tab.used_rect() {
         let mut line: Vec<String> = Vec::with_capacity(used.cols() as usize);
         for r in 0..=used.r2 {
             line.clear();
             for c in 0..=used.c2 {
                 let cell = tab.cell_at(crate::addr::CellPos::new(r, c));
-                line.push(shown_for_data(&cell.value, wb.style_of(cell.style).num_fmt.as_deref()));
+                line.push(shown_for_data(
+                    &cell.value,
+                    wb.style_of(cell.style).num_fmt.as_deref(),
+                ));
             }
             if line.len() == 1 && line[0].is_empty() {
                 // An empty line would be skipped when read back; an empty quoted field keeps the row.
-                w.write_record([""].iter()).map_err(|e| FormatError::write(format, e.to_string()))?;
+                w.write_record([""].iter())
+                    .map_err(|e| FormatError::write(format, e.to_string()))?;
                 continue;
             }
-            w.write_record(&line).map_err(|e| FormatError::write(format, e.to_string()))?;
+            w.write_record(&line)
+                .map_err(|e| FormatError::write(format, e.to_string()))?;
         }
     }
-    w.into_inner().map_err(|e| FormatError::write(format, e.to_string()))
+    w.into_inner()
+        .map_err(|e| FormatError::write(format, e.to_string()))
 }
 
 #[cfg(test)]
@@ -364,21 +433,36 @@ mod tests {
     fn wb_of(content: &TabContent) -> Workbook {
         let mut wb = Workbook::new();
         let t = wb.tabs[0].id;
-        wb.apply(&Op::ReplaceTab { tab: t, content: Box::new(content.clone()) }, &Actor { account: "a", at: 0 }).expect("apply");
+        wb.apply(
+            &Op::ReplaceTab {
+                tab: t,
+                content: Box::new(content.clone()),
+            },
+            &Actor {
+                account: "a",
+                at: 0,
+            },
+        )
+        .expect("apply");
         wb
     }
 
     #[test]
     fn round_trip() {
         let csv = "name,amount,share,when\nada,1200,50%,2026-10-17\n\"b, c\",3.5,,\n";
-        let imported = import(csv.as_bytes(), Some(b','), &ImportOptions::default()).expect("import");
+        let imported =
+            import(csv.as_bytes(), Some(b','), &ImportOptions::default()).expect("import");
         let (_, content) = &imported.tabs[0];
         assert_eq!(content.rows, 3);
         assert_eq!(content.columns[1].values[1], Value::Number(1200.0));
         assert_eq!(content.columns[2].values[1], Value::Number(0.5));
         let wb = wb_of(content);
-        let out = String::from_utf8(export(&wb, &ExportOptions::default(), b',').expect("export")).expect("utf8");
-        assert_eq!(out, "name,amount,share,when\nada,1200,50%,2026-10-17\n\"b, c\",3.5,,\n");
+        let out = String::from_utf8(export(&wb, &ExportOptions::default(), b',').expect("export"))
+            .expect("utf8");
+        assert_eq!(
+            out,
+            "name,amount,share,when\nada,1200,50%,2026-10-17\n\"b, c\",3.5,,\n"
+        );
     }
 
     #[test]
@@ -386,14 +470,20 @@ mod tests {
         let imported = import(b"a;b\n1;2\n", None, &ImportOptions::default()).expect("import");
         assert_eq!(imported.tabs[0].1.cols, 2);
         // Decimal commas don't fool it.
-        let imported = import(b"x;y\n1,5;2,5\n3,25;4\n", None, &ImportOptions::default()).expect("import");
+        let imported =
+            import(b"x;y\n1,5;2,5\n3,25;4\n", None, &ImportOptions::default()).expect("import");
         assert_eq!(imported.tabs[0].1.cols, 2);
         assert_eq!(imported.tabs[0].1.columns[0].values[1], Value::from("1,5"));
     }
 
     #[test]
     fn sep_line_and_quoted_newlines() {
-        let imported = import(b"sep=|\na|b\n\"line one\nline two\"|2\n", None, &ImportOptions::default()).expect("import");
+        let imported = import(
+            b"sep=|\na|b\n\"line one\nline two\"|2\n",
+            None,
+            &ImportOptions::default(),
+        )
+        .expect("import");
         let c = &imported.tabs[0].1;
         assert_eq!(c.rows, 2);
         assert_eq!(c.columns[0].values[1], Value::from("line one\nline two"));
@@ -402,7 +492,12 @@ mod tests {
 
     #[test]
     fn keeps_spellings_that_numbers_would_lose() {
-        let imported = import(b"zip,card,n\n02139,4111111111111111,7\n", None, &ImportOptions::default()).expect("import");
+        let imported = import(
+            b"zip,card,n\n02139,4111111111111111,7\n",
+            None,
+            &ImportOptions::default(),
+        )
+        .expect("import");
         let c = &imported.tabs[0].1;
         assert_eq!(c.columns[0].values[1], Value::from("02139"));
         assert_eq!(c.columns[1].values[1], Value::from("4111111111111111"));
@@ -411,7 +506,12 @@ mod tests {
 
     #[test]
     fn header_detection_keeps_year_headers_as_text() {
-        let imported = import(b"region,2024,2025\neu,1,2\nus,3,4\n", None, &ImportOptions::default()).expect("import");
+        let imported = import(
+            b"region,2024,2025\neu,1,2\nus,3,4\n",
+            None,
+            &ImportOptions::default(),
+        )
+        .expect("import");
         assert_eq!(imported.tabs[0].1.columns[1].values[0], Value::from("2024"));
         let imported = import(b"1,2\n3,4\n", None, &ImportOptions::default()).expect("import");
         assert_eq!(imported.tabs[0].1.columns[0].values[0], Value::Number(1.0));
@@ -419,7 +519,8 @@ mod tests {
 
     #[test]
     fn errors_and_logicals() {
-        let imported = import(b"a,b\n#N/A,TRUE\n", None, &ImportOptions::default()).expect("import");
+        let imported =
+            import(b"a,b\n#N/A,TRUE\n", None, &ImportOptions::default()).expect("import");
         let c = &imported.tabs[0].1;
         assert_eq!(c.columns[0].values[1], Value::Error(ErrorKind::NA));
         assert_eq!(c.columns[1].values[1], Value::Bool(true));

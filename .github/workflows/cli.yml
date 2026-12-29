@@ -1,17 +1,29 @@
-# Builds the `calc` command for every system on that system, and tries it there without a sign-in. Nothing is published:
-# the programs are kept with the run for 30 days. Starts with a push to a branch named build/cli-*.
+# Builds the `calc` command for every system on that system, and tries it there without a sign-in. Nothing is published here.
+# A push to staging builds a new version only, and keeps the packages for the release (backend.yml, job `packages`).
+# A push to a branch named build/cli-*, or a start by hand, always builds: to look at, kept with the run for 30 days.
 name: Command line
 
 on:
   push:
-    branches: ["build/cli-*"]
+    branches: [staging, "build/cli-*"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: cli-${{ github.sha }}
+
 jobs:
+  plan:
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/packages.yml@main
+    with:
+      step: plan
+      by_hand: ${{ github.ref != 'refs/heads/staging' || github.event_name != 'push' }}
+
   build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     name: ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -47,9 +59,17 @@ jobs:
           for system in debian:11-slim ubuntu:22.04 amazonlinux:2023; do
             docker run --rm -v "$PWD/programs/${{ matrix.target }}:/p:ro" "$system" /p/calc --version
           done
+      - name: Pack it
+        run: python scripts/package-cli-release.py --binaries-dir programs --output-dir packages --target ${{ matrix.target }} --without-apps
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: calc-${{ matrix.target }}
-          path: programs/${{ matrix.target }}
+          path: packages/*.tar.gz
           if-no-files-found: error
           retention-days: 30
+
+  keep:
+    needs: [plan, build]
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/packages.yml@main
+    with:
+      step: record

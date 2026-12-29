@@ -53,14 +53,20 @@ pub(crate) struct Rel {
 
 impl<'a> Package<'a> {
     pub fn new(bytes: &'a [u8], format: &'static str) -> Result<Self, FormatError> {
-        let zip = ZipArchive::new(Cursor::new(bytes))
-            .map_err(|e| FormatError::read(format, format!("it is not a valid zip package ({e})")))?;
-        let index = zip.file_names().map(|n| (normalize(n).to_ascii_lowercase(), n.to_owned())).collect();
+        let zip = ZipArchive::new(Cursor::new(bytes)).map_err(|e| {
+            FormatError::read(format, format!("it is not a valid zip package ({e})"))
+        })?;
+        let index = zip
+            .file_names()
+            .map(|n| (normalize(n).to_ascii_lowercase(), n.to_owned()))
+            .collect();
         Ok(Self { zip, index })
     }
 
     fn actual(&self, path: &str) -> Option<String> {
-        self.index.get(&normalize(path).to_ascii_lowercase()).cloned()
+        self.index
+            .get(&normalize(path).to_ascii_lowercase())
+            .cloned()
     }
 
     pub fn has(&self, path: &str) -> bool {
@@ -90,8 +96,14 @@ impl<'a> Package<'a> {
             Some((d, f)) => (d.to_owned(), f.to_owned()),
             None => (String::new(), part.to_owned()),
         };
-        let rels_path = if dir.is_empty() { format!("_rels/{file}.rels") } else { format!("{dir}/_rels/{file}.rels") };
-        let Some(bytes) = self.read(&rels_path) else { return Vec::new() };
+        let rels_path = if dir.is_empty() {
+            format!("_rels/{file}.rels")
+        } else {
+            format!("{dir}/_rels/{file}.rels")
+        };
+        let Some(bytes) = self.read(&rels_path) else {
+            return Vec::new();
+        };
         let mut out = Vec::new();
         let mut r = reader(bytes.as_slice());
         let mut buf = Vec::new();
@@ -99,13 +111,25 @@ impl<'a> Package<'a> {
             buf.clear();
             match r.read_event_into(&mut buf) {
                 Ok(Event::Start(e)) | Ok(Event::Empty(e)) if name_of(&e) == b"Relationship" => {
-                    let (Some(id), Some(kind), Some(target)) = (attr(&e, b"Id"), attr(&e, b"Type"), attr(&e, b"Target")) else {
+                    let (Some(id), Some(kind), Some(target)) =
+                        (attr(&e, b"Id"), attr(&e, b"Type"), attr(&e, b"Target"))
+                    else {
                         continue;
                     };
-                    let external = attr(&e, b"TargetMode").is_some_and(|m| m.eq_ignore_ascii_case("External"));
+                    let external =
+                        attr(&e, b"TargetMode").is_some_and(|m| m.eq_ignore_ascii_case("External"));
                     let kind = kind.rsplit('/').next().unwrap_or("").to_owned();
-                    let target = if external { target } else { resolve(&dir, &target) };
-                    out.push(Rel { id, kind, target, external });
+                    let target = if external {
+                        target
+                    } else {
+                        resolve(&dir, &target)
+                    };
+                    out.push(Rel {
+                        id,
+                        kind,
+                        target,
+                        external,
+                    });
                 }
                 Ok(Event::Eof) | Err(_) => break,
                 _ => {}
@@ -122,7 +146,11 @@ fn normalize(p: &str) -> String {
 /// A relationship target resolved against the directory of the part it belongs to.
 pub(crate) fn resolve(dir: &str, target: &str) -> String {
     let target = target.replace('\\', "/");
-    let mut parts: Vec<&str> = if target.starts_with('/') { Vec::new() } else { dir.split('/').filter(|s| !s.is_empty()).collect() };
+    let mut parts: Vec<&str> = if target.starts_with('/') {
+        Vec::new()
+    } else {
+        dir.split('/').filter(|s| !s.is_empty()).collect()
+    };
     for seg in target.split('/') {
         match seg {
             "" | "." => {}
@@ -150,7 +178,11 @@ struct WorkbookInfo {
 }
 
 fn read_workbook(xml: &[u8]) -> WorkbookInfo {
-    let mut info = WorkbookInfo { sheets: Vec::new(), names: Vec::new(), date1904: false };
+    let mut info = WorkbookInfo {
+        sheets: Vec::new(),
+        names: Vec::new(),
+        date1904: false,
+    };
     let mut r = reader(xml);
     let mut buf = Vec::new();
     loop {
@@ -163,7 +195,10 @@ fn read_workbook(xml: &[u8]) -> WorkbookInfo {
             Event::Start(ref e) | Event::Empty(ref e) => {
                 let empty = matches!(ev, Event::Empty(_));
                 match name_of(e) {
-                    b"workbookPr" => info.date1904 = attr(e, b"date1904").is_some_and(|v| crate::formats::xml::truthy(&v)),
+                    b"workbookPr" => {
+                        info.date1904 =
+                            attr(e, b"date1904").is_some_and(|v| crate::formats::xml::truthy(&v))
+                    }
                     b"sheet" => {
                         let name = attr(e, b"name").unwrap_or_default();
                         let rid = attr(e, b"id").unwrap_or_default();
@@ -172,8 +207,10 @@ fn read_workbook(xml: &[u8]) -> WorkbookInfo {
                     }
                     b"definedName" if !empty => {
                         let name = attr(e, b"name").unwrap_or_default();
-                        let local_sheet = attr(e, b"localSheetId").and_then(|v| v.trim().parse().ok());
-                        let hidden = attr(e, b"hidden").is_some_and(|v| crate::formats::xml::truthy(&v));
+                        let local_sheet =
+                            attr(e, b"localSheetId").and_then(|v| v.trim().parse().ok());
+                        let hidden =
+                            attr(e, b"hidden").is_some_and(|v| crate::formats::xml::truthy(&v));
                         let mut b2 = Vec::new();
                         let text = read_text(&mut r, &mut b2, &[]);
                         info.names.push((name, local_sheet, text, hidden));
@@ -194,8 +231,20 @@ fn read_workbook(xml: &[u8]) -> WorkbookInfo {
 
 /// The theme's colours, in `clrScheme` order (dk1, lt1, dk2, lt2, accent1–6, hlink, folHlink).
 fn read_theme(xml: &[u8]) -> Option<Vec<u32>> {
-    let order: [&[u8]; 12] =
-        [b"dk1", b"lt1", b"dk2", b"lt2", b"accent1", b"accent2", b"accent3", b"accent4", b"accent5", b"accent6", b"hlink", b"folHlink"];
+    let order: [&[u8]; 12] = [
+        b"dk1",
+        b"lt1",
+        b"dk2",
+        b"lt2",
+        b"accent1",
+        b"accent2",
+        b"accent3",
+        b"accent4",
+        b"accent5",
+        b"accent6",
+        b"hlink",
+        b"folHlink",
+    ];
     let mut colors: Vec<Option<u32>> = vec![None; 12];
     let mut r = reader(xml);
     let mut buf = Vec::new();
@@ -236,7 +285,13 @@ fn read_theme(xml: &[u8]) -> Option<Vec<u32>> {
         return None;
     }
     let defaults = Palette::default().theme;
-    Some(colors.into_iter().enumerate().map(|(i, c)| c.unwrap_or(defaults[i])).collect())
+    Some(
+        colors
+            .into_iter()
+            .enumerate()
+            .map(|(i, c)| c.unwrap_or(defaults[i]))
+            .collect(),
+    )
 }
 
 /// Shared strings, with rich text flattened and phonetic runs left out.
@@ -267,7 +322,10 @@ fn read_shared_strings(r: &mut dyn BufRead) -> Vec<Arc<str>> {
 
 /// The text of `<t>` elements inside a string item (`<si>`, `<is>`, a comment's `<text>`), skipping phonetic
 /// runs and properties, until the item ends.
-pub(crate) fn read_text_runs<R: BufRead>(xr: &mut quick_xml::Reader<R>, buf: &mut Vec<u8>) -> String {
+pub(crate) fn read_text_runs<R: BufRead>(
+    xr: &mut quick_xml::Reader<R>,
+    buf: &mut Vec<u8>,
+) -> String {
     let mut out = String::new();
     let mut depth = 1usize;
     let mut in_t = false;
@@ -319,12 +377,18 @@ pub(crate) fn decode_escapes(s: &str) -> std::borrow::Cow<'_, str> {
     let mut out = String::with_capacity(s.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'_' && i + 6 < b.len() && b[i + 1] == b'x' && b[i + 6] == b'_' && b[i + 2..i + 6].iter().all(u8::is_ascii_hexdigit) {
-            if let Some(c) = u32::from_str_radix(&s[i + 2..i + 6], 16).ok().and_then(char::from_u32) {
-                out.push(c);
-                i += 7;
-                continue;
-            }
+        if b[i] == b'_'
+            && i + 6 < b.len()
+            && b[i + 1] == b'x'
+            && b[i + 6] == b'_'
+            && b[i + 2..i + 6].iter().all(u8::is_ascii_hexdigit)
+            && let Some(c) = u32::from_str_radix(&s[i + 2..i + 6], 16)
+                .ok()
+                .and_then(char::from_u32)
+        {
+            out.push(c);
+            i += 7;
+            continue;
         }
         let ch = s[i..].chars().next().unwrap_or('\0');
         out.push(ch);
@@ -356,14 +420,27 @@ pub(crate) fn import(bytes: &[u8], _opts: &ImportOptions) -> Result<Imported, Fo
     let by_id: HashMap<&str, &Rel> = wb_rels.iter().map(|r| (r.id.as_str(), r)).collect();
 
     let mut palette = Palette::default();
-    if let Some(theme) = wb_rels.iter().find(|r| r.kind == "theme").and_then(|r| pkg.read(&r.target)).and_then(|x| read_theme(&x)) {
+    if let Some(theme) = wb_rels
+        .iter()
+        .find(|r| r.kind == "theme")
+        .and_then(|r| pkg.read(&r.target))
+        .and_then(|x| read_theme(&x))
+    {
         palette.theme = theme;
     }
-    let mut styles = match wb_rels.iter().find(|r| r.kind == "styles").and_then(|r| pkg.read(&r.target)) {
+    let mut styles = match wb_rels
+        .iter()
+        .find(|r| r.kind == "styles")
+        .and_then(|r| pkg.read(&r.target))
+    {
         Some(x) => styles::read(&x, &mut palette),
         None => styles::CellStyles::default(),
     };
-    if let Some(xml) = wb_rels.iter().find(|r| r.kind.eq_ignore_ascii_case("featurePropertyBag")).and_then(|r| pkg.read(&r.target)) {
+    if let Some(xml) = wb_rels
+        .iter()
+        .find(|r| r.kind.eq_ignore_ascii_case("featurePropertyBag"))
+        .and_then(|r| pkg.read(&r.target))
+    {
         styles.read_controls(&xml);
     }
     let strings: Vec<Arc<str>> = wb_rels
@@ -385,14 +462,24 @@ pub(crate) fn import(bytes: &[u8], _opts: &ImportOptions) -> Result<Imported, Fo
     let mut planned: Vec<Planned> = Vec::new();
     for s in &info.sheets {
         match by_id.get(s.rid.as_str()) {
-            Some(rel) if rel.kind == "worksheet" && pkg.has(&rel.target) => {
-                planned.push(Planned { name: s.name.clone(), path: rel.target.clone(), hidden: s.hidden })
-            }
-            Some(rel) if rel.kind == "chartsheet" => {
-                warnings.say(format!("\"{}\" is a chart sheet, which a sheet can't hold, so it was left out.", s.name))
-            }
-            Some(rel) if rel.kind == "dialogsheet" || rel.kind == "xlMacrosheet" || rel.kind == "xlIntlMacrosheet" => {
-                warnings.say(format!("\"{}\" is a macro or dialog sheet, so it was left out.", s.name))
+            Some(rel) if rel.kind == "worksheet" && pkg.has(&rel.target) => planned.push(Planned {
+                name: s.name.clone(),
+                path: rel.target.clone(),
+                hidden: s.hidden,
+            }),
+            Some(rel) if rel.kind == "chartsheet" => warnings.say(format!(
+                "\"{}\" is a chart sheet, which a sheet can't hold, so it was left out.",
+                s.name
+            )),
+            Some(rel)
+                if rel.kind == "dialogsheet"
+                    || rel.kind == "xlMacrosheet"
+                    || rel.kind == "xlIntlMacrosheet" =>
+            {
+                warnings.say(format!(
+                    "\"{}\" is a macro or dialog sheet, so it was left out.",
+                    s.name
+                ))
             }
             _ => {}
         }
@@ -405,7 +492,13 @@ pub(crate) fn import(bytes: &[u8], _opts: &ImportOptions) -> Result<Imported, Fo
     let sheet_to_tab: Vec<Option<usize>> = info
         .sheets
         .iter()
-        .map(|s| planned.iter().position(|p| by_id.get(s.rid.as_str()).is_some_and(|r| r.target == p.path)))
+        .map(|s| {
+            planned.iter().position(|p| {
+                by_id
+                    .get(s.rid.as_str())
+                    .is_some_and(|r| r.target == p.path)
+            })
+        })
         .collect();
 
     // Tables first: any sheet's formulas may refer to any table.
@@ -446,26 +539,54 @@ pub(crate) fn import(bytes: &[u8], _opts: &ImportOptions) -> Result<Imported, Fo
     for (i, p) in planned.iter().enumerate() {
         let out = pkg
             .stream(&p.path, |r| sheet::read(r, i, &ctx, &mut warnings))
-            .ok_or_else(|| FormatError::read(FORMAT, format!("the worksheet \"{}\" can't be read", p.name)))??;
+            .ok_or_else(|| {
+                FormatError::read(
+                    FORMAT,
+                    format!("the worksheet \"{}\" can't be read", p.name),
+                )
+            })??;
         let rels = &sheet_rels[i];
         if let Some(rid) = &out.drawing
             && let Some(rel) = rels.iter().find(|r| &r.id == rid && !r.external)
         {
-            let found = drawing::read(&mut pkg, &rel.target, i, &out.content, &tab_names, &mut warnings);
+            let found = drawing::read(
+                &mut pkg,
+                &rel.target,
+                i,
+                &out.content,
+                &tab_names,
+                &mut warnings,
+            );
             charts.extend(found);
         }
-        let threaded = rels.iter().find(|r| r.kind == "threadedComment" && !r.external);
+        let threaded = rels
+            .iter()
+            .find(|r| r.kind == "threadedComment" && !r.external);
         let legacy = rels.iter().find(|r| r.kind == "comments" && !r.external);
-        let persons = wb_rels.iter().find(|r| r.kind == "person").map(|r| r.target.clone());
+        let persons = wb_rels
+            .iter()
+            .find(|r| r.kind == "person")
+            .map(|r| r.target.clone());
         if let Some(rel) = threaded {
-            notes.extend(comments::read_threaded(&mut pkg, &rel.target, persons.as_deref(), i));
+            notes.extend(comments::read_threaded(
+                &mut pkg,
+                &rel.target,
+                persons.as_deref(),
+                i,
+            ));
         } else if let Some(rel) = legacy {
             notes.extend(comments::read_legacy(&mut pkg, &rel.target, i));
         }
         if p.hidden {
-            warnings.say(format!("\"{}\" was hidden in the file; sheets show every tab.", p.name));
+            warnings.say(format!(
+                "\"{}\" was hidden in the file; sheets show every tab.",
+                p.name
+            ));
         }
-        tab_info.push(TabInfo { color: out.color, hidden: p.hidden });
+        tab_info.push(TabInfo {
+            color: out.color,
+            hidden: p.hidden,
+        });
         tabs.push((p.name.clone(), out.content));
     }
     for (k, c) in charts.iter_mut().enumerate() {
@@ -490,14 +611,32 @@ pub(crate) fn import(bytes: &[u8], _opts: &ImportOptions) -> Result<Imported, Fo
             warnings.count("external_name", || name.clone());
             continue;
         }
-        defined.push(DefinedName { name: name.clone(), text, tab });
+        defined.push(DefinedName {
+            name: name.clone(),
+            text,
+            tab,
+        });
     }
 
-    if let Some(xml) = pkg.read(super::cell_controls::PART) { super::cell_controls::restore(&xml, &mut tabs); }
-    if let Some(xml)=pkg.read(super::conditional::PART){super::conditional::restore(&xml,&mut tabs);}
+    if let Some(xml) = pkg.read(super::cell_controls::PART) {
+        super::cell_controls::restore(&xml, &mut tabs);
+    }
+    if let Some(xml) = pkg.read(super::conditional::PART) {
+        super::conditional::restore(&xml, &mut tabs);
+    }
     let warnings = warnings.finish(describe);
-    let mut imported=Imported { tabs, names: defined, warnings, tab_info, charts, notes, ..Default::default() };
-    if let Some(xml)=super::programs::read_package(bytes) {super::programs::restore(&xml,&mut imported);}
+    let mut imported = Imported {
+        tabs,
+        names: defined,
+        warnings,
+        tab_info,
+        charts,
+        notes,
+        ..Default::default()
+    };
+    if let Some(xml) = super::programs::read_package(bytes) {
+        super::programs::restore(&xml, &mut imported);
+    }
     Ok(imported)
 }
 
@@ -511,17 +650,44 @@ fn describe(kind: &str, n: usize) -> String {
             "{} use something Calc can't read yet, so they keep the values they last had",
             plural(n, "formula", "formulas")
         ),
-        "data_table" => format!("{} of what-if data tables keep the values they last had", plural(n, "cell", "cells")),
-        "external_name" => format!("{} refer to other files and were left out", plural(n, "defined name", "defined names")),
-        "hyperlink" => format!("{} were kept as their text, without the link", plural(n, "linked cell", "linked cells")),
-        "conditional" => format!("{} aren't kept", plural(n, "conditional format", "conditional formats")),
-        "validation" => format!("{} aren't kept", plural(n, "data validation rule", "data validation rules")),
+        "data_table" => format!(
+            "{} of what-if data tables keep the values they last had",
+            plural(n, "cell", "cells")
+        ),
+        "external_name" => format!(
+            "{} refer to other files and were left out",
+            plural(n, "defined name", "defined names")
+        ),
+        "hyperlink" => format!(
+            "{} were kept as their text, without the link",
+            plural(n, "linked cell", "linked cells")
+        ),
+        "conditional" => format!(
+            "{} aren't kept",
+            plural(n, "conditional format", "conditional formats")
+        ),
+        "validation" => format!(
+            "{} aren't kept",
+            plural(n, "data validation rule", "data validation rules")
+        ),
         "picture" => format!("{} aren't kept", plural(n, "picture", "pictures")),
-        "shape" => format!("{} aren't kept", plural(n, "shape or text box", "shapes and text boxes")),
-        "chart_kind" => format!("{} drawn as the nearest kind a sheet has", plural(n, "chart was", "charts were")),
-        "chart_data" => format!("{} use data a sheet chart can't follow and were left out", plural(n, "chart", "charts")),
+        "shape" => format!(
+            "{} aren't kept",
+            plural(n, "shape or text box", "shapes and text boxes")
+        ),
+        "chart_kind" => format!(
+            "{} drawn as the nearest kind a sheet has",
+            plural(n, "chart was", "charts were")
+        ),
+        "chart_data" => format!(
+            "{} use data a sheet chart can't follow and were left out",
+            plural(n, "chart", "charts")
+        ),
         "rotation" => format!("{} lost their text rotation", plural(n, "style", "styles")),
-        "filter" => format!("{} lost their filter buttons (the rows they hid stay hidden)", plural(n, "tab", "tabs")),
+        "filter" => format!(
+            "{} lost their filter buttons (the rows they hid stay hidden)",
+            plural(n, "tab", "tabs")
+        ),
         other => format!("{n} × {other}"),
     }
 }
@@ -532,8 +698,14 @@ mod tests {
 
     #[test]
     fn paths() {
-        assert_eq!(resolve("xl", "worksheets/sheet1.xml"), "xl/worksheets/sheet1.xml");
-        assert_eq!(resolve("xl/worksheets", "../drawings/drawing1.xml"), "xl/drawings/drawing1.xml");
+        assert_eq!(
+            resolve("xl", "worksheets/sheet1.xml"),
+            "xl/worksheets/sheet1.xml"
+        );
+        assert_eq!(
+            resolve("xl/worksheets", "../drawings/drawing1.xml"),
+            "xl/drawings/drawing1.xml"
+        );
         assert_eq!(resolve("xl", "/xl/styles.xml"), "xl/styles.xml");
         assert_eq!(resolve("", "xl/workbook.xml"), "xl/workbook.xml");
     }

@@ -79,13 +79,13 @@ async fn restore(
                     }),
                 )
             });
-            if let Some((_, Some(area))) = only {
-                if area.rows() as u64 * area.cols() as u64 > 200_000 {
-                    return Err(ApiError::too_large(
-                        "This restore covers more than 200,000 cells.",
-                        "Restore a smaller range, a whole tab or the whole sheet.",
-                    ));
-                }
+            if let Some((_, Some(area))) = only
+                && area.rows() as u64 * area.cols() as u64 > 200_000
+            {
+                return Err(ApiError::too_large(
+                    "This restore covers more than 200,000 cells.",
+                    "Restore a smaller range, a whole tab or the whole sheet.",
+                ));
             }
             calc_engine::diff::plan_restore(current, &target, only).map_err(ApiError::from)
         })],

@@ -424,6 +424,12 @@ async fn comments_follow_moved_cells_and_protections_enforce_roles() {
         )
         .await;
     expect(&presence, 204);
+    // A sign-in belongs into the header, never into an address.
+    let address = format!("{}{line}/events?access_token={}", h.url, ada.token);
+    assert_eq!(
+        h.http.get(address).send().await.unwrap().status().as_u16(),
+        401
+    );
     let events = h
         .http
         .get(format!("{}{line}/events?since=0", h.url))

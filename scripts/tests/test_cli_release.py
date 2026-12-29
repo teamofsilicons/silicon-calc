@@ -114,6 +114,23 @@ class CliReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "executable differs"):
                 package.verify_archive(archive, "linux-x86_64", package.sha256(binary), manifest)
 
+    def test_packing_without_silicon_apps_gives_the_same_kind_of_archive(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, output = root / "build", root / "packages"
+            source.mkdir()
+            output.mkdir()
+            target = "windows-x86_64"
+            binary = source / "calc.exe"
+            binary.write_bytes(native_bytes(target))
+            receipt = {"target": target, "triple": package.TARGETS[target], "version": "0.3.1",
+                       "sourceFingerprint": "frozen", "binarySha256": package.sha256(binary)}
+            (source / "build.json").write_text(json.dumps(receipt))
+            package.package_target(source, target, output, "0.3.1", "frozen", None)
+            with tarfile.open(output / f"calc-0.3.1-{target}.tar.gz") as archive:
+                self.assertEqual({m.name: m.mode for m in archive.getmembers()}, {"apps.yaml": 0o644, "bin/calc.exe": 0o755})
+                self.assertIn(b"version: 0.3.1\n", archive.extractfile("apps.yaml").read())
+
     def test_builds_reuse_one_target_directory_and_select_real_cross_compilers(self):
         with patch.object(build.package, "native_target", return_value="macos-aarch64"):
             for target in package.REQUIRED:

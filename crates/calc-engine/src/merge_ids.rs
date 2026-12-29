@@ -200,7 +200,9 @@ pub fn remap(source: &Workbook, ids: &MergeIds) -> Result<Workbook, OpError> {
             .iter()
             .map(|r| rectangle(r, rows, cols))
             .collect();
-        for rule in &mut copy.format_rules {rule.area=rectangle(&rule.area,rows,cols);}
+        for rule in &mut copy.format_rules {
+            rule.area = rectangle(&rule.area, rows, cols);
+        }
         if let Some(code) = &mut copy.code {
             code.inputs = code
                 .inputs
@@ -532,16 +534,15 @@ fn copy_cell(
         .formula
         .and_then(|g| source.group(g))
         .is_some_and(|g| pending_dependencies(source, out, tab, source_cell, &g.expr))
+        && let Some(previous) = previous
     {
-        if let Some(previous) = previous {
-            if previous
-                .tab(tab)
-                .is_some_and(|t| t.rows.pos_of(row).is_some() && t.cols.pos_of(col).is_some())
-            {
-                copy_cell(out, previous, tab, row, col, None);
-            }
-            return;
+        if previous
+            .tab(tab)
+            .is_some_and(|t| t.rows.pos_of(row).is_some() && t.cols.pos_of(col).is_some())
+        {
+            copy_cell(out, previous, tab, row, col, None);
         }
+        return;
     }
     let style = out.styles.intern(source.style_of(cell.style).clone());
     let meta = crate::model::unpack_meta(cell.meta)

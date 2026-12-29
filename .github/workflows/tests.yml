@@ -1,9 +1,13 @@
-# Runs the tests on the system the live server uses, with the real file converters. Not here: the browser tests in web/e2e.
+# The website and the scripts for every pull request, and on staging also the downloads journey with the real file converters.
+# The Rust tests and the image: pod.yml and backend.yml. Not here: the browser tests in web/e2e.
 name: Tests
 
-# Starts only by hand for now. For the final system test, add pull_request and push to main.
-# A few Rust tests only: gh workflow run tests.yml --ref <branch> -f tests='token session sign_in'
+# By hand also the Rust tests on x86, or a few of them: gh workflow run tests.yml --ref <branch> -f tests='token session sign_in'
 on:
+  pull_request:
+    branches: [staging]
+  push:
+    branches: [staging]
   workflow_dispatch:
     inputs:
       tests:
@@ -15,8 +19,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # On staging every commit is tested to its end.
+  group: tests-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -26,6 +31,7 @@ env:
 jobs:
   rust:
     name: Rust, with the real file converters
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     services:
@@ -44,7 +50,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.101.0"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install LibreOffice, the sandbox and the pinned Python
         run: &converters |
@@ -64,7 +70,7 @@ jobs:
 
   downloads:
     name: Downloads journey, with the real service and command line
-    if: ${{ inputs.tests == '' }}
+    if: ${{ github.event_name != 'pull_request' && !inputs.tests }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -84,7 +90,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.101.0"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
@@ -114,14 +120,15 @@ jobs:
 
   web:
     name: Website, and the Python and Node tests of the scripts
-    if: ${{ inputs.tests == '' }}
+    if: ${{ !inputs.tests }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # One of the deploy tests builds a small workspace, and is skipped without cargo.
+      # One of the deploy tests builds a small workspace, and is skipped without cargo. It looks into the folder
+      # `target` as the Rust of the server before the cluster fills it; newer versions put things elsewhere.
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: "1.98.0"

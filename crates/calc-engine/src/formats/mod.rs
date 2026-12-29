@@ -7,16 +7,14 @@
 //! colours and cell notes, and warnings naming anything the file had that a sheet can't hold. [`Imported::plan`]
 //! turns that into one operation that adds the tabs to a workbook.
 
-pub mod csv;
-mod colors;
 mod cell_controls;
+mod colors;
 mod conditional;
+pub mod csv;
 mod html;
 mod json;
-pub mod programs;
 mod numfmts;
-#[cfg(any(test, feature = "formats-wip"))]
-mod ods;
+pub mod programs;
 mod text;
 mod xls;
 mod xlsx;
@@ -51,8 +49,18 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Format; 10] =
-        [Self::Csv, Self::Tsv, Self::Xlsx, Self::Xls, Self::Ods, Self::Numbers, Self::Json, Self::Parquet, Self::Pdf, Self::Html];
+    pub const ALL: [Format; 10] = [
+        Self::Csv,
+        Self::Tsv,
+        Self::Xlsx,
+        Self::Xls,
+        Self::Ods,
+        Self::Numbers,
+        Self::Json,
+        Self::Parquet,
+        Self::Pdf,
+        Self::Html,
+    ];
 
     pub fn extension(self) -> &'static str {
         match self {
@@ -101,24 +109,29 @@ impl Format {
     }
 
     pub fn from_extension(ext: &str) -> Option<Self> {
-        Some(match ext.trim_start_matches('.').to_ascii_lowercase().as_str() {
-            "csv" | "txt" => Self::Csv,
-            "tsv" | "tab" => Self::Tsv,
-            "xlsx" | "xlsm" | "xltx" | "xltm" => Self::Xlsx,
-            "xls" => Self::Xls,
-            "ods" | "ots" => Self::Ods,
-            "numbers" => Self::Numbers,
-            "json" | "jsonl" | "ndjson" => Self::Json,
-            "parquet" => Self::Parquet,
-            "pdf" => Self::Pdf,
-            "html" | "htm" => Self::Html,
-            _ => return None,
-        })
+        Some(
+            match ext.trim_start_matches('.').to_ascii_lowercase().as_str() {
+                "csv" | "txt" => Self::Csv,
+                "tsv" | "tab" => Self::Tsv,
+                "xlsx" | "xlsm" | "xltx" | "xltm" => Self::Xlsx,
+                "xls" => Self::Xls,
+                "ods" | "ots" => Self::Ods,
+                "numbers" => Self::Numbers,
+                "json" | "jsonl" | "ndjson" => Self::Json,
+                "parquet" => Self::Parquet,
+                "pdf" => Self::Pdf,
+                "html" | "htm" => Self::Html,
+                _ => return None,
+            },
+        )
     }
 
     /// From a file name, falling back to the first bytes (and, for zip packages, the parts inside).
     pub fn detect(filename: &str, bytes: &[u8]) -> Option<Self> {
-        if let Some(f) = filename.rsplit_once('.').and_then(|(_, e)| Self::from_extension(e)) {
+        if let Some(f) = filename
+            .rsplit_once('.')
+            .and_then(|(_, e)| Self::from_extension(e))
+        {
             return Some(f);
         }
         if bytes.starts_with(b"PAR1") {
@@ -150,7 +163,16 @@ impl Format {
 
     /// Formats a whole sheet can be downloaded as (the rest download one tab).
     pub fn holds_many_tabs(self) -> bool {
-        matches!(self, Self::Xlsx | Self::Xls | Self::Ods | Self::Numbers | Self::Json | Self::Pdf | Self::Html)
+        matches!(
+            self,
+            Self::Xlsx
+                | Self::Xls
+                | Self::Ods
+                | Self::Numbers
+                | Self::Json
+                | Self::Pdf
+                | Self::Html
+        )
     }
 
     /// Whether a file in this format can be opened (every format but PDF and HTML).
@@ -248,9 +270,15 @@ pub struct ExportOptions {
 #[derive(Debug, thiserror::Error)]
 pub enum FormatError {
     #[error("This file can't be read as {format}: {message}")]
-    Read { format: &'static str, message: String },
+    Read {
+        format: &'static str,
+        message: String,
+    },
     #[error("The sheet can't be written as {format}: {message}")]
-    Write { format: &'static str, message: String },
+    Write {
+        format: &'static str,
+        message: String,
+    },
     #[error("{0} files are converted by the service, not the engine.")]
     External(&'static str),
     #[error("{0} is not supported.")]
@@ -271,11 +299,17 @@ impl FormatError {
     }
 
     pub(crate) fn read(format: &'static str, message: impl Into<String>) -> Self {
-        Self::Read { format, message: message.into() }
+        Self::Read {
+            format,
+            message: message.into(),
+        }
     }
 
     pub(crate) fn write(format: &'static str, message: impl Into<String>) -> Self {
-        Self::Write { format, message: message.into() }
+        Self::Write {
+            format,
+            message: message.into(),
+        }
     }
 }
 
@@ -318,7 +352,11 @@ pub(crate) fn export_tab(wb: &Workbook, opts: &ExportOptions) -> Option<TabId> {
 }
 
 /// The tabs an export of a whole sheet writes: the one asked for, or all of them.
-pub(crate) fn export_tabs(wb: &Workbook, opts: &ExportOptions, format: &'static str) -> Result<Vec<TabId>, FormatError> {
+pub(crate) fn export_tabs(
+    wb: &Workbook,
+    opts: &ExportOptions,
+    format: &'static str,
+) -> Result<Vec<TabId>, FormatError> {
     match opts.tab {
         Some(t) if wb.tab(t).is_some() => Ok(vec![t]),
         Some(_) => Err(FormatError::write(format, "that tab doesn't exist")),
@@ -348,7 +386,10 @@ pub(crate) struct IndexNames<'a>(pub &'a [String]);
 
 impl TabNames for IndexNames<'_> {
     fn tab_id(&self, name: &str) -> Option<TabId> {
-        self.0.iter().position(|n| n.eq_ignore_ascii_case(name)).map(|i| i as TabId + 1)
+        self.0
+            .iter()
+            .position(|n| n.eq_ignore_ascii_case(name))
+            .map(|i| i as TabId + 1)
     }
 
     fn tab_name(&self, id: TabId) -> Option<String> {
@@ -360,7 +401,13 @@ impl TabNames for IndexNames<'_> {
 pub(crate) fn clean_tab_name(name: &str, fallback: &str) -> String {
     let mut n: String = name
         .chars()
-        .map(|c| if matches!(c, ':' | '\\' | '/' | '?' | '*' | '[' | ']') || c.is_control() { ' ' } else { c })
+        .map(|c| {
+            if matches!(c, ':' | '\\' | '/' | '?' | '*' | '[' | ']') || c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
         .collect();
     n = n.split_whitespace().collect::<Vec<_>>().join(" ");
     let n = n.trim_matches('\'').trim();
@@ -376,11 +423,20 @@ fn unique_name(base: &str, taken: &[String]) -> String {
         return base.to_owned();
     }
     let stem: String = base.chars().take(94).collect();
-    (2..).map(|i| format!("{stem} {i}")).find(|n| free(n)).unwrap_or_default()
+    (2..)
+        .map(|i| format!("{stem} {i}"))
+        .find(|n| free(n))
+        .unwrap_or_default()
 }
 
 /// Rewrites a formula written for the file's tab names to the tab names it gets (`text` without `=`).
-fn rename_in_formula(text: &str, row: u32, col: u32, old: &IndexNames<'_>, new: &IndexNames<'_>) -> String {
+fn rename_in_formula(
+    text: &str,
+    row: u32,
+    col: u32,
+    old: &IndexNames<'_>,
+    new: &IndexNames<'_>,
+) -> String {
     match parse_formula(text, row, col, old) {
         Ok(expr) => to_a1(&expr, row, col, new),
         Err(_) => text.to_owned(),
@@ -399,7 +455,11 @@ fn rename_in_range(range: &str, old: &[String], new: &[String]) -> String {
 impl Imported {
     /// Whether the file gave nothing at all.
     pub fn is_empty(&self) -> bool {
-        self.tabs.iter().all(|(_, c)| c.columns.iter().all(|col| col.values.is_empty() && col.styles.is_empty()))
+        self.tabs.iter().all(|(_, c)| {
+            c.columns
+                .iter()
+                .all(|col| col.values.is_empty() && col.styles.is_empty())
+        })
     }
 
     /// One operation adding every tab of the file to `wb` (at `index`, or after the last tab), with the ids,
@@ -411,7 +471,11 @@ impl Imported {
         let mut names = Vec::with_capacity(self.tabs.len());
         for (i, (name, _)) in self.tabs.iter().enumerate() {
             let clean = clean_tab_name(name, &format!("Tab {}", i + 1));
-            let clean = if valid_tab_name(&clean) { clean } else { format!("Tab {}", i + 1) };
+            let clean = if valid_tab_name(&clean) {
+                clean
+            } else {
+                format!("Tab {}", i + 1)
+            };
             let n = unique_name(&clean, &taken);
             taken.push(n.clone());
             names.push(n);
@@ -419,21 +483,44 @@ impl Imported {
         let renamed = file_names.iter().zip(&names).any(|(a, b)| a != b);
         let ids: Vec<TabId> = if wb.tabs.is_empty() && self.source_tabs.len() == self.tabs.len() {
             self.source_tabs.iter().map(|t| t.0).collect()
-        } else { (0..self.tabs.len() as TabId).map(|i| wb.next_tab_id + i).collect() };
+        } else {
+            (0..self.tabs.len() as TabId)
+                .map(|i| wb.next_tab_id + i)
+                .collect()
+        };
         let (old_n, new_n) = (IndexNames(&file_names), IndexNames(&names));
 
         let mut ops = Vec::new();
-        if let Some(functions) = self.import_functions(wb, &ids, &names) { ops.push(Op::SetFunctions { functions }); }
+        if let Some(functions) = self.import_functions(wb, &ids, &names) {
+            ops.push(Op::SetFunctions { functions });
+        }
         let at = index.map(|i| i.min(wb.tabs.len()));
         for (i, id) in ids.iter().enumerate() {
-            ops.push(Op::AddTab { tab: *id, name: names[i].clone(), index: at.map(|a| a + i) });
+            ops.push(Op::AddTab {
+                tab: *id,
+                name: names[i].clone(),
+                index: at.map(|a| a + i),
+            });
         }
         for (i, (_, content)) in self.tabs.iter().enumerate() {
-            let mut content = if renamed { rename_content(content, &old_n, &new_n) } else { content.clone() };
+            let mut content = if renamed {
+                rename_content(content, &old_n, &new_n)
+            } else {
+                content.clone()
+            };
             self.bind_programs(&mut content, &ids, &names);
-            ops.push(Op::ReplaceTab { tab: ids[i], content: Box::new(content) });
+            ops.push(Op::ReplaceTab {
+                tab: ids[i],
+                content: Box::new(content),
+            });
             if let Some(color) = self.tab_info.get(i).and_then(|t| t.color.clone()) {
-                ops.push(Op::TabProps { tab: ids[i], props: TabProps { color: Some(Some(color)), ..Default::default() } });
+                ops.push(Op::TabProps {
+                    tab: ids[i],
+                    props: TabProps {
+                        color: Some(Some(color)),
+                        ..Default::default()
+                    },
+                });
             }
         }
         // Defined names: the sheet's own stay; the file's are added unless the sheet already defines them.
@@ -445,13 +532,28 @@ impl Imported {
                 if n.tab.is_some() && tab.is_none() {
                     continue;
                 }
-                if all.iter().any(|e| e.name.eq_ignore_ascii_case(&n.name) && e.tab == tab) {
+                if all
+                    .iter()
+                    .any(|e| e.name.eq_ignore_ascii_case(&n.name) && e.tab == tab)
+                {
                     skipped_names.push(n.name.clone());
                     continue;
                 }
-                let text = if renamed { rename_in_formula(&n.text, 0, 0, &old_n, &new_n) } else { n.text.clone() };
-                let text = if self.source_tabs.is_empty() { text } else { programs::bind_formula(&text,0,0,&self.source_tabs,&ids,&names) };
-                all.push(DefinedName { name: n.name.clone(), text, tab });
+                let text = if renamed {
+                    rename_in_formula(&n.text, 0, 0, &old_n, &new_n)
+                } else {
+                    n.text.clone()
+                };
+                let text = if self.source_tabs.is_empty() {
+                    text
+                } else {
+                    programs::bind_formula(&text, 0, 0, &self.source_tabs, &ids, &names)
+                };
+                all.push(DefinedName {
+                    name: n.name.clone(),
+                    text,
+                    tab,
+                });
             }
             if all.len() != wb.names.len() {
                 ops.push(Op::SetNames { names: all });
@@ -459,7 +561,9 @@ impl Imported {
         }
         let used_ids: Vec<&str> = wb.charts.iter().map(|c| c.id.as_str()).collect();
         for (k, chart) in self.charts.iter().enumerate() {
-            let Some(&tab) = ids.get(chart.tab as usize) else { continue };
+            let Some(&tab) = ids.get(chart.tab as usize) else {
+                continue;
+            };
             let mut c = chart.clone();
             c.tab = tab;
             if renamed {
@@ -472,7 +576,12 @@ impl Imported {
             c.id = id;
             ops.push(Op::PutChart { chart: c });
         }
-        ImportPlan { op: Op::Batch { ops }, tabs: ids, names, skipped_names }
+        ImportPlan {
+            op: Op::Batch { ops },
+            tabs: ids,
+            names,
+            skipped_names,
+        }
     }
 
     /// One operation replacing `tab`'s contents with the file's first tab (formulas of that tab that name it
@@ -489,33 +598,60 @@ impl Imported {
             content.clone()
         };
         self.bind_programs(&mut content, &[tab], std::slice::from_ref(&target));
-        let replace=Op::ReplaceTab { tab, content: Box::new(content) };
+        let replace = Op::ReplaceTab {
+            tab,
+            content: Box::new(content),
+        };
         Some(match self.import_functions(wb, &[tab], &[target]) {
-            Some(functions) => Op::Batch {ops:vec![Op::SetFunctions {functions},replace]},
+            Some(functions) => Op::Batch {
+                ops: vec![Op::SetFunctions { functions }, replace],
+            },
             None => replace,
         })
     }
 
-    fn import_functions(&self, wb: &Workbook, ids: &[TabId], names: &[String]) -> Option<Vec<crate::javascript::Function>> {
-        if self.functions.is_empty() {return None;}
-        let mut all=wb.functions.clone();
+    fn import_functions(
+        &self,
+        wb: &Workbook,
+        ids: &[TabId],
+        names: &[String],
+    ) -> Option<Vec<crate::javascript::Function>> {
+        if self.functions.is_empty() {
+            return None;
+        }
+        let mut all = wb.functions.clone();
         for function in &self.functions {
-            let mut f=function.clone();
-            f.code=programs::bind_source(&f.code,&self.source_tabs,ids,names);
-            if !all.contains(&f) {all.push(f);}
+            let mut f = function.clone();
+            f.code = programs::bind_source(&f.code, &self.source_tabs, ids, names);
+            if !all.contains(&f) {
+                all.push(f);
+            }
         }
         Some(all)
     }
 
     fn bind_programs(&self, content: &mut TabContent, ids: &[TabId], names: &[String]) {
-        if self.source_tabs.is_empty() {return;}
-        if let Some(code)=&mut content.code {
-            code.code=programs::bind_source(&code.code,&self.source_tabs,ids,names);
-            code.inputs=code.inputs.iter().filter_map(|id|self.source_tabs.iter().position(|t|t.0==*id).and_then(|i|ids.get(i).copied())).collect();
+        if self.source_tabs.is_empty() {
+            return;
         }
-        for (c,col) in content.columns.iter_mut().enumerate() { for (r,text) in &mut col.formulas {
-            *text=programs::bind_formula(text,*r,c as u32,&self.source_tabs,ids,names);
-        } }
+        if let Some(code) = &mut content.code {
+            code.code = programs::bind_source(&code.code, &self.source_tabs, ids, names);
+            code.inputs = code
+                .inputs
+                .iter()
+                .filter_map(|id| {
+                    self.source_tabs
+                        .iter()
+                        .position(|t| t.0 == *id)
+                        .and_then(|i| ids.get(i).copied())
+                })
+                .collect();
+        }
+        for (c, col) in content.columns.iter_mut().enumerate() {
+            for (r, text) in &mut col.formulas {
+                *text = programs::bind_formula(text, *r, c as u32, &self.source_tabs, ids, names);
+            }
+        }
     }
 
     /// The defined names with their tabs mapped to ids (`ids[i]` is the id tab `i` got).
@@ -527,7 +663,11 @@ impl Imported {
                     Some(i) => Some(*ids.get(i as usize)?),
                     None => None,
                 };
-                Some(DefinedName { name: n.name.clone(), text: n.text.clone(), tab })
+                Some(DefinedName {
+                    name: n.name.clone(),
+                    text: n.text.clone(),
+                    tab,
+                })
             })
             .collect()
     }
@@ -561,7 +701,12 @@ pub(crate) fn number_text(n: f64) -> String {
         let s = format!("{n:.14E}");
         let (m, e) = s.split_once('E').unwrap_or((&s, "0"));
         let e: i32 = e.parse().unwrap_or(0);
-        return format!("{}E{}{:02}", trim_fraction(m), if e < 0 { '-' } else { '+' }, e.abs());
+        return format!(
+            "{}E{}{:02}",
+            trim_fraction(m),
+            if e < 0 { '-' } else { '+' },
+            e.abs()
+        );
     }
     let digits_before = abs.log10().floor() as i32 + 1;
     let decimals = (15 - digits_before).clamp(0, 30) as usize;
@@ -570,7 +715,11 @@ pub(crate) fn number_text(n: f64) -> String {
 }
 
 fn trim_fraction(s: &str) -> String {
-    if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_owned() } else { s.to_owned() }
+    if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        s.to_owned()
+    }
 }
 
 /// A number rounded to 15 significant digits (what `number_text` shows), for formats that hold numbers.
@@ -618,7 +767,11 @@ impl Warnings {
             let mut s = describe(kind, n);
             let examples: Vec<String> = examples.into_iter().filter(|e| !e.is_empty()).collect();
             if !examples.is_empty() {
-                s.push_str(&format!(" ({}{})", examples.join("; "), if n > examples.len() { "; …" } else { "" }));
+                s.push_str(&format!(
+                    " ({}{})",
+                    examples.join("; "),
+                    if n > examples.len() { "; …" } else { "" }
+                ));
             }
             out.push(s);
         }
@@ -628,7 +781,11 @@ impl Warnings {
 
 /// "1 cell" / "3 cells".
 pub(crate) fn plural(n: usize, one: &str, many: &str) -> String {
-    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
 }
 
 #[cfg(test)]
@@ -641,7 +798,7 @@ mod tests {
         assert_eq!(number_text(1200.0), "1200");
         assert_eq!(number_text(-3.5), "-3.5");
         assert_eq!(number_text(std::f64::consts::PI), "3.14159265358979");
-        assert_eq!(number_text(123456789.123456789), "123456789.123457");
+        assert_eq!(number_text(123_456_789.123_456_79), "123456789.123457");
         assert_eq!(number_text(0.001), "0.001");
         assert_eq!(number_text(1e15), "1E+15");
         assert_eq!(number_text(1.5e-12), "1.5E-12");
@@ -653,7 +810,10 @@ mod tests {
     fn tab_names_are_made_valid() {
         assert_eq!(clean_tab_name("Q3: [draft]", "Tab 1"), "Q3 draft");
         assert_eq!(clean_tab_name("   ", "Tab 4"), "Tab 4");
-        assert_eq!(unique_name("Sales", &["sales".into(), "Sales 2".into()]), "Sales 3");
+        assert_eq!(
+            unique_name("Sales", &["sales".into(), "Sales 2".into()]),
+            "Sales 3"
+        );
     }
 
     #[test]
@@ -663,7 +823,11 @@ mod tests {
         assert_eq!(Format::detect("x", b"a\tb\n1\t2\n"), Some(Format::Tsv));
         assert_eq!(Format::detect("x", b"%PDF-1.4"), Some(Format::Pdf));
         assert_eq!(Format::detect("x", b"a,b\n"), Some(Format::Csv));
-        assert_eq!(Format::detect("x", b"a\0,\0b\0\n\0"), Some(Format::Csv), "UTF-16");
+        assert_eq!(
+            Format::detect("x", b"a\0,\0b\0\n\0"),
+            Some(Format::Csv),
+            "UTF-16"
+        );
         assert_eq!(Format::detect("x", b"\x00\x01\x02"), None);
     }
 }

@@ -46,7 +46,10 @@ enum Tok {
     Bool(bool),
     Err(ErrorKind),
     /// A reference, already parsed. `tab` is the name as written.
-    Ref { tab: Option<String>, r: RefTok },
+    Ref {
+        tab: Option<String>,
+        r: RefTok,
+    },
     Func(String),
     Name(String),
     Op(&'static str),
@@ -61,10 +64,24 @@ enum Tok {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum RefTok {
-    Cell { row: (bool, u32), col: (bool, u32) },
-    Area { r1: (bool, u32), c1: (bool, u32), r2: (bool, u32), c2: (bool, u32) },
-    Cols { c1: (bool, u32), c2: (bool, u32) },
-    Rows { r1: (bool, u32), r2: (bool, u32) },
+    Cell {
+        row: (bool, u32),
+        col: (bool, u32),
+    },
+    Area {
+        r1: (bool, u32),
+        c1: (bool, u32),
+        r2: (bool, u32),
+        c2: (bool, u32),
+    },
+    Cols {
+        c1: (bool, u32),
+        c2: (bool, u32),
+    },
+    Rows {
+        r1: (bool, u32),
+        r2: (bool, u32),
+    },
 }
 
 struct Lexer<'a> {
@@ -93,7 +110,7 @@ fn parse_row_part(s: &str) -> Option<(bool, u32)> {
         return None;
     }
     let n: u32 = rest.parse().ok()?;
-    (n >= 1 && n <= MAX_ROWS).then_some((abs, n - 1))
+    (1..=MAX_ROWS).contains(&n).then_some((abs, n - 1))
 }
 
 fn parse_cell_part(s: &str) -> Option<((bool, u32), (bool, u32))> {
@@ -117,11 +134,18 @@ fn parse_cell_part(s: &str) -> Option<((bool, u32), (bool, u32))> {
 
 impl<'a> Lexer<'a> {
     fn new(s: &'a str) -> Self {
-        Self { s, b: s.as_bytes(), i: 0 }
+        Self {
+            s,
+            b: s.as_bytes(),
+            i: 0,
+        }
     }
 
     fn err(&self, message: impl Into<String>) -> ParseError {
-        ParseError { message: message.into(), at: self.s[..self.i].chars().count() }
+        ParseError {
+            message: message.into(),
+            at: self.s[..self.i].chars().count(),
+        }
     }
 
     fn peek_char(&self) -> Option<char> {
@@ -159,7 +183,12 @@ impl<'a> Lexer<'a> {
         if let Some((row, col)) = parse_cell_part(first) {
             if let Some(sec) = second {
                 if let Some((r2, c2)) = parse_cell_part(sec) {
-                    return Some(RefTok::Area { r1: row, c1: col, r2, c2 });
+                    return Some(RefTok::Area {
+                        r1: row,
+                        c1: col,
+                        r2,
+                        c2,
+                    });
                 }
                 self.i = save;
             }
@@ -192,7 +221,9 @@ impl<'a> Lexer<'a> {
                 let mut out = String::new();
                 loop {
                     match self.peek_char() {
-                        None => return Err(self.err("A text value is missing its closing quote (\").")),
+                        None => {
+                            return Err(self.err("A text value is missing its closing quote (\")."));
+                        }
                         Some('"') => {
                             self.i += 1;
                             if self.peek_char() == Some('"') {
@@ -212,9 +243,12 @@ impl<'a> Lexer<'a> {
             }
             '#' => {
                 let rest = &self.s[self.i..];
-                let found = ["#DIV/0!", "#N/A", "#NAME?", "#NULL!", "#NUM!", "#REF!", "#VALUE!", "#SPILL!", "#CALC!", "#CIRC!"]
-                    .iter()
-                    .find(|e| rest.len() >= e.len() && rest[..e.len()].eq_ignore_ascii_case(e));
+                let found = [
+                    "#DIV/0!", "#N/A", "#NAME?", "#NULL!", "#NUM!", "#REF!", "#VALUE!", "#SPILL!",
+                    "#CALC!", "#CIRC!",
+                ]
+                .iter()
+                .find(|e| rest.len() >= e.len() && rest[..e.len()].eq_ignore_ascii_case(e));
                 match found {
                     Some(e) => {
                         self.i += e.len();
@@ -232,7 +266,9 @@ impl<'a> Lexer<'a> {
                 let mut name = String::new();
                 loop {
                     match self.peek_char() {
-                        None => return Err(self.err("A tab name is missing its closing quote (').")),
+                        None => {
+                            return Err(self.err("A tab name is missing its closing quote (')."));
+                        }
                         Some('\'') => {
                             self.i += 1;
                             if self.peek_char() == Some('\'') {
@@ -249,7 +285,9 @@ impl<'a> Lexer<'a> {
                     }
                 }
                 if self.peek_char() != Some('!') {
-                    return Err(self.err(format!("'{name}' must be followed by ! and a reference, like '{name}'!A1.")));
+                    return Err(self.err(format!(
+                        "'{name}' must be followed by ! and a reference, like '{name}'!A1."
+                    )));
                 }
                 self.i += 1;
                 self.ref_after_tab(name)?
@@ -266,7 +304,9 @@ impl<'a> Lexer<'a> {
                 } else {
                     self.i = save;
                     let mut end = self.i;
-                    while end < self.b.len() && (self.b[end].is_ascii_digit() || self.b[end] == b'.') {
+                    while end < self.b.len()
+                        && (self.b[end].is_ascii_digit() || self.b[end] == b'.')
+                    {
                         end += 1;
                     }
                     if end < self.b.len() && (self.b[end] == b'e' || self.b[end] == b'E') {
@@ -283,7 +323,10 @@ impl<'a> Lexer<'a> {
                     }
                     let text = &self.s[self.i..end];
                     self.i = end;
-                    Tok::Num(text.parse().map_err(|_| self.err(format!("{text} is not a number.")))?)
+                    Tok::Num(
+                        text.parse()
+                            .map_err(|_| self.err(format!("{text} is not a number.")))?,
+                    )
                 }
             }
             c if c.is_alphabetic() || c == '_' || c == '$' || c == '\\' => {
@@ -300,7 +343,13 @@ impl<'a> Lexer<'a> {
                         }
                     }
                     // Built-ins have canonical spelling; a named LAMBDA keeps the spelling of its binding.
-                    Tok::Func(if super::functions::is_known(&name) || name.len() != w.len() { name } else { w.to_owned() })
+                    Tok::Func(
+                        if super::functions::is_known(&name) || name.len() != w.len() {
+                            name
+                        } else {
+                            w.to_owned()
+                        },
+                    )
                 } else if let Some(r) = self.try_ref(w) {
                     Tok::Ref { tab: None, r }
                 } else if w.eq_ignore_ascii_case("TRUE") {
@@ -370,7 +419,11 @@ struct Parser<'a, 'n> {
 }
 
 fn coord(part: (bool, u32), at: u32) -> Coord {
-    if part.0 { Coord::Abs(part.1) } else { Coord::Rel(part.1 as i32 - at as i32) }
+    if part.0 {
+        Coord::Abs(part.1)
+    } else {
+        Coord::Rel(part.1 as i32 - at as i32)
+    }
 }
 
 impl Parser<'_, '_> {
@@ -385,30 +438,34 @@ impl Parser<'_, '_> {
     }
 
     fn err(&self, message: impl Into<String>) -> ParseError {
-        let at = self.toks.get(self.pos).map(|t| self.src[..t.1].chars().count()).unwrap_or(self.src.chars().count());
-        ParseError { message: message.into(), at }
+        let at = self
+            .toks
+            .get(self.pos)
+            .map(|t| self.src[..t.1].chars().count())
+            .unwrap_or(self.src.chars().count());
+        ParseError {
+            message: message.into(),
+            at,
+        }
     }
 
     fn expr(&mut self, min_prec: u8) -> Result<Expr, ParseError> {
         let mut lhs = self.unary()?;
-        loop {
-            let op = match self.peek() {
-                Some(Tok::Op(o)) => match *o {
-                    "+" => BinaryOp::Add,
-                    "-" => BinaryOp::Sub,
-                    "*" => BinaryOp::Mul,
-                    "/" => BinaryOp::Div,
-                    "^" => BinaryOp::Pow,
-                    "&" => BinaryOp::Concat,
-                    "=" => BinaryOp::Eq,
-                    "<>" => BinaryOp::Ne,
-                    "<" => BinaryOp::Lt,
-                    "<=" => BinaryOp::Le,
-                    ">" => BinaryOp::Gt,
-                    ">=" => BinaryOp::Ge,
-                    ":" => BinaryOp::Range,
-                    _ => break,
-                },
+        while let Some(Tok::Op(o)) = self.peek() {
+            let op = match *o {
+                "+" => BinaryOp::Add,
+                "-" => BinaryOp::Sub,
+                "*" => BinaryOp::Mul,
+                "/" => BinaryOp::Div,
+                "^" => BinaryOp::Pow,
+                "&" => BinaryOp::Concat,
+                "=" => BinaryOp::Eq,
+                "<>" => BinaryOp::Ne,
+                "<" => BinaryOp::Lt,
+                "<=" => BinaryOp::Le,
+                ">" => BinaryOp::Gt,
+                ">=" => BinaryOp::Ge,
+                ":" => BinaryOp::Range,
                 _ => break,
             };
             let prec = op.precedence();
@@ -458,7 +515,9 @@ impl Parser<'_, '_> {
                     };
                 }
                 // Calling a LAMBDA right where it is written: LAMBDA(x,x+1)(2).
-                Some(Tok::LParen) if matches!(e, Expr::Call(..) | Expr::Paren(..) | Expr::Invoke(..)) => {
+                Some(Tok::LParen)
+                    if matches!(e, Expr::Call(..) | Expr::Paren(..) | Expr::Invoke(..)) =>
+                {
                     self.bump();
                     let args = self.arguments("LAMBDA")?;
                     e = Expr::Invoke(Box::new(e), args);
@@ -487,7 +546,9 @@ impl Parser<'_, '_> {
                 Some(Tok::RParen) => break,
                 _ => {
                     self.pos = self.pos.saturating_sub(1);
-                    return Err(self.err(format!("{name}( is missing a , between arguments or its closing ).")));
+                    return Err(self.err(format!(
+                        "{name}( is missing a , between arguments or its closing )."
+                    )));
                 }
             }
         }
@@ -504,14 +565,26 @@ impl Parser<'_, '_> {
         };
         let (ar, ac) = (self.at_row, self.at_col);
         Ok(match r {
-            RefTok::Cell { row, col } => Expr::Cell(CellRef { tab, row: coord(row, ar), col: coord(col, ac) }),
+            RefTok::Cell { row, col } => Expr::Cell(CellRef {
+                tab,
+                row: coord(row, ar),
+                col: coord(col, ac),
+            }),
             RefTok::Area { r1, c1, r2, c2 } => Expr::Range(RangeRef {
                 tab,
                 rows: Some((coord(r1, ar), coord(r2, ar))),
                 cols: Some((coord(c1, ac), coord(c2, ac))),
             }),
-            RefTok::Cols { c1, c2 } => Expr::Range(RangeRef { tab, rows: None, cols: Some((coord(c1, ac), coord(c2, ac))) }),
-            RefTok::Rows { r1, r2 } => Expr::Range(RangeRef { tab, rows: Some((coord(r1, ar), coord(r2, ar))), cols: None }),
+            RefTok::Cols { c1, c2 } => Expr::Range(RangeRef {
+                tab,
+                rows: None,
+                cols: Some((coord(c1, ac), coord(c2, ac))),
+            }),
+            RefTok::Rows { r1, r2 } => Expr::Range(RangeRef {
+                tab,
+                rows: Some((coord(r1, ar), coord(r2, ar))),
+                cols: None,
+            }),
         })
     }
 
@@ -601,19 +674,36 @@ impl Parser<'_, '_> {
 }
 
 /// Parses formula text (without the leading `=`) written in the cell at (`row`, `col`).
-pub fn parse_formula(src: &str, row: u32, col: u32, names: &dyn TabNames) -> Result<Expr, ParseError> {
+pub fn parse_formula(
+    src: &str,
+    row: u32,
+    col: u32,
+    names: &dyn TabNames,
+) -> Result<Expr, ParseError> {
     let mut lexer = Lexer::new(src);
     let mut toks = Vec::new();
     while let Some(t) = lexer.next()? {
         toks.push(t);
     }
     if toks.is_empty() {
-        return Err(ParseError { message: "The formula is empty.".into(), at: 0 });
+        return Err(ParseError {
+            message: "The formula is empty.".into(),
+            at: 0,
+        });
     }
-    let mut p = Parser { toks, pos: 0, at_row: row, at_col: col, names, src };
+    let mut p = Parser {
+        toks,
+        pos: 0,
+        at_row: row,
+        at_col: col,
+        names,
+        src,
+    };
     let e = p.expr(0)?;
     if p.pos < p.toks.len() {
-        return Err(p.err("There is more after the end of the formula; is an operator or ( missing?"));
+        return Err(
+            p.err("There is more after the end of the formula; is an operator or ( missing?")
+        );
     }
     Ok(e)
 }
@@ -634,7 +724,11 @@ fn write_coord_a1(c: Coord, at: u32, is_col: bool, max: u32) -> Option<String> {
     if p >= max {
         return None;
     }
-    let body = if is_col { col_name(p) } else { (p + 1).to_string() };
+    let body = if is_col {
+        col_name(p)
+    } else {
+        (p + 1).to_string()
+    };
     Some(if c.is_abs() { format!("${body}") } else { body })
 }
 
@@ -655,7 +749,11 @@ fn write_ref(e: &Expr, row: u32, col: u32, names: &dyn TabNames) -> String {
                     write_coord_a1(c.col, col, true, MAX_COLS)?,
                     write_coord_a1(c.row, row, false, MAX_ROWS)?
                 );
-                Some(if matches!(e, Expr::Spill(_)) { format!("{s}#") } else { s })
+                Some(if matches!(e, Expr::Spill(_)) {
+                    format!("{s}#")
+                } else {
+                    s
+                })
             }
             Expr::Range(r) => {
                 let pre = tab_prefix(r.tab, names)?;
@@ -689,7 +787,9 @@ fn write_ref(e: &Expr, row: u32, col: u32, names: &dyn TabNames) -> String {
 /// Writes a tree as A1 text (without `=`) for the cell at (`row`, `col`).
 pub fn to_a1(e: &Expr, row: u32, col: u32, names: &dyn TabNames) -> String {
     let mut out = String::new();
-    write_expr(e, &mut out, &mut |e, out| out.push_str(&write_ref(e, row, col, names)));
+    write_expr(e, &mut out, &mut |e, out| {
+        out.push_str(&write_ref(e, row, col, names))
+    });
     out
 }
 
@@ -707,18 +807,34 @@ pub fn r1c1_key(e: &Expr) -> String {
     write_expr(e, &mut out, &mut |e, out| {
         let tab = |t: Option<TabId>| t.map(|t| format!("#{t}!")).unwrap_or_default();
         match e {
-            Expr::Cell(c) => out.push_str(&format!("{}{}{}", tab(c.tab), write_coord_r1c1(c.row, 'R'), write_coord_r1c1(c.col, 'C'))),
-            Expr::Spill(c) => {
-                out.push_str(&format!("{}{}{}#", tab(c.tab), write_coord_r1c1(c.row, 'R'), write_coord_r1c1(c.col, 'C')))
-            }
+            Expr::Cell(c) => out.push_str(&format!(
+                "{}{}{}",
+                tab(c.tab),
+                write_coord_r1c1(c.row, 'R'),
+                write_coord_r1c1(c.col, 'C')
+            )),
+            Expr::Spill(c) => out.push_str(&format!(
+                "{}{}{}#",
+                tab(c.tab),
+                write_coord_r1c1(c.row, 'R'),
+                write_coord_r1c1(c.col, 'C')
+            )),
             Expr::Range(r) => {
                 out.push_str(&tab(r.tab));
                 match r.rows {
-                    Some((a, b)) => out.push_str(&format!("{}:{}", write_coord_r1c1(a, 'R'), write_coord_r1c1(b, 'R'))),
+                    Some((a, b)) => out.push_str(&format!(
+                        "{}:{}",
+                        write_coord_r1c1(a, 'R'),
+                        write_coord_r1c1(b, 'R')
+                    )),
                     None => out.push_str("R*"),
                 }
                 match r.cols {
-                    Some((a, b)) => out.push_str(&format!("{}:{}", write_coord_r1c1(a, 'C'), write_coord_r1c1(b, 'C'))),
+                    Some((a, b)) => out.push_str(&format!(
+                        "{}:{}",
+                        write_coord_r1c1(a, 'C'),
+                        write_coord_r1c1(b, 'C')
+                    )),
                     None => out.push_str("C*"),
                 }
             }
@@ -878,7 +994,9 @@ mod tests {
         let e = parse_formula("1+2*3^2", 0, 0, &NoTabs).expect("parse");
         assert_eq!(to_a1(&e, 0, 0, &NoTabs), "1+2*3^2");
         match e {
-            Expr::Binary(BinaryOp::Add, _, b) => assert!(matches!(*b, Expr::Binary(BinaryOp::Mul, _, _))),
+            Expr::Binary(BinaryOp::Add, _, b) => {
+                assert!(matches!(*b, Expr::Binary(BinaryOp::Mul, _, _)))
+            }
             other => panic!("{other:?}"),
         }
     }
@@ -888,6 +1006,9 @@ mod tests {
         assert!(parse_formula("SUM(1,2", 0, 0, &NoTabs).is_err());
         assert!(parse_formula("1+", 0, 0, &NoTabs).is_err());
         assert!(parse_formula("\"abc", 0, 0, &NoTabs).is_err());
-        assert_eq!(parse_formula("Nope!A1", 0, 0, &Tabs), Ok(Expr::Error(ErrorKind::Ref)));
+        assert_eq!(
+            parse_formula("Nope!A1", 0, 0, &Tabs),
+            Ok(Expr::Error(ErrorKind::Ref))
+        );
     }
 }

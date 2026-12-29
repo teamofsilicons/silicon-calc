@@ -1,7 +1,7 @@
 //! Trusted file conversion helpers. User commands run only in the browser.
 //!
-//! Parquet uses an isolated DuckDB database per conversion. LibreOffice and the
-//! fixed Python converter run with OS sandbox and resource limits. Native Numbers
+//! Reading Parquet runs DuckDB in a second process of the program that asks (`read_parquet`), LibreOffice and the
+//! fixed Python converter in theirs, all with OS sandbox and resource limits. Writing Parquet stays in this process. Native Numbers
 //! automation is a separate, explicit desktop-only opt-in; it is not OS confined.
 //! These blocking helpers are called on a service blocking thread.
 
@@ -9,6 +9,7 @@ mod boxed;
 mod convert;
 mod duck;
 mod error;
+mod parquet;
 mod sandbox;
 mod script;
 mod source;
@@ -30,6 +31,7 @@ use calc_engine::{
 
 pub use convert::{NUMBERS_MAX_CELLS, XLS_MAX_COLS, XLS_MAX_ROWS};
 pub use error::{RunError, RunErrorKind};
+pub use parquet::{READ_PARQUET, read_parquet};
 pub use source::{CellRead, SheetSource};
 pub use table::{ColumnType, Table};
 
@@ -72,7 +74,7 @@ pub struct Limits {
     pub output_bytes: usize,
     /// The most cells a result kept whole (written into a tab) may have.
     pub result_cells: u64,
-    /// Threads DuckDB (and numpy, pyarrow) may use.
+    /// Threads DuckDB may use.
     pub threads: usize,
     /// The most bytes a converter may keep in its scratch folder.
     pub scratch_bytes: u64,
@@ -95,13 +97,15 @@ impl Default for Limits {
 /// How the runner is set up.
 #[derive(Clone, Debug)]
 pub struct RunnerConfig {
-    /// The Python with pandas, numpy, pyarrow, duckdb, numbers-parser and xlwt (`scripts/setup-runner.sh` makes
-    /// one at `.dev/runner-venv`).
+    /// The Python with numbers-parser and xlwt (`scripts/setup-runner.sh` makes one at
+    /// `.dev/runner-venv`).
     pub python: PathBuf,
     pub sandbox: SandboxMode,
     /// Where each run gets its scratch folder (default: the system's temporary folder).
     pub scratch_root: PathBuf,
     pub limits: Limits,
+    /// The command that calls `read_parquet` in its own process: this program with `READ_PARQUET`.
+    pub parquet: Vec<std::ffi::OsString>,
 }
 
 impl RunnerConfig {
@@ -113,12 +117,15 @@ impl RunnerConfig {
             sandbox,
             scratch_root: std::env::temp_dir().join("silicon-calc-runs"),
             limits: Limits::default(),
+            parquet: std::env::current_exe()
+                .map(|program| vec![program.into(), READ_PARQUET.into()])
+                .unwrap_or_default(),
         }
     }
 }
 
 /// One column of a result.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct OutColumn {
     pub name: String,
     /// The number format its cells get when written (dates, times), if any.

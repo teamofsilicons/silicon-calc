@@ -18,6 +18,8 @@ pub struct AppState {
     pub stopping: crate::stopping::Stopping,
     /// Sign-ins of the owners of queued imports whose access comes from a team. Never stored: see `imports`.
     pub(crate) import_sessions: Arc<tokio::sync::Mutex<std::collections::HashMap<uuid::Uuid, crate::auth::Caller>>>,
+    /// Wakes the import worker of this copy: an import may be ready to run.
+    pub(crate) import_ready: Arc<tokio::sync::Notify>,
     /// The open lines (main sheets and copies), each owned by one task. See `lines`.
     pub lines: crate::lines::Registry,
     /// Wakes the notification sender when the outbox gets a row. See `notify`.

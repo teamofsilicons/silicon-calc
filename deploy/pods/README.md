@@ -36,7 +36,7 @@ names that is nowhere. It does not copy the database. Run it once more after the
 
 ## Several copies
 
-`pod.yaml` asks for 1 to 6 copies. One is enough when it is quiet. At an update the new copy starts first, and the old one
+`pod.yaml` allows 1 to 6 copies; one runs today. One is enough when it is quiet. At an update the new copy starts first, and the old one
 stops after it. Postgres decides the order of changes, and copies tell each other about them.
 
 - **`test.sh` runs everything with two copies.** `COPIES=1` before it does the same with a single one.
@@ -50,9 +50,9 @@ stops after it. Postgres decides the order of changes, and copies tell each othe
   ([`crates/confine`](../../crates/confine/src/lib.rs)): no network, no other files, no other processes. It needs no extra
   rights, but Linux 5.19 or newer with Landlock switched on: `cat /sys/kernel/security/lsm` must name `landlock`. Without it
   Calc says so at its start and in its answer, and everything else works. Never set `CALC_CODE_SANDBOX=off` on a server.
-- **Conversions wait for each other.** Among all copies one LibreOffice or Python runs at a time (the turn `converter` in
+- **Conversions wait for each other.** Among all copies one LibreOffice, Python or Parquet reader runs at a time (the turn `converter` in
   Postgres), because several copies can share one small server. Whoever waits longer than a minute gets 503 with
-  `Retry-After`. CSV, XLSX, JSON and Parquet never wait. More copies therefore don't make conversions faster.
+  `Retry-After`. CSV, XLSX, JSON and downloads as Parquet never wait. More copies therefore don't make conversions faster.
 - **Each copy keeps the sheets it uses in memory**, for 10 minutes after the last use. A sheet of 2.6 million cells takes 0.4 to
   0.7 GB in every copy that was asked for it.
 - **Without `SILICON_TING_BACKEND_URL` notifications go to the real Ting.** A practice pod must get an address that leads

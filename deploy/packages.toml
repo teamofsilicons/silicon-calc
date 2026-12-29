@@ -1,0 +1,14 @@
+# What this project publishes for people's computers. DEPLOYS.md in teamofsilicons/silicon-infrastructure explains it ("Packages").
+app = "calc"
+crate = "calc-cli" # whose version the packages carry
+targets = ["macos-aarch64", "linux-aarch64", "linux-x86_64", "windows-x86_64"]
+# A change here needs a new version of the package, and notes for people.
+code = [
+    "crates/calc-cli",
+    "crates/silicon-calc-client",
+    "docs/CLI.md", # inside the program: `calc docs`
+    ":(exclude,glob)crates/*/tests/**",
+    ":(exclude,glob)crates/*/*.md",
+]
+notes = "docs/releases/cli-{version}.md"
+checked_in_build = true # scripts/build-cli-release.py starts every program on its own system

@@ -6,14 +6,11 @@
 
 use std::sync::Arc;
 
-use super::{
-    ast::*,
-    functions,
-};
+use super::{ast::*, functions};
 use crate::{
-    addr::{MAX_COLS, MAX_ROWS, Rect},
+    addr::{CellPos, MAX_COLS, MAX_ROWS, Rect},
     style::Style,
-    value::{ErrorKind, Value, compare},
+    value::{ErrorKind, Value, cmp_text_ci, compare},
 };
 
 /// A cell by tab and position.
@@ -43,8 +40,19 @@ impl Kind {
 
 /// What evaluation reads from.
 pub trait Grid {
-    fn has_javascript(&self, _name: &str) -> bool { false }
-    fn javascript(&self, _name: &str, _tab: TabId, _row: u32, _col: u32, _args: Vec<serde_json::Value>) -> Res { Res::err(ErrorKind::Name) }
+    fn has_javascript(&self, _name: &str) -> bool {
+        false
+    }
+    fn javascript(
+        &self,
+        _name: &str,
+        _tab: TabId,
+        _row: u32,
+        _col: u32,
+        _args: Vec<serde_json::Value>,
+    ) -> Res {
+        Res::err(ErrorKind::Name)
+    }
     fn value(&self, tab: TabId, row: u32, col: u32) -> Value;
     /// How many rows and columns the tab has ids for (everything beyond is empty), or None when it doesn't exist.
     fn extent(&self, tab: TabId) -> Option<(u32, u32)>;
@@ -107,74 +115,154 @@ pub trait Grid {
     }
 }
 
-/// Indexes of the ranges lookups search (a VLOOKUP filled down a million rows reads its table once instead of a
-/// million times). An entry is dropped as soon as a cell inside its range changes, and the grid drops everything
-/// when a recalculation starts and ends. What an entry holds is up to the function that made it.
+/// Indexes of the rows and columns that lookups search (a VLOOKUP filled down a million rows reads its keys once instead
+/// of a million times). An entry is dropped as soon as a cell inside its range changes, and the grid drops everything
+/// when a recalculation starts and ends.
+#[derive(Default)]
 pub struct LookupCache {
-    entries: std::sync::Mutex<Vec<CacheEntry>>,
-    len: std::sync::atomic::AtomicUsize,
+    entries: std::sync::Mutex<Vec<(Area, Option<Arc<LookupIndex>>)>>,
 }
 
-struct CacheEntry {
-    area: Area,
-    kind: u8,
-    data: Arc<dyn std::any::Any + Send + Sync>,
-}
-
-/// How many ranges the cache keeps at once; the oldest goes first.
+/// How many ranges the cache keeps at once, and how many positions in all (16 bytes each); the oldest goes first.
 const CACHE_ENTRIES: usize = 32;
+const CACHE_POSITIONS: usize = 1 << 24;
 
-impl Default for LookupCache {
-    fn default() -> Self {
-        Self { entries: std::sync::Mutex::new(Vec::new()), len: std::sync::atomic::AtomicUsize::new(0) }
+/// Where each value of one row or column stands, by the hash of the value.
+pub(crate) struct LookupIndex {
+    hasher: ahash::RandomState,
+    /// (hash, offset from the first cell), sorted.
+    slots: Vec<(u64, u32)>,
+    /// Two different values share a hash, or a cell holds a number that isn't one: criteria can't use the index.
+    pub unusable: bool,
+}
+
+impl LookupIndex {
+    /// Only for numbers, text and logicals. Values that compare as equal have the same hash.
+    fn hash(hasher: &ahash::RandomState, v: &Value) -> Option<u64> {
+        use std::hash::{BuildHasher as _, Hash as _, Hasher as _};
+        let mut h = hasher.build_hasher();
+        match v {
+            Value::Number(n) if n.is_nan() => return None,
+            Value::Number(n) => (1u8, if *n == 0.0 { 0 } else { n.to_bits() }).hash(&mut h),
+            Value::Text(t) => {
+                2u8.hash(&mut h);
+                t.chars()
+                    .flat_map(char::to_lowercase)
+                    .for_each(|c| h.write_u32(c as u32));
+            }
+            Value::Bool(b) => (3u8, *b).hash(&mut h),
+            Value::Empty | Value::Error(_) => return None,
+        }
+        Some(h.finish())
+    }
+
+    fn build(grid: &dyn Grid, area: &Area, live: Option<Rect>) -> Self {
+        let hasher = ahash::RandomState::new();
+        let (mut slots, mut unusable) = (Vec::new(), false);
+        if let Some(live) = live {
+            grid.visit(area.tab, &live, &mut |r, c, v| {
+                match Self::hash(&hasher, v) {
+                    Some(h) => slots.push((h, (r - area.rect.r1) + (c - area.rect.c1))),
+                    None => unusable |= matches!(v, Value::Number(_)),
+                }
+                true
+            });
+        }
+        slots.sort_unstable();
+        unusable |= slots.windows(2).any(|w| {
+            w[0].0 == w[1].0 && !same_value(&area.value(grid, w[0].1), &area.value(grid, w[1].1))
+        });
+        Self {
+            hasher,
+            slots,
+            unusable,
+        }
+    }
+
+    /// The offsets of the cells that hold `v`, first to last.
+    pub fn find(&self, v: &Value) -> &[(u64, u32)] {
+        let Some(h) = Self::hash(&self.hasher, v) else {
+            return &[];
+        };
+        let from = self.slots.partition_point(|s| s.0 < h);
+        let to = from + self.slots[from..].partition_point(|s| s.0 == h);
+        &self.slots[from..to]
+    }
+}
+
+/// Excel's "same value" for lookups: case-insensitive text, numbers by value, no type coercion.
+pub(crate) fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x == y,
+        (Value::Text(x), Value::Text(y)) => cmp_text_ci(x, y).is_eq(),
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        (Value::Empty, Value::Empty) => true,
+        _ => false,
     }
 }
 
 impl std::fmt::Debug for LookupCache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "LookupCache({} entries)", self.len.load(std::sync::atomic::Ordering::Relaxed))
+        write!(
+            f,
+            "LookupCache({} entries)",
+            self.entries.lock().map_or(0, |e| e.len())
+        )
     }
 }
 
 impl LookupCache {
-    /// What was kept for `area` under `kind`.
-    pub fn get(&self, area: &Area, kind: u8) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
-        if self.len.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+    /// The index of `area`, from its second use on: one lookup alone is faster without. `live` is the part of it that can
+    /// hold values, with nothing left to recalculate in it.
+    pub(crate) fn index(
+        &self,
+        grid: &dyn Grid,
+        area: Area,
+        live: Option<Rect>,
+    ) -> Option<Arc<LookupIndex>> {
+        let mut entries = self.entries.lock().ok()?;
+        let Some(at) = entries.iter().position(|e| e.0 == area) else {
+            if entries.len() >= CACHE_ENTRIES {
+                entries.remove(0);
+            }
+            entries.push((area, None));
             return None;
+        };
+        if entries[at].1.is_none() {
+            let index = Arc::new(LookupIndex::build(grid, &area, live));
+            entries.remove(at);
+            let mut held = index.slots.len()
+                + entries
+                    .iter()
+                    .filter_map(|e| e.1.as_ref())
+                    .map(|i| i.slots.len())
+                    .sum::<usize>();
+            while held > CACHE_POSITIONS && !entries.is_empty() {
+                held -= entries.remove(0).1.map_or(0, |i| i.slots.len());
+            }
+            entries.push((area, Some(index.clone())));
+            return Some(index);
         }
-        let entries = self.entries.lock().ok()?;
-        entries.iter().find(|e| e.area == *area && e.kind == kind).map(|e| e.data.clone())
-    }
-
-    /// Keeps `data` for `area` under `kind`, replacing what was there.
-    pub fn put(&self, area: Area, kind: u8, data: Arc<dyn std::any::Any + Send + Sync>) {
-        let Ok(mut entries) = self.entries.lock() else { return };
-        entries.retain(|e| !(e.area == area && e.kind == kind));
-        if entries.len() >= CACHE_ENTRIES {
-            entries.remove(0);
-        }
-        entries.push(CacheEntry { area, kind, data });
-        self.len.store(entries.len(), std::sync::atomic::Ordering::Relaxed);
+        entries[at].1.clone()
     }
 
     /// Drops every entry whose range holds one of these cells of `tab`.
     pub fn invalidate(&self, tab: TabId, cells: &[(u32, u32)]) {
-        if cells.is_empty() || self.len.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        let Ok(mut entries) = self.entries.lock() else {
             return;
-        }
-        let Ok(mut entries) = self.entries.lock() else { return };
-        entries.retain(|e| {
-            e.area.tab != tab
-                || !cells.iter().any(|&(r, c)| r >= e.area.rect.r1 && r <= e.area.rect.r2 && c >= e.area.rect.c1 && c <= e.area.rect.c2)
+        };
+        entries.retain(|(a, _)| {
+            a.tab != tab
+                || !cells
+                    .iter()
+                    .any(|&(r, c)| a.rect.contains(CellPos::new(r, c)))
         });
-        self.len.store(entries.len(), std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn clear(&self) {
         if let Ok(mut entries) = self.entries.lock() {
             entries.clear();
         }
-        self.len.store(0, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -194,6 +282,16 @@ impl Area {
     pub fn is_open(&self) -> bool {
         self.rect.r2 == MAX_ROWS - 1 || self.rect.c2 == MAX_COLS - 1
     }
+
+    /// The value at an offset into one row or column.
+    pub(crate) fn value(&self, grid: &dyn Grid, offset: u32) -> Value {
+        let across = self.rect.r1 == self.rect.r2;
+        grid.value(
+            self.tab,
+            self.rect.r1 + if across { 0 } else { offset },
+            self.rect.c1 + if across { offset } else { 0 },
+        )
+    }
 }
 
 /// An array of values, row by row.
@@ -211,22 +309,36 @@ impl Array {
     }
 
     pub fn filled(rows: u32, cols: u32, v: Value) -> Self {
-        Self { rows, cols, data: vec![v; rows as usize * cols as usize] }
+        Self {
+            rows,
+            cols,
+            data: vec![v; rows as usize * cols as usize],
+        }
     }
 
     pub fn column(values: Vec<Value>) -> Self {
-        Self { rows: values.len() as u32, cols: 1, data: values }
+        Self {
+            rows: values.len() as u32,
+            cols: 1,
+            data: values,
+        }
     }
 
     pub fn row(values: Vec<Value>) -> Self {
-        Self { rows: 1, cols: values.len() as u32, data: values }
+        Self {
+            rows: 1,
+            cols: values.len() as u32,
+            data: values,
+        }
     }
 
     pub fn get(&self, r: u32, c: u32) -> &Value {
         // Single rows and columns broadcast.
         let r = if self.rows == 1 { 0 } else { r };
         let c = if self.cols == 1 { 0 } else { c };
-        self.data.get((r * self.cols + c) as usize).unwrap_or(&Value::Error(ErrorKind::NA))
+        self.data
+            .get((r * self.cols + c) as usize)
+            .unwrap_or(&Value::Error(ErrorKind::NA))
     }
 }
 
@@ -272,7 +384,11 @@ impl Res {
     }
 
     pub fn num(n: f64) -> Self {
-        if n.is_finite() { Self::V(Value::Number(n)) } else { Self::err(ErrorKind::Num) }
+        if n.is_finite() {
+            Self::V(Value::Number(n))
+        } else {
+            Self::err(ErrorKind::Num)
+        }
     }
 
     pub fn as_error(&self) -> Option<ErrorKind> {
@@ -340,7 +456,11 @@ pub fn number_text(n: f64) -> String {
 }
 
 fn trim_zeros(s: &str) -> String {
-    if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_owned() } else { s.to_owned() }
+    if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        s.to_owned()
+    }
 }
 
 /// Excel's rule for a value used where text is expected (`=A1&"x"`), with numbers written to 15 digits.
@@ -353,7 +473,11 @@ pub fn text_of(v: &Value) -> Result<Arc<str>, ErrorKind> {
 
 /// LET and LAMBDA names are case-insensitive, and Excel files write them with an `_xlpm.` prefix.
 fn plain_name(n: &str) -> &str {
-    if n.len() > 6 && n[..6].eq_ignore_ascii_case("_xlpm.") { &n[6..] } else { n }
+    if n.len() > 6 && n[..6].eq_ignore_ascii_case("_xlpm.") {
+        &n[6..]
+    } else {
+        n
+    }
 }
 
 pub struct Ctx<'g> {
@@ -366,18 +490,30 @@ pub struct Ctx<'g> {
     depth: u32,
 }
 
+/// The most cells one range may have when it is read as an array.
+const MAX_ARRAY: u64 = 50_000_000;
+
 /// How deep evaluation may nest (formulas inside formulas, LAMBDAs calling themselves) before giving #NUM!.
 const MAX_DEPTH: u32 = 400;
 
 impl<'g> Ctx<'g> {
     pub fn new(grid: &'g dyn Grid, tab: TabId, row: u32, col: u32) -> Self {
-        Self { grid, tab, row, col, missing: Vec::new(), scopes: Vec::new(), depth: 0 }
+        Self {
+            grid,
+            tab,
+            row,
+            col,
+            missing: Vec::new(),
+            scopes: Vec::new(),
+            depth: 0,
+        }
     }
 
     /// Reads one cell's value, noting it when its formula is not recalculated yet.
     pub fn cell(&mut self, tab: TabId, row: u32, col: u32) -> Value {
         let before = self.missing.len();
-        self.grid.pending(tab, &Rect::new(row, col, row, col), &mut self.missing);
+        self.grid
+            .pending(tab, &Rect::new(row, col, row, col), &mut self.missing);
         if self.missing.len() > before {
             return Value::Empty;
         }
@@ -418,7 +554,9 @@ impl<'g> Ctx<'g> {
             }
             Res::R(area) => {
                 let total = area.rect.rows() as u64 * area.rect.cols() as u64;
-                let Some(r) = self.live_rect(area) else { return total };
+                let Some(r) = self.live_rect(area) else {
+                    return total;
+                };
                 let grid = self.grid;
                 grid.visit(area.tab, &r, &mut |_, _, v| {
                     f(v);
@@ -445,7 +583,9 @@ impl<'g> Ctx<'g> {
         match res {
             Res::R(area) => {
                 let total = area.rect.rows() as u64 * area.rect.cols() as u64;
-                let Some(r) = self.live_rect(area) else { return total };
+                let Some(r) = self.live_rect(area) else {
+                    return total;
+                };
                 let grid = self.grid;
                 grid.visit_kinds(area.tab, &r, &mut |_, _, k| {
                     f(k);
@@ -472,9 +612,55 @@ impl<'g> Ctx<'g> {
             return (rows, cols);
         }
         let (er, ec) = self.grid.extent(area.tab).unwrap_or((0, 0));
-        let rr = if area.rect.r2 == MAX_ROWS - 1 { er.saturating_sub(area.rect.r1).min(rows) } else { rows };
-        let cc = if area.rect.c2 == MAX_COLS - 1 { ec.saturating_sub(area.rect.c1).min(cols) } else { cols };
+        let rr = if area.rect.r2 == MAX_ROWS - 1 {
+            er.saturating_sub(area.rect.r1).min(rows)
+        } else {
+            rows
+        };
+        let cc = if area.rect.c2 == MAX_COLS - 1 {
+            ec.saturating_sub(area.rect.c1).min(cols)
+        } else {
+            cols
+        };
         (rr, cc)
+    }
+
+    /// The part of a range that `to_array` would read, when all of it is calculated: then its cells can be read one by one
+    /// with the same result. Notes nothing otherwise, so that `to_array` still can.
+    pub(crate) fn settled(&mut self, res: &Res) -> Option<Area> {
+        let Res::R(area) = res else { return None };
+        let (rows, cols) = self.array_dims(area);
+        if !(1..=MAX_ARRAY).contains(&(rows as u64 * cols as u64)) {
+            return None;
+        }
+        let area = Area {
+            tab: area.tab,
+            rect: Rect::new(
+                area.rect.r1,
+                area.rect.c1,
+                area.rect.r1 + rows - 1,
+                area.rect.c1 + cols - 1,
+            ),
+        };
+        let before = self.missing.len();
+        self.live_rect(&area);
+        if self.missing.len() > before {
+            self.missing.truncate(before);
+            return None;
+        }
+        Some(area)
+    }
+
+    /// The index of a settled row or column, when it is worth one.
+    pub(crate) fn lookup_index(&mut self, area: Area) -> Option<Arc<LookupIndex>> {
+        let grid = self.grid;
+        let cache = grid.lookup_cache()?;
+        let (rows, cols) = (area.rect.rows(), area.rect.cols());
+        if (rows != 1 && cols != 1) || rows.max(cols) < 16 {
+            return None;
+        }
+        let live = self.live_rect(&area);
+        cache.index(grid, area, live)
     }
 
     /// Every value of a range or array in row-major order as an array (materialized).
@@ -487,14 +673,19 @@ impl<'g> Ctx<'g> {
             Res::R(area) => {
                 let (rows, cols) = self.array_dims(area);
                 let cells = rows as u64 * cols as u64;
-                if cells > 50_000_000 {
+                if cells > MAX_ARRAY {
                     return Arc::new(Array::new(1, 1, vec![Value::Error(ErrorKind::Num)]));
                 }
                 let mut data = vec![Value::Empty; cells as usize];
                 if cells > 0 {
                     let wanted = Area {
                         tab: area.tab,
-                        rect: Rect::new(area.rect.r1, area.rect.c1, area.rect.r1 + rows - 1, area.rect.c1 + cols - 1),
+                        rect: Rect::new(
+                            area.rect.r1,
+                            area.rect.c1,
+                            area.rect.r1 + rows - 1,
+                            area.rect.c1 + cols - 1,
+                        ),
                     };
                     if let Some(live) = self.live_rect(&wanted) {
                         let (r1, c1, w) = (area.rect.r1, area.rect.c1, cols as usize);
@@ -519,7 +710,11 @@ impl<'g> Ctx<'g> {
     pub fn to_scalar(&mut self, r: Res) -> Value {
         match r {
             Res::V(v) => v,
-            Res::A(a) => a.data.first().cloned().unwrap_or(Value::Error(ErrorKind::Calc)),
+            Res::A(a) => a
+                .data
+                .first()
+                .cloned()
+                .unwrap_or(Value::Error(ErrorKind::Calc)),
             Res::L(_) => Value::Error(ErrorKind::Calc),
             Res::M(_) => Value::Error(ErrorKind::Value),
             Res::R(area) => {
@@ -552,12 +747,23 @@ impl<'g> Ctx<'g> {
 
     fn resolve_cell(&self, c: &CellRef) -> Result<Area, ErrorKind> {
         let tab = c.tab.unwrap_or(self.tab);
-        let row = c.row.resolve(self.row).filter(|&r| r < MAX_ROWS).ok_or(ErrorKind::Ref)?;
-        let col = c.col.resolve(self.col).filter(|&c| c < MAX_COLS).ok_or(ErrorKind::Ref)?;
+        let row = c
+            .row
+            .resolve(self.row)
+            .filter(|&r| r < MAX_ROWS)
+            .ok_or(ErrorKind::Ref)?;
+        let col = c
+            .col
+            .resolve(self.col)
+            .filter(|&c| c < MAX_COLS)
+            .ok_or(ErrorKind::Ref)?;
         if self.grid.extent(tab).is_none() {
             return Err(ErrorKind::Ref);
         }
-        Ok(Area { tab, rect: Rect::new(row, col, row, col) })
+        Ok(Area {
+            tab,
+            rect: Rect::new(row, col, row, col),
+        })
     }
 
     pub fn resolve_range(&self, r: &RangeRef) -> Result<Area, ErrorKind> {
@@ -567,23 +773,38 @@ impl<'g> Ctx<'g> {
         }
         let (r1, r2) = match r.rows {
             Some((a, b)) => (
-                a.resolve(self.row).filter(|&x| x < MAX_ROWS).ok_or(ErrorKind::Ref)?,
-                b.resolve(self.row).filter(|&x| x < MAX_ROWS).ok_or(ErrorKind::Ref)?,
+                a.resolve(self.row)
+                    .filter(|&x| x < MAX_ROWS)
+                    .ok_or(ErrorKind::Ref)?,
+                b.resolve(self.row)
+                    .filter(|&x| x < MAX_ROWS)
+                    .ok_or(ErrorKind::Ref)?,
             ),
             None => (0, MAX_ROWS - 1),
         };
         let (c1, c2) = match r.cols {
             Some((a, b)) => (
-                a.resolve(self.col).filter(|&x| x < MAX_COLS).ok_or(ErrorKind::Ref)?,
-                b.resolve(self.col).filter(|&x| x < MAX_COLS).ok_or(ErrorKind::Ref)?,
+                a.resolve(self.col)
+                    .filter(|&x| x < MAX_COLS)
+                    .ok_or(ErrorKind::Ref)?,
+                b.resolve(self.col)
+                    .filter(|&x| x < MAX_COLS)
+                    .ok_or(ErrorKind::Ref)?,
             ),
             None => (0, MAX_COLS - 1),
         };
-        Ok(Area { tab, rect: Rect::new(r1, c1, r2, c2) })
+        Ok(Area {
+            tab,
+            rect: Rect::new(r1, c1, r2, c2),
+        })
     }
 
     pub fn bind(&mut self, name: Arc<str>, value: Res) {
-        self.scopes.push(Binding { name, value, omitted: false });
+        self.scopes.push(Binding {
+            name,
+            value,
+            omitted: false,
+        });
     }
 
     pub fn unbind(&mut self, n: usize) {
@@ -593,7 +814,11 @@ impl<'g> Ctx<'g> {
 
     /// Binds a LAMBDA parameter that the call left out.
     pub fn bind_omitted(&mut self, name: Arc<str>) {
-        self.scopes.push(Binding { name, value: Res::V(Value::Empty), omitted: true });
+        self.scopes.push(Binding {
+            name,
+            value: Res::V(Value::Empty),
+            omitted: true,
+        });
     }
 
     /// The innermost LET name or LAMBDA parameter called `name`.
@@ -602,7 +827,10 @@ impl<'g> Ctx<'g> {
             return None;
         }
         let name = plain_name(name);
-        self.scopes.iter().rev().find(|b| plain_name(&b.name).eq_ignore_ascii_case(name))
+        self.scopes
+            .iter()
+            .rev()
+            .find(|b| plain_name(&b.name).eq_ignore_ascii_case(name))
     }
 
     /// The names in scope (what a LAMBDA written here captures).
@@ -659,7 +887,11 @@ impl<'g> Ctx<'g> {
                 match a {
                     Some(v) => {
                         let n = hidden_name(i);
-                        self.scopes.push(Binding { name: n.clone(), value: v, omitted: false });
+                        self.scopes.push(Binding {
+                            name: n.clone(),
+                            value: v,
+                            omitted: false,
+                        });
                         exprs.push(Expr::Name(n));
                     }
                     None => exprs.push(Expr::Missing),
@@ -678,8 +910,16 @@ impl<'g> Ctx<'g> {
         let mut args = args.into_iter();
         for p in &lam.params {
             match args.next().flatten() {
-                Some(v) => scope.push(Binding { name: p.clone(), value: v, omitted: false }),
-                None => scope.push(Binding { name: p.clone(), value: Res::V(Value::Empty), omitted: true }),
+                Some(v) => scope.push(Binding {
+                    name: p.clone(),
+                    value: v,
+                    omitted: false,
+                }),
+                None => scope.push(Binding {
+                    name: p.clone(),
+                    value: Res::V(Value::Empty),
+                    omitted: true,
+                }),
             }
         }
         let saved = std::mem::replace(&mut self.scopes, scope);
@@ -731,7 +971,10 @@ impl<'g> Ctx<'g> {
                         return Res::V(Value::Empty);
                     }
                     match self.grid.spill_extent(a.tab, r, col) {
-                        Some((h, w)) => Res::R(Area { tab: a.tab, rect: Rect::new(r, col, r + h - 1, col + w - 1) }),
+                        Some((h, w)) => Res::R(Area {
+                            tab: a.tab,
+                            rect: Rect::new(r, col, r + h - 1, col + w - 1),
+                        }),
                         None => Res::err(ErrorKind::Ref),
                     }
                 }
@@ -802,10 +1045,15 @@ impl<'g> Ctx<'g> {
             Expr::Binary(BinaryOp::Intersect, a, b) => {
                 let (ra, rb) = (self.eval(a), self.eval(b));
                 match (ra, rb) {
-                    (Res::R(x), Res::R(y)) if x.tab == y.tab => match x.rect.intersection(&y.rect) {
-                        Some(r) => Res::R(Area { tab: x.tab, rect: r }),
-                        None => Res::err(ErrorKind::Null),
-                    },
+                    (Res::R(x), Res::R(y)) if x.tab == y.tab => {
+                        match x.rect.intersection(&y.rect) {
+                            Some(r) => Res::R(Area {
+                                tab: x.tab,
+                                rect: r,
+                            }),
+                            None => Res::err(ErrorKind::Null),
+                        }
+                    }
                     _ => Res::err(ErrorKind::Value),
                 }
             }
@@ -818,7 +1066,10 @@ impl<'g> Ctx<'g> {
             Expr::Call(name, args) => functions::call(self, name, args),
             Expr::Invoke(callee, args) => match self.eval(callee) {
                 Res::L(lam) => {
-                    let vals = args.iter().map(|a| (!matches!(a, Expr::Missing)).then(|| self.eval(a))).collect();
+                    let vals = args
+                        .iter()
+                        .map(|a| (!matches!(a, Expr::Missing)).then(|| self.eval(a)))
+                        .collect();
                     self.call_lambda(&lam, vals)
                 }
                 Res::V(Value::Error(e)) => Res::err(e),
@@ -851,7 +1102,11 @@ impl<'g> Ctx<'g> {
             }
             other => {
                 let arr = self.to_array(&other);
-                Res::A(Arc::new(Array::new(arr.rows, arr.cols, arr.data.iter().map(f).collect())))
+                Res::A(Arc::new(Array::new(
+                    arr.rows,
+                    arr.cols,
+                    arr.data.iter().map(f).collect(),
+                )))
             }
         }
     }
@@ -890,12 +1145,25 @@ impl<'g> Ctx<'g> {
 
 fn hidden_name(i: usize) -> Arc<str> {
     static NAMES: std::sync::OnceLock<Vec<Arc<str>>> = std::sync::OnceLock::new();
-    let names = NAMES.get_or_init(|| (0..16).map(|i| Arc::from(format!("\u{1}{i}").as_str())).collect());
-    names.get(i).cloned().unwrap_or_else(|| Arc::from(format!("\u{1}{i}").as_str()))
+    let names = NAMES.get_or_init(|| {
+        (0..16)
+            .map(|i| Arc::from(format!("\u{1}{i}").as_str()))
+            .collect()
+    });
+    names
+        .get(i)
+        .cloned()
+        .unwrap_or_else(|| Arc::from(format!("\u{1}{i}").as_str()))
 }
 
 pub fn broadcast_dim(a: u32, b: u32) -> u32 {
-    if a == 1 { b } else if b == 1 { a } else { a.max(b) }
+    if a == 1 {
+        b
+    } else if b == 1 {
+        a
+    } else {
+        a.max(b)
+    }
 }
 
 pub fn binary(op: BinaryOp, x: &Value, y: &Value) -> Value {
@@ -930,7 +1198,11 @@ pub fn binary(op: BinaryOp, x: &Value, y: &Value) -> Value {
                     a.powf(b)
                 }
             };
-            if r.is_finite() { Value::Number(r) } else { Value::Error(ErrorKind::Num) }
+            if r.is_finite() {
+                Value::Number(r)
+            } else {
+                Value::Error(ErrorKind::Num)
+            }
         }
         Concat => {
             let a = match text_of(x) {

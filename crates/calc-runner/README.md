@@ -7,12 +7,13 @@ Converts the file formats that the engine doesn't handle alone: Parquet, Apple N
 ## How it works
 
 1. `calc-api` makes a `Runner` with a `RunnerConfig` (`src/lib.rs`) and calls it from a thread that may block.
-2. **Parquet** goes through DuckDB inside this process, with a new in-memory database each time (`duck.rs`). A tab or
+2. **Parquet** goes through DuckDB, with a new in-memory database each time (`duck.rs`): writing in this process, reading
+   in a second process of the same program inside the sandbox (`parquet.rs`), because the files come from strangers. A tab or
    range is read as a table whose first row holds the column names (`table.rs`, `values.rs`).
 3. **ODS, `.xls` and PDF** go through LibreOffice (`convert.rs`), with an `.xlsx` in between: LibreOffice turns the file
    into one that the engine reads, or turns the engine's into the format asked for. PDF can only be written.
 4. **Numbers** goes through the fixed Python program in [runner](../../runner/README.md).
-5. LibreOffice and Python run as separate processes in a sandbox (`sandbox.rs`): `sandbox-exec` on macOS, `bwrap` on
+5. LibreOffice, Python and the Parquet reader run as separate processes in a sandbox (`sandbox.rs`): `sandbox-exec` on macOS, `bwrap` on
    Linux, and in containers, where `bwrap` is refused, the box of [`crates/confine`](../confine/src/lib.rs). They have no internet access and write only to a private folder that is deleted afterwards.
 
 By default a conversion may take 100 seconds, 2 GB of memory and 8 GB of disk. In the box of `crates/confine` it is 1.25 GB of memory for

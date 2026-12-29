@@ -116,9 +116,7 @@ fn validate(request: &Request) -> ApiResult<()> {
             "Provide one or more result column names within the grid width.",
         ));
     }
-    let cells = width
-        .checked_mul(request.rows.len().saturating_add(1))
-        .unwrap_or(usize::MAX);
+    let cells = width.saturating_mul(request.rows.len().saturating_add(1));
     if cells > crate::config::MAX_CELLS_PER_EDIT {
         return Err(ApiError::too_large(
             format!(

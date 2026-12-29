@@ -17,7 +17,9 @@ use crate::{
         parse::to_a1,
     },
     input::{Entry, parse_entry},
-    model::{Chart, CodeSource, ColId, DefinedName, IdRect, Meta, Protection, RowId, Tab, pack_meta},
+    model::{
+        Chart, CodeSource, ColId, DefinedName, IdRect, Meta, Protection, RowId, Tab, pack_meta,
+    },
     style::{Style, StylePatch},
     value::Value,
     workbook::{AxisChange, Recalc, Settings, Workbook},
@@ -31,6 +33,15 @@ pub struct FormulaAt {
     pub text: String,
     pub row: u32,
     pub col: u32,
+}
+
+/// Whether an operation changes the contents and looks of cells and nothing else.
+fn writes_cells(op: &Op) -> bool {
+    match op {
+        Op::Extend { .. } | Op::SetCells { .. } => true,
+        Op::Batch { ops } => ops.iter().all(writes_cells),
+        _ => false,
+    }
 }
 
 /// What to write into one cell. Fields are applied in this order: `clear`, then `input` / `formula` / `value`
@@ -115,7 +126,8 @@ impl TabContent {
     pub fn from_rows(rows: Vec<Vec<Value>>) -> Self {
         let n_rows = rows.len() as u32;
         let n_cols = rows.iter().map(Vec::len).max().unwrap_or(0) as u32;
-        let mut columns: Vec<ColumnContent> = (0..n_cols).map(|_| ColumnContent::default()).collect();
+        let mut columns: Vec<ColumnContent> =
+            (0..n_cols).map(|_| ColumnContent::default()).collect();
         for col in columns.iter_mut() {
             col.values.reserve(rows.len());
         }
@@ -133,7 +145,12 @@ impl TabContent {
                 col.values.pop();
             }
         }
-        Self { rows: n_rows, cols: n_cols, columns, ..Default::default() }
+        Self {
+            rows: n_rows,
+            cols: n_cols,
+            columns,
+            ..Default::default()
+        }
     }
 }
 
@@ -145,10 +162,18 @@ pub struct TabProps {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frozen_cols: Option<u32>,
     /// `Some(None)` removes the colour.
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::style::double_option")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::style::double_option"
+    )]
     pub color: Option<Option<String>>,
     /// `Some(None)` turns a code-made tab into an ordinary one.
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::style::double_option")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::style::double_option"
+    )]
     pub code: Option<Option<CodeSource>>,
     #[serde(default)]
     pub format_rules: Option<Vec<crate::conditional::Rule>>,
@@ -159,42 +184,145 @@ pub struct TabProps {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Op {
     /// Gives positions up to `rows` × `cols` ids (rows and columns that were empty grid until now).
-    Extend { tab: TabId, rows: u32, cols: u32 },
-    SetCells { tab: TabId, cells: Vec<CellWrite> },
-    StyleArea { tab: TabId, area: IdRect, patch: StylePatch },
-    ClearArea { tab: TabId, area: IdRect, what: ClearWhat },
-    InsertRows { tab: TabId, before: Option<RowId>, ids: Vec<RowId> },
-    InsertCols { tab: TabId, before: Option<ColId>, ids: Vec<ColId> },
-    DeleteRows { tab: TabId, ids: Vec<RowId> },
-    DeleteCols { tab: TabId, ids: Vec<ColId> },
+    Extend {
+        tab: TabId,
+        rows: u32,
+        cols: u32,
+    },
+    SetCells {
+        tab: TabId,
+        cells: Vec<CellWrite>,
+    },
+    StyleArea {
+        tab: TabId,
+        area: IdRect,
+        patch: StylePatch,
+    },
+    ClearArea {
+        tab: TabId,
+        area: IdRect,
+        what: ClearWhat,
+    },
+    InsertRows {
+        tab: TabId,
+        before: Option<RowId>,
+        ids: Vec<RowId>,
+    },
+    InsertCols {
+        tab: TabId,
+        before: Option<ColId>,
+        ids: Vec<ColId>,
+    },
+    DeleteRows {
+        tab: TabId,
+        ids: Vec<RowId>,
+    },
+    DeleteCols {
+        tab: TabId,
+        ids: Vec<ColId>,
+    },
     /// Puts deleted rows back at their positions with their cells, then restores formulas elsewhere that the
     /// deletion had turned into `#REF!`.
-    RestoreRows { tab: TabId, positions: Vec<(u32, RowId)>, cells: Vec<CellWrite>, formulas: Vec<(TabId, CellWrite)> },
-    RestoreCols { tab: TabId, positions: Vec<(u32, ColId)>, cells: Vec<CellWrite>, formulas: Vec<(TabId, CellWrite)> },
+    RestoreRows {
+        tab: TabId,
+        positions: Vec<(u32, RowId)>,
+        cells: Vec<CellWrite>,
+        formulas: Vec<(TabId, CellWrite)>,
+    },
+    RestoreCols {
+        tab: TabId,
+        positions: Vec<(u32, ColId)>,
+        cells: Vec<CellWrite>,
+        formulas: Vec<(TabId, CellWrite)>,
+    },
     /// The positions currently holding `ids` get them in this order (sorting, moving).
-    Reorder { tab: TabId, rows: bool, ids: Vec<u32> },
-    AddTab { tab: TabId, name: String, index: Option<usize> },
-    DeleteTab { tab: TabId },
+    Reorder {
+        tab: TabId,
+        rows: bool,
+        ids: Vec<u32>,
+    },
+    AddTab {
+        tab: TabId,
+        name: String,
+        index: Option<usize>,
+    },
+    DeleteTab {
+        tab: TabId,
+    },
     /// Brings a deleted tab back, with the formulas elsewhere that pointed at it.
-    RestoreTab { tab: TabId, name: String, index: usize, content: Box<TabContent>, formulas: Vec<(TabId, CellWrite)> },
-    RenameTab { tab: TabId, name: String },
-    MoveTab { tab: TabId, index: usize },
-    ReplaceTab { tab: TabId, content: Box<TabContent> },
-    TabProps { tab: TabId, props: TabProps },
-    ColWidths { tab: TabId, widths: Vec<(ColId, Option<f32>)> },
-    RowHeights { tab: TabId, heights: Vec<(RowId, Option<f32>)> },
-    Hide { tab: TabId, rows: bool, ids: Vec<u32>, hidden: bool },
-    Merge { tab: TabId, area: IdRect },
-    Unmerge { tab: TabId, area: IdRect },
-    SetNames { names: Vec<DefinedName> },
-    SetFunctions { functions: Vec<crate::javascript::Function> },
-    JavascriptResults { epoch: u64, results: Vec<(u64, crate::javascript::Answer)> },
-    PutChart { chart: Chart },
-    DeleteChart { id: String },
-    PutProtection { protection: Protection },
-    DeleteProtection { id: String },
-    Settings { settings: Settings },
-    Batch { ops: Vec<Op> },
+    RestoreTab {
+        tab: TabId,
+        name: String,
+        index: usize,
+        content: Box<TabContent>,
+        formulas: Vec<(TabId, CellWrite)>,
+    },
+    RenameTab {
+        tab: TabId,
+        name: String,
+    },
+    MoveTab {
+        tab: TabId,
+        index: usize,
+    },
+    ReplaceTab {
+        tab: TabId,
+        content: Box<TabContent>,
+    },
+    TabProps {
+        tab: TabId,
+        props: TabProps,
+    },
+    ColWidths {
+        tab: TabId,
+        widths: Vec<(ColId, Option<f32>)>,
+    },
+    RowHeights {
+        tab: TabId,
+        heights: Vec<(RowId, Option<f32>)>,
+    },
+    Hide {
+        tab: TabId,
+        rows: bool,
+        ids: Vec<u32>,
+        hidden: bool,
+    },
+    Merge {
+        tab: TabId,
+        area: IdRect,
+    },
+    Unmerge {
+        tab: TabId,
+        area: IdRect,
+    },
+    SetNames {
+        names: Vec<DefinedName>,
+    },
+    SetFunctions {
+        functions: Vec<crate::javascript::Function>,
+    },
+    JavascriptResults {
+        epoch: u64,
+        results: Vec<(u64, crate::javascript::Answer)>,
+    },
+    PutChart {
+        chart: Chart,
+    },
+    DeleteChart {
+        id: String,
+    },
+    PutProtection {
+        protection: Protection,
+    },
+    DeleteProtection {
+        id: String,
+    },
+    Settings {
+        settings: Settings,
+    },
+    Batch {
+        ops: Vec<Op>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
@@ -203,7 +331,9 @@ pub enum OpError {
     NoSuchTab(TabId),
     #[error("A tab named \"{0}\" already exists in this sheet.")]
     TabNameTaken(String),
-    #[error("A tab name can't be empty, longer than 100 characters, or contain any of : \\ / ? * [ ].")]
+    #[error(
+        "A tab name can't be empty, longer than 100 characters, or contain any of : \\ / ? * [ ]."
+    )]
     BadTabName,
     #[error("A sheet needs at least one tab.")]
     LastTab,
@@ -259,12 +389,19 @@ pub struct Actor<'a> {
 
 pub fn valid_tab_name(name: &str) -> bool {
     let n = name.trim();
-    !n.is_empty() && n.chars().count() <= 100 && !n.contains([':', '\\', '/', '?', '*', '[', ']']) && n == name
+    !n.is_empty()
+        && n.chars().count() <= 100
+        && !n.contains([':', '\\', '/', '?', '*', '[', ']'])
+        && n == name
 }
 
 /// A formula's text, as `FormulaAt`, for a cell at a position.
 fn formula_at(expr: &Expr, row: u32, col: u32, wb: &Workbook) -> FormulaAt {
-    FormulaAt { text: to_a1(expr, row, col, &wb.names()), row, col }
+    FormulaAt {
+        text: to_a1(expr, row, col, &wb.names()),
+        row,
+        col,
+    }
 }
 
 impl Workbook {
@@ -278,10 +415,19 @@ impl Workbook {
 
     /// The whole content of a cell, as a write that recreates it.
     pub(crate) fn capture_cell(&self, tab: TabId, row: RowId, col: ColId) -> CellWrite {
-        let Some(t) = self.tab(tab) else { return CellWrite { row, col, clear: true, ..Default::default() } };
+        let Some(t) = self.tab(tab) else {
+            return CellWrite {
+                row,
+                col,
+                clear: true,
+                ..Default::default()
+            };
+        };
         let cell = t.cell_by_id(row, col);
         let formula = match (cell.formula, t.rows.pos_of(row), t.cols.pos_of(col)) {
-            (Some(g), Some(r), Some(c)) => self.groups.get(g).map(|g| formula_at(&g.expr, r, c, self)),
+            (Some(g), Some(r), Some(c)) => {
+                self.groups.get(g).map(|g| formula_at(&g.expr, r, c, self))
+            }
             _ => None,
         };
         CellWrite {
@@ -289,7 +435,11 @@ impl Workbook {
             col,
             clear: true,
             input: None,
-            value: if formula.is_none() && !cell.spilled { Some(cell.value.clone()) } else { None },
+            value: if formula.is_none() && !cell.spilled {
+                Some(cell.value.clone())
+            } else {
+                None
+            },
             formula,
             style: Some(self.styles.get(cell.style).clone()),
             style_patch: None,
@@ -309,12 +459,16 @@ impl Workbook {
             for r in 0..rows {
                 let rid = t.rows.id_at(r).expect("in range");
                 let cell = t.cell_by_id(rid, cid);
-                if let Some(g) = cell.formula {
-                    if let Some(g) = self.groups.get(g) {
-                        col.formulas.push((r, to_a1(&g.expr, r, c, &self.names())));
-                    }
+                if let Some(g) = cell.formula
+                    && let Some(g) = self.groups.get(g)
+                {
+                    col.formulas.push((r, to_a1(&g.expr, r, c, &self.names())));
                 }
-                let v = if cell.spilled { Value::Empty } else { cell.value };
+                let v = if cell.spilled {
+                    Value::Empty
+                } else {
+                    cell.value
+                };
                 if !v.is_empty() || cell.formula.is_some() {
                     while (col.values.len() as u32) < r {
                         col.values.push(Value::Empty);
@@ -332,21 +486,41 @@ impl Workbook {
             }
             columns.push(col);
         }
-        let pos_list = |ids: &[u32], axis: &crate::model::Axis| -> Vec<u32> { ids.iter().filter_map(|&i| axis.pos_of(i)).collect() };
+        let pos_list = |ids: &[u32], axis: &crate::model::Axis| -> Vec<u32> {
+            ids.iter().filter_map(|&i| axis.pos_of(i)).collect()
+        };
         Some(TabContent {
             rows,
             cols,
             columns,
             styles,
-            col_widths: t.col_widths.iter().filter_map(|(&id, &w)| Some((t.cols.pos_of(id)?, w))).collect(),
-            row_heights: t.row_heights.iter().filter_map(|(&id, &h)| Some((t.rows.pos_of(id)?, h))).collect(),
+            col_widths: t
+                .col_widths
+                .iter()
+                .filter_map(|(&id, &w)| Some((t.cols.pos_of(id)?, w)))
+                .collect(),
+            row_heights: t
+                .row_heights
+                .iter()
+                .filter_map(|(&id, &h)| Some((t.rows.pos_of(id)?, h)))
+                .collect(),
             frozen_rows: t.frozen_rows,
             frozen_cols: t.frozen_cols,
             merges: t.merges.iter().filter_map(|m| t.pos_rect(m)).collect(),
             hidden_rows: pos_list(&t.hidden_rows, &t.rows),
             hidden_cols: pos_list(&t.hidden_cols, &t.cols),
             code: t.code.clone(),
-            format_rules: t.format_rules.iter().filter_map(|r| Some(crate::conditional::PositionRule {id:r.id.clone(),range:t.pos_rect(&r.area)?,kind:r.kind.clone()})).collect(),
+            format_rules: t
+                .format_rules
+                .iter()
+                .filter_map(|r| {
+                    Some(crate::conditional::PositionRule {
+                        id: r.id.clone(),
+                        range: t.pos_rect(&r.area)?,
+                        kind: r.kind.clone(),
+                    })
+                })
+                .collect(),
         })
     }
 
@@ -355,10 +529,16 @@ impl Workbook {
         let ids: Vec<u32> = self
             .groups
             .ids()
-            .filter(|&g| self.groups.get(g).is_some_and(|g| g.tab == tab || g.refs.iter().any(|p| p.tab.unwrap_or(g.tab) == tab)))
+            .filter(|&g| {
+                self.groups.get(g).is_some_and(|g| {
+                    g.tab == tab || g.refs.iter().any(|p| p.tab.unwrap_or(g.tab) == tab)
+                })
+            })
             .collect();
         for gid in ids {
-            let Some(g) = self.groups.get(gid) else { continue };
+            let Some(g) = self.groups.get(gid) else {
+                continue;
+            };
             let gtab = g.tab;
             let members: Vec<(RowId, ColId)> = g.members.iter().copied().collect();
             let Some(t) = self.tab(gtab) else { continue };
@@ -372,8 +552,18 @@ impl Workbook {
 
     /// Applies one operation and recalculates.
     pub fn apply(&mut self, op: &Op, actor: &Actor<'_>) -> Result<Applied, OpError> {
-        let reads_tabs = self.javascript.lock().unwrap().calls.iter().any(|c| c.result.as_ref().and_then(|a| a.dependencies.as_ref()).is_some_and(|d| d.tabs));
-        let tab_metadata = |wb: &Workbook| wb.tabs.iter().map(|t| (t.id, t.name.clone(), t.used_rect())).collect::<Vec<_>>();
+        let reads_tabs = self.javascript.lock().unwrap().calls.iter().any(|c| {
+            c.result
+                .as_ref()
+                .and_then(|a| a.dependencies.as_ref())
+                .is_some_and(|d| d.tabs)
+        });
+        let tab_metadata = |wb: &Workbook| {
+            wb.tabs
+                .iter()
+                .map(|t| (t.id, t.name.clone(), t.used_rect()))
+                .collect::<Vec<_>>()
+        };
         let mut metadata = reads_tabs.then(|| tab_metadata(self));
         self.set_clock(actor.at as f64);
         let mut out = Applied::default();
@@ -381,12 +571,22 @@ impl Workbook {
         out.inverse = inverse;
         let changes = std::mem::take(&mut out.changes.cells);
         // Big writes are reported as their bounding rectangle per tab.
-        let changes = if changes.len() > 50_000 { bounding(&changes) } else { changes };
+        let changes = if changes.len() > 50_000 {
+            bounding(&changes)
+        } else {
+            changes
+        };
         {
             let mut js = self.javascript.lock().unwrap();
-            if !matches!(op, Op::JavascriptResults { .. }) { js.epoch += 1; }
-            if resets_javascript(op) { js.calls.clear(); js.bytes = 0; }
-            else if changes_javascript_inputs(op) { js.invalidate_reads(&changes, out.changes.tab_list, true); }
+            if !matches!(op, Op::JavascriptResults { .. }) {
+                js.epoch += 1;
+            }
+            if resets_javascript(op) {
+                js.calls.clear();
+                js.bytes = 0;
+            } else if changes_javascript_inputs(op) {
+                js.invalidate_reads(&changes, out.changes.tab_list, true);
+            }
             js.used.clear();
         }
         self.format_stats.lock().unwrap().clear();
@@ -398,9 +598,25 @@ impl Workbook {
             let next_metadata = metadata.as_ref().map(|_| tab_metadata(self));
             let metadata_changed = metadata != next_metadata;
             metadata = next_metadata;
-            let mut reads: Vec<_> = changed.cells.iter().map(|&(t,r,c)| (t, Rect::new(r,c,r,c))).collect();
-            reads.extend(changed.overflow.iter().map(|&t| (t, Rect::new(0,0,MAX_ROWS-1,MAX_COLS-1))));
-            if !self.javascript.lock().unwrap().invalidate_reads(&reads, metadata_changed, false) { break; }
+            let mut reads: Vec<_> = changed
+                .cells
+                .iter()
+                .map(|&(t, r, c)| (t, Rect::new(r, c, r, c)))
+                .collect();
+            reads.extend(
+                changed
+                    .overflow
+                    .iter()
+                    .map(|&t| (t, Rect::new(0, 0, MAX_ROWS - 1, MAX_COLS - 1))),
+            );
+            if !self
+                .javascript
+                .lock()
+                .unwrap()
+                .invalidate_reads(&reads, metadata_changed, false)
+            {
+                break;
+            }
             self.javascript.lock().unwrap().used.clear();
             changed = self.recalc(Vec::new());
             out.recalc.cells.extend(&changed.cells);
@@ -408,14 +624,25 @@ impl Workbook {
             out.recalc.evaluated += changed.evaluated;
         }
         self.javascript.lock().unwrap().prune();
-        out.changes.tabs_reload.extend(self.tabs.iter().filter(|t|!t.format_rules.is_empty()).map(|t|t.id));
+        let ruled = if writes_cells(op) {
+            self.tabs_with_other_colours(&changes, &out.recalc)
+        } else {
+            let ruled = self.tabs.iter().filter(|t| !t.format_rules.is_empty());
+            ruled.map(|t| t.id).collect()
+        };
+        out.changes.tabs_reload.extend(ruled);
         out.changes.cells = changes;
         out.changes.tabs_reload.sort_unstable();
         out.changes.tabs_reload.dedup();
         Ok(out)
     }
 
-    fn apply_inner(&mut self, op: &Op, actor: &Actor<'_>, out: &mut Applied) -> Result<Option<Op>, OpError> {
+    fn apply_inner(
+        &mut self,
+        op: &Op,
+        actor: &Actor<'_>,
+        out: &mut Applied,
+    ) -> Result<Option<Op>, OpError> {
         let author = self.author_index(actor.account);
         let meta = pack_meta(author, actor.at);
         match op {
@@ -437,22 +664,36 @@ impl Workbook {
                     };
                     let prev = t.cell_by_id(w.row, w.col);
                     inverse.push(self.capture_cell(*tab, w.row, w.col));
-                    out.overwritten.push(Overwrite { tab: *tab, row: w.row, col: w.col, prev_meta: prev.meta, prev_value: prev.value });
+                    out.overwritten.push(Overwrite {
+                        tab: *tab,
+                        row: w.row,
+                        col: w.col,
+                        prev_meta: prev.meta,
+                        prev_value: prev.value,
+                    });
                     self.write_cell(*tab, w, (rp, cp), Some(meta))?;
                     out.changes.cells.push((*tab, Rect::new(rp, cp, rp, cp)));
                 }
-                Ok(Some(Op::SetCells { tab: *tab, cells: inverse }))
+                Ok(Some(Op::SetCells {
+                    tab: *tab,
+                    cells: inverse,
+                }))
             }
             Op::StyleArea { tab, area, patch } => {
                 patch.validate().map_err(OpError::Invalid)?;
                 let t = self.tab_or(*tab)?;
-                let Some(rect) = t.pos_rect(area) else { return Ok(None) };
+                let Some(rect) = t.pos_rect(area) else {
+                    return Ok(None);
+                };
                 let rect = clamp_rect(rect, t);
                 let mut inverse = Vec::new();
                 for r in rect.r1..=rect.r2 {
                     for c in rect.c1..=rect.c2 {
                         let t = self.tab(*tab).expect("checked");
-                        let (rid, cid) = (t.rows.id_at(r).expect("clamped"), t.cols.id_at(c).expect("clamped"));
+                        let (rid, cid) = (
+                            t.rows.id_at(r).expect("clamped"),
+                            t.cols.id_at(c).expect("clamped"),
+                        );
                         let cell = t.cell_by_id(rid, cid);
                         let old = self.styles.get(cell.style).clone();
                         let new = patch.apply(&old);
@@ -460,22 +701,36 @@ impl Workbook {
                             continue;
                         }
                         inverse.push(self.capture_cell(*tab, rid, cid));
-                        let initial = if cell.value.is_empty() && cell.formula.is_none() && patch.control.is_some() {
-                            new.control.as_ref().and_then(|control| control.unchecked_value())
-                        } else { None };
+                        let initial = if cell.value.is_empty()
+                            && cell.formula.is_none()
+                            && patch.control.is_some()
+                        {
+                            new.control
+                                .as_ref()
+                                .and_then(|control| control.unchecked_value())
+                        } else {
+                            None
+                        };
                         let id = self.styles.intern(new);
                         let t = self.tab_mut(*tab).expect("checked");
                         t.set_style_by_id(rid, cid, id);
-                        if let Some(value) = initial { t.set_value_by_id(rid, cid, &value, false, Some(meta)); }
+                        if let Some(value) = initial {
+                            t.set_value_by_id(rid, cid, &value, false, Some(meta));
+                        }
                         t.set_meta_by_id(rid, cid, meta);
                     }
                 }
                 out.changes.cells.push((*tab, rect));
-                Ok(Some(Op::SetCells { tab: *tab, cells: inverse }))
+                Ok(Some(Op::SetCells {
+                    tab: *tab,
+                    cells: inverse,
+                }))
             }
             Op::ClearArea { tab, area, what } => {
                 let t = self.tab_or(*tab)?;
-                let Some(rect) = t.pos_rect(area) else { return Ok(None) };
+                let Some(rect) = t.pos_rect(area) else {
+                    return Ok(None);
+                };
                 let rect = clamp_rect(rect, t);
                 let mut inverse = Vec::new();
                 let occupied: Vec<(RowId, ColId)> = {
@@ -493,19 +748,42 @@ impl Workbook {
                 for (rid, cid) in occupied {
                     let before = self.capture_cell(*tab, rid, cid);
                     let t = self.tab(*tab).expect("checked");
-                    let (r, c) = (t.rows.pos_of(rid).expect("exists"), t.cols.pos_of(cid).expect("exists"));
+                    let (r, c) = (
+                        t.rows.pos_of(rid).expect("exists"),
+                        t.cols.pos_of(cid).expect("exists"),
+                    );
                     let w = match what {
-                        ClearWhat::Contents => CellWrite { row: rid, col: cid, clear: true, ..Default::default() },
-                        ClearWhat::Formats => CellWrite { row: rid, col: cid, style: Some(Style {
-                            control: before.style.as_ref().and_then(|s| s.control.clone()), ..Default::default()
-                        }), ..Default::default() },
-                        ClearWhat::All => CellWrite { row: rid, col: cid, clear: true, style: Some(Style::default()), ..Default::default() },
+                        ClearWhat::Contents => CellWrite {
+                            row: rid,
+                            col: cid,
+                            clear: true,
+                            ..Default::default()
+                        },
+                        ClearWhat::Formats => CellWrite {
+                            row: rid,
+                            col: cid,
+                            style: Some(Style {
+                                control: before.style.as_ref().and_then(|s| s.control.clone()),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                        ClearWhat::All => CellWrite {
+                            row: rid,
+                            col: cid,
+                            clear: true,
+                            style: Some(Style::default()),
+                            ..Default::default()
+                        },
                     };
                     self.write_cell(*tab, &w, (r, c), Some(meta))?;
                     inverse.push(before);
                 }
                 out.changes.cells.push((*tab, rect));
-                Ok(Some(Op::SetCells { tab: *tab, cells: inverse }))
+                Ok(Some(Op::SetCells {
+                    tab: *tab,
+                    cells: inverse,
+                }))
             }
             Op::InsertRows { tab, before, ids } | Op::InsertCols { tab, before, ids } => {
                 let rows = matches!(op, Op::InsertRows { .. });
@@ -513,20 +791,36 @@ impl Workbook {
                 let axis = if rows { &mut t.rows } else { &mut t.cols };
                 let at = before.and_then(|b| axis.pos_of(b)).unwrap_or(axis.len());
                 axis.insert_ids(at, ids);
-                self.rewrite_after_move(*tab, &AxisChange::Insert { rows, at, n: ids.len() as u32 });
+                self.rewrite_after_move(
+                    *tab,
+                    &AxisChange::Insert {
+                        rows,
+                        at,
+                        n: ids.len() as u32,
+                    },
+                );
                 self.dirty_tab_formulas(*tab);
                 out.changes.tabs_reload.push(*tab);
                 Ok(Some(if rows {
-                    Op::DeleteRows { tab: *tab, ids: ids.clone() }
+                    Op::DeleteRows {
+                        tab: *tab,
+                        ids: ids.clone(),
+                    }
                 } else {
-                    Op::DeleteCols { tab: *tab, ids: ids.clone() }
+                    Op::DeleteCols {
+                        tab: *tab,
+                        ids: ids.clone(),
+                    }
                 }))
             }
             Op::DeleteRows { tab, ids } | Op::DeleteCols { tab, ids } => {
                 let rows = matches!(op, Op::DeleteRows { .. });
                 let t = self.tab_or(*tab)?;
                 let axis = if rows { &t.rows } else { &t.cols };
-                let mut positions: Vec<(u32, u32)> = ids.iter().filter_map(|&id| axis.pos_of(id).map(|p| (p, id))).collect();
+                let mut positions: Vec<(u32, u32)> = ids
+                    .iter()
+                    .filter_map(|&id| axis.pos_of(id).map(|p| (p, id)))
+                    .collect();
                 positions.sort_unstable();
                 if positions.is_empty() {
                     return Ok(None);
@@ -586,12 +880,33 @@ impl Workbook {
                 self.dirty_tab_formulas(*tab);
                 out.changes.tabs_reload.push(*tab);
                 Ok(Some(if rows {
-                    Op::RestoreRows { tab: *tab, positions, cells, formulas }
+                    Op::RestoreRows {
+                        tab: *tab,
+                        positions,
+                        cells,
+                        formulas,
+                    }
                 } else {
-                    Op::RestoreCols { tab: *tab, positions, cells, formulas }
+                    Op::RestoreCols {
+                        tab: *tab,
+                        positions,
+                        cells,
+                        formulas,
+                    }
                 }))
             }
-            Op::RestoreRows { tab, positions, cells, formulas } | Op::RestoreCols { tab, positions, cells, formulas } => {
+            Op::RestoreRows {
+                tab,
+                positions,
+                cells,
+                formulas,
+            }
+            | Op::RestoreCols {
+                tab,
+                positions,
+                cells,
+                formulas,
+            } => {
                 let rows = matches!(op, Op::RestoreRows { .. });
                 self.tab_or(*tab)?;
                 let mut sorted = positions.clone();
@@ -616,25 +931,46 @@ impl Workbook {
                 self.dirty_tab_formulas(*tab);
                 out.changes.tabs_reload.push(*tab);
                 let ids = sorted.iter().map(|&(_, id)| id).collect();
-                Ok(Some(if rows { Op::DeleteRows { tab: *tab, ids } } else { Op::DeleteCols { tab: *tab, ids } }))
+                Ok(Some(if rows {
+                    Op::DeleteRows { tab: *tab, ids }
+                } else {
+                    Op::DeleteCols { tab: *tab, ids }
+                }))
             }
             Op::Reorder { tab, rows, ids } => {
                 let t = self.tab_mut_or(*tab)?;
                 let axis = if *rows { &mut t.rows } else { &mut t.cols };
-                let mut positions: Vec<u32> = ids.iter().filter_map(|&id| axis.pos_of(id)).collect();
+                let mut positions: Vec<u32> =
+                    ids.iter().filter_map(|&id| axis.pos_of(id)).collect();
                 if positions.len() != ids.len() {
-                    return Err(OpError::Invalid("Some of the rows or columns to reorder no longer exist.".into()));
+                    return Err(OpError::Invalid(
+                        "Some of the rows or columns to reorder no longer exist.".into(),
+                    ));
                 }
                 positions.sort_unstable();
-                let previous: Vec<u32> = positions.iter().map(|&p| axis.id_at(p).expect("exists")).collect();
+                let previous: Vec<u32> = positions
+                    .iter()
+                    .map(|&p| axis.id_at(p).expect("exists"))
+                    .collect();
                 for (p, &id) in positions.iter().zip(ids) {
                     let start = *p;
                     axis.reorder(start, &[id]);
                 }
-                self.rewrite_after_move(*tab, &AxisChange::Permute { rows: *rows, start: 0, old_of_new: Vec::new() });
+                self.rewrite_after_move(
+                    *tab,
+                    &AxisChange::Permute {
+                        rows: *rows,
+                        start: 0,
+                        old_of_new: Vec::new(),
+                    },
+                );
                 self.dirty_tab_formulas(*tab);
                 out.changes.tabs_reload.push(*tab);
-                Ok(Some(Op::Reorder { tab: *tab, rows: *rows, ids: previous }))
+                Ok(Some(Op::Reorder {
+                    tab: *tab,
+                    rows: *rows,
+                    ids: previous,
+                }))
             }
             Op::AddTab { tab, name, index } => {
                 if !valid_tab_name(name) {
@@ -676,11 +1012,18 @@ impl Workbook {
                 self.protections.retain(|p| p.tab != *tab);
                 self.charts.retain(|c| c.tab != *tab);
                 // References to the tab become #REF!.
-                let affected: Vec<(TabId, RowId, ColId, Arc<Expr>)> = before_formulas.iter().map(|(t, r, c, e, _, _)| (*t, *r, *c, e.clone())).collect();
+                let affected: Vec<(TabId, RowId, ColId, Arc<Expr>)> = before_formulas
+                    .iter()
+                    .map(|(t, r, c, e, _, _)| (*t, *r, *c, e.clone()))
+                    .collect();
                 for (ftab, r, c, expr) in affected {
                     let new = expr.map_refs(&mut |e| match e {
-                        Expr::Cell(cr) | Expr::Spill(cr) if cr.tab == Some(*tab) => Some(Expr::Error(crate::value::ErrorKind::Ref)),
-                        Expr::Range(rr) if rr.tab == Some(*tab) => Some(Expr::Error(crate::value::ErrorKind::Ref)),
+                        Expr::Cell(cr) | Expr::Spill(cr) if cr.tab == Some(*tab) => {
+                            Some(Expr::Error(crate::value::ErrorKind::Ref))
+                        }
+                        Expr::Range(rr) if rr.tab == Some(*tab) => {
+                            Some(Expr::Error(crate::value::ErrorKind::Ref))
+                        }
                         _ => None,
                     });
                     self.put_expr(ftab, r, c, new);
@@ -690,13 +1033,29 @@ impl Workbook {
                 }
                 let formulas = self.changed_formulas(before_formulas);
                 out.changes.tab_list = true;
-                Ok(Some(Op::RestoreTab { tab: *tab, name, index, content: Box::new(content), formulas }))
+                Ok(Some(Op::RestoreTab {
+                    tab: *tab,
+                    name,
+                    index,
+                    content: Box::new(content),
+                    formulas,
+                }))
             }
-            Op::RestoreTab { tab, name, index, content, formulas } => {
+            Op::RestoreTab {
+                tab,
+                name,
+                index,
+                content,
+                formulas,
+            } => {
                 if self.tab(*tab).is_some() {
                     return Err(OpError::Invalid(format!("Tab id {tab} is already used.")));
                 }
-                let name = if self.tab_by_name(name).is_some() { self.unused_tab_name(name) } else { name.clone() };
+                let name = if self.tab_by_name(name).is_some() {
+                    self.unused_tab_name(name)
+                } else {
+                    name.clone()
+                };
                 self.insert_tab(Tab::new(*tab, name), Some(*index));
                 self.fill_tab(*tab, content, meta)?;
                 for (ftab, w) in formulas {
@@ -721,16 +1080,26 @@ impl Workbook {
                 out.changes.tab_list = true;
                 // Formulas show the new name; INDIRECT and names may now resolve differently.
                 self.dirty_all_volatile_names();
-                Ok(Some(Op::RenameTab { tab: *tab, name: old }))
+                Ok(Some(Op::RenameTab {
+                    tab: *tab,
+                    name: old,
+                }))
             }
             Op::MoveTab { tab, index } => {
-                let from = self.tabs.iter().position(|t| t.id == *tab).ok_or(OpError::NoSuchTab(*tab))?;
+                let from = self
+                    .tabs
+                    .iter()
+                    .position(|t| t.id == *tab)
+                    .ok_or(OpError::NoSuchTab(*tab))?;
                 let t = self.tabs.remove(from);
                 let to = (*index).min(self.tabs.len());
                 self.tabs.insert(to, t);
                 self.reindex_tabs();
                 out.changes.tab_list = true;
-                Ok(Some(Op::MoveTab { tab: *tab, index: from }))
+                Ok(Some(Op::MoveTab {
+                    tab: *tab,
+                    index: from,
+                }))
             }
             Op::ReplaceTab { tab, content } => {
                 self.tab_or(*tab)?;
@@ -738,12 +1107,21 @@ impl Workbook {
                 self.fill_tab(*tab, content, meta)?;
                 self.dirty_tab_formulas(*tab);
                 out.changes.tabs_reload.push(*tab);
-                Ok(Some(Op::ReplaceTab { tab: *tab, content: Box::new(previous) }))
+                Ok(Some(Op::ReplaceTab {
+                    tab: *tab,
+                    content: Box::new(previous),
+                }))
             }
             Op::TabProps { tab, props } => {
-                if let Some(rules)=&props.format_rules {
-                    if rules.len()>100 {return Err(OpError::Invalid("Use at most 100 formatting rules per tab.".into()));}
-                    for rule in rules {rule.kind.validate().map_err(OpError::Invalid)?;}
+                if let Some(rules) = &props.format_rules {
+                    if rules.len() > 100 {
+                        return Err(OpError::Invalid(
+                            "Use at most 100 formatting rules per tab.".into(),
+                        ));
+                    }
+                    for rule in rules {
+                        rule.kind.validate().map_err(OpError::Invalid)?;
+                    }
                 }
                 let t = self.tab_mut_or(*tab)?;
                 let mut inv = TabProps::default();
@@ -759,9 +1137,15 @@ impl Workbook {
                 if let Some(c) = &props.code {
                     inv.code = Some(std::mem::replace(&mut t.code, c.clone()));
                 }
-                if let Some(rules)=&props.format_rules { inv.format_rules=Some(std::mem::replace(&mut t.format_rules,rules.clone())); out.changes.tabs_reload.push(*tab); }
+                if let Some(rules) = &props.format_rules {
+                    inv.format_rules = Some(std::mem::replace(&mut t.format_rules, rules.clone()));
+                    out.changes.tabs_reload.push(*tab);
+                }
                 out.changes.tab_list = true;
-                Ok(Some(Op::TabProps { tab: *tab, props: inv }))
+                Ok(Some(Op::TabProps {
+                    tab: *tab,
+                    props: inv,
+                }))
             }
             Op::ColWidths { tab, widths } => {
                 let t = self.tab_mut_or(*tab)?;
@@ -774,7 +1158,10 @@ impl Workbook {
                     inv.push((id, old));
                 }
                 out.changes.tabs_reload.push(*tab);
-                Ok(Some(Op::ColWidths { tab: *tab, widths: inv }))
+                Ok(Some(Op::ColWidths {
+                    tab: *tab,
+                    widths: inv,
+                }))
             }
             Op::RowHeights { tab, heights } => {
                 let t = self.tab_mut_or(*tab)?;
@@ -787,11 +1174,23 @@ impl Workbook {
                     inv.push((id, old));
                 }
                 out.changes.tabs_reload.push(*tab);
-                Ok(Some(Op::RowHeights { tab: *tab, heights: inv }))
+                Ok(Some(Op::RowHeights {
+                    tab: *tab,
+                    heights: inv,
+                }))
             }
-            Op::Hide { tab, rows, ids, hidden } => {
+            Op::Hide {
+                tab,
+                rows,
+                ids,
+                hidden,
+            } => {
                 let t = self.tab_mut_or(*tab)?;
-                let list = if *rows { &mut t.hidden_rows } else { &mut t.hidden_cols };
+                let list = if *rows {
+                    &mut t.hidden_rows
+                } else {
+                    &mut t.hidden_cols
+                };
                 let mut changed = Vec::new();
                 for &id in ids {
                     let present = list.contains(&id);
@@ -804,7 +1203,12 @@ impl Workbook {
                     }
                 }
                 out.changes.tabs_reload.push(*tab);
-                Ok(Some(Op::Hide { tab: *tab, rows: *rows, ids: changed, hidden: !*hidden }))
+                Ok(Some(Op::Hide {
+                    tab: *tab,
+                    rows: *rows,
+                    ids: changed,
+                    hidden: !*hidden,
+                }))
             }
             Op::Merge { tab, area } => {
                 let t = self.tab_mut_or(*tab)?;
@@ -813,40 +1217,74 @@ impl Workbook {
                 }
                 t.merges.push(area.clone());
                 out.changes.tabs_reload.push(*tab);
-                Ok(Some(Op::Unmerge { tab: *tab, area: area.clone() }))
+                Ok(Some(Op::Unmerge {
+                    tab: *tab,
+                    area: area.clone(),
+                }))
             }
             Op::Unmerge { tab, area } => {
                 let t = self.tab_mut_or(*tab)?;
                 let before = t.merges.len();
                 t.merges.retain(|m| m != area);
                 out.changes.tabs_reload.push(*tab);
-                Ok((t.merges.len() != before).then(|| Op::Merge { tab: *tab, area: area.clone() }))
+                Ok((t.merges.len() != before).then(|| Op::Merge {
+                    tab: *tab,
+                    area: area.clone(),
+                }))
             }
             Op::SetFunctions { functions } => {
-                if functions.len() > 256 { return Err(OpError::Invalid("A sheet may hold at most 256 JavaScript functions.".into())); }
-                let mut keys=std::collections::HashSet::new();
-                for f in functions { if !keys.insert((f.name.to_ascii_uppercase(),f.account.clone())) {
-                    return Err(OpError::Invalid(format!("The JavaScript function {} already has a different definition. Import this workbook as a new sheet, or rename the existing function first.",f.name)));
-                } }
-                for f in functions { f.validate().map_err(OpError::Invalid)?; }
+                if functions.len() > 256 {
+                    return Err(OpError::Invalid(
+                        "A sheet may hold at most 256 JavaScript functions.".into(),
+                    ));
+                }
+                let mut keys = std::collections::HashSet::new();
+                for f in functions {
+                    if !keys.insert((f.name.to_ascii_uppercase(), f.account.clone())) {
+                        return Err(OpError::Invalid(format!(
+                            "The JavaScript function {} already has a different definition. Import this workbook as a new sheet, or rename the existing function first.",
+                            f.name
+                        )));
+                    }
+                }
+                for f in functions {
+                    f.validate().map_err(OpError::Invalid)?;
+                }
                 let old = std::mem::replace(&mut self.functions, functions.clone());
                 out.changes.meta = true;
                 self.dirty_all_volatile_names();
                 Ok(Some(Op::SetFunctions { functions: old }))
             }
             Op::JavascriptResults { epoch, results } => {
-                for (_, answer) in results { answer.validate().map_err(OpError::Invalid)?; }
+                for (_, answer) in results {
+                    answer.validate().map_err(OpError::Invalid)?;
+                }
                 {
                     let mut state = self.javascript.lock().unwrap();
-                    if state.epoch != *epoch { return Err(OpError::Invalid("The JavaScript inputs changed. Recalculate with the latest values.".into())); }
-                    if results.iter().any(|(id,_)| !state.calls.iter().any(|c| c.id == *id && c.result.is_none())) {
-                        return Err(OpError::Invalid("This JavaScript call is no longer pending.".into()));
+                    if state.epoch != *epoch {
+                        return Err(OpError::Invalid(
+                            "The JavaScript inputs changed. Recalculate with the latest values."
+                                .into(),
+                        ));
                     }
-                    let bytes=serde_json::to_vec(results).map_or(usize::MAX,|s|s.len());
-                    if state.bytes.saturating_add(bytes)>32*1024*1024 {return Err(OpError::Invalid("The JavaScript calculation is too large. Use smaller ranges or results.".into()));}
+                    if results.iter().any(|(id, _)| {
+                        !state
+                            .calls
+                            .iter()
+                            .any(|c| c.id == *id && c.result.is_none())
+                    }) {
+                        return Err(OpError::Invalid(
+                            "This JavaScript call is no longer pending.".into(),
+                        ));
+                    }
+                    let bytes = serde_json::to_vec(results).map_or(usize::MAX, |s| s.len());
+                    if state.bytes.saturating_add(bytes) > 32 * 1024 * 1024 {
+                        return Err(OpError::Invalid("The JavaScript calculation is too large. Use smaller ranges or results.".into()));
+                    }
                     state.bytes += bytes;
                     for (id, answer) in results {
-                        state.calls.iter_mut().find(|c| c.id == *id).unwrap().result = Some(answer.clone());
+                        state.calls.iter_mut().find(|c| c.id == *id).unwrap().result =
+                            Some(answer.clone());
                     }
                 }
                 self.dirty_all_volatile_names();
@@ -859,31 +1297,51 @@ impl Workbook {
                 Ok(Some(Op::SetNames { names: old }))
             }
             Op::PutChart { chart } => {
-                let old = self.charts.iter().position(|c| c.id == chart.id).map(|i| self.charts.remove(i));
+                let old = self
+                    .charts
+                    .iter()
+                    .position(|c| c.id == chart.id)
+                    .map(|i| self.charts.remove(i));
                 self.charts.push(chart.clone());
                 out.changes.meta = true;
                 Ok(Some(match old {
                     Some(c) => Op::PutChart { chart: c },
-                    None => Op::DeleteChart { id: chart.id.clone() },
+                    None => Op::DeleteChart {
+                        id: chart.id.clone(),
+                    },
                 }))
             }
             Op::DeleteChart { id } => {
-                let old = self.charts.iter().position(|c| c.id == *id).map(|i| self.charts.remove(i));
+                let old = self
+                    .charts
+                    .iter()
+                    .position(|c| c.id == *id)
+                    .map(|i| self.charts.remove(i));
                 out.changes.meta = true;
                 Ok(old.map(|chart| Op::PutChart { chart }))
             }
             Op::PutProtection { protection } => {
                 self.tab_or(protection.tab)?;
-                let old = self.protections.iter().position(|p| p.id == protection.id).map(|i| self.protections.remove(i));
+                let old = self
+                    .protections
+                    .iter()
+                    .position(|p| p.id == protection.id)
+                    .map(|i| self.protections.remove(i));
                 self.protections.push(protection.clone());
                 out.changes.meta = true;
                 Ok(Some(match old {
                     Some(p) => Op::PutProtection { protection: p },
-                    None => Op::DeleteProtection { id: protection.id.clone() },
+                    None => Op::DeleteProtection {
+                        id: protection.id.clone(),
+                    },
                 }))
             }
             Op::DeleteProtection { id } => {
-                let old = self.protections.iter().position(|p| p.id == *id).map(|i| self.protections.remove(i));
+                let old = self
+                    .protections
+                    .iter()
+                    .position(|p| p.id == *id)
+                    .map(|i| self.protections.remove(i));
                 out.changes.meta = true;
                 Ok(old.map(|protection| Op::PutProtection { protection }))
             }
@@ -916,10 +1374,15 @@ impl Workbook {
     }
 
     /// Every formula cell that reads `tab` (from any tab), with its tree, position and text, before a change.
-    fn formulas_reading(&self, tab: TabId) -> Vec<(TabId, RowId, ColId, Arc<Expr>, (u32, u32), String)> {
+    fn formulas_reading(
+        &self,
+        tab: TabId,
+    ) -> Vec<(TabId, RowId, ColId, Arc<Expr>, (u32, u32), String)> {
         let mut out = Vec::new();
         for gid in self.groups.ids() {
-            let Some(g) = self.groups.get(gid) else { continue };
+            let Some(g) = self.groups.get(gid) else {
+                continue;
+            };
             if !g.refs.iter().any(|p| p.tab.unwrap_or(g.tab) == tab) {
                 continue;
             }
@@ -935,48 +1398,87 @@ impl Workbook {
 
     /// Of the formulas captured before a change, the ones whose formula changed, as writes restoring them (with
     /// the text they had, which names tabs that may no longer exist).
-    fn changed_formulas(&self, before: Vec<(TabId, RowId, ColId, Arc<Expr>, (u32, u32), String)>) -> Vec<(TabId, CellWrite)> {
+    fn changed_formulas(
+        &self,
+        before: Vec<(TabId, RowId, ColId, Arc<Expr>, (u32, u32), String)>,
+    ) -> Vec<(TabId, CellWrite)> {
         let mut out = Vec::new();
         for (tab, r, c, _expr, (rp, cp), text) in before {
-            let now = self.tab(tab).map(|t| t.cell_by_id(r, c).formula).unwrap_or(None).and_then(|g| self.groups.get(g));
+            let now = self
+                .tab(tab)
+                .map(|t| t.cell_by_id(r, c).formula)
+                .unwrap_or(None)
+                .and_then(|g| self.groups.get(g));
             let same = now.is_some_and(|g| {
                 // Same formula at the cell's current position?
-                let Some((nr, nc)) = self.pos_of_ids(tab, r, c) else { return false };
+                let Some((nr, nc)) = self.pos_of_ids(tab, r, c) else {
+                    return false;
+                };
                 (nr, nc) == (rp, cp) && to_a1(&g.expr, nr, nc, &self.names()) == text
             });
             if !same {
-                out.push((tab, CellWrite {
-                    row: r,
-                    col: c,
-                    clear: true,
-                    formula: Some(FormulaAt { text, row: rp, col: cp }),
-                    ..Default::default()
-                }));
+                out.push((
+                    tab,
+                    CellWrite {
+                        row: r,
+                        col: c,
+                        clear: true,
+                        formula: Some(FormulaAt {
+                            text,
+                            row: rp,
+                            col: cp,
+                        }),
+                        ..Default::default()
+                    },
+                ));
             }
         }
         out
     }
 
     /// Writes one cell (at position `pos`, ids `w.row`/`w.col`).
-    fn write_cell(&mut self, tab: TabId, w: &CellWrite, pos: (u32, u32), meta: Option<Meta>) -> Result<(), OpError> {
+    fn write_cell(
+        &mut self,
+        tab: TabId,
+        w: &CellWrite,
+        pos: (u32, u32),
+        meta: Option<Meta>,
+    ) -> Result<(), OpError> {
         let (rid, cid) = (w.row, w.col);
         if w.clear {
             self.clear_formula(tab, rid, cid);
-            self.tab_mut(tab).expect("tab").set_value_by_id(rid, cid, &Value::Empty, false, None);
+            self.tab_mut(tab)
+                .expect("tab")
+                .set_value_by_id(rid, cid, &Value::Empty, false, None);
         }
         let mut implied_format: Option<String> = None;
         if let Some(input) = &w.input {
             let current = self.tab(tab).expect("tab").cell_by_id(rid, cid).style;
-            let plain = w.style_patch.as_ref().and_then(|p| p.num_fmt.as_ref())
+            let plain = w
+                .style_patch
+                .as_ref()
+                .and_then(|p| p.num_fmt.as_ref())
                 .map(|f| f.as_deref() == Some("@"))
-                .unwrap_or_else(|| w.style.as_ref().unwrap_or(self.styles.get(current)).num_fmt.as_deref() == Some("@"));
-            let entry = if plain && !input.is_empty() { Entry::Text(input.strip_prefix('\'').unwrap_or(input).to_owned()) } else { parse_entry(input) };
+                .unwrap_or_else(|| {
+                    w.style
+                        .as_ref()
+                        .unwrap_or(self.styles.get(current))
+                        .num_fmt
+                        .as_deref()
+                        == Some("@")
+                });
+            let entry = if plain && !input.is_empty() {
+                Entry::Text(input.strip_prefix('\'').unwrap_or(input).to_owned())
+            } else {
+                parse_entry(input)
+            };
             match entry {
                 Entry::Formula(f) => {
-                    self.put_formula(tab, rid, cid, &f, pos).map_err(|e| OpError::Formula {
-                        cell: CellPos::new(pos.0, pos.1).to_string(),
-                        message: e.message,
-                    })?;
+                    self.put_formula(tab, rid, cid, &f, pos)
+                        .map_err(|e| OpError::Formula {
+                            cell: CellPos::new(pos.0, pos.1).to_string(),
+                            message: e.message,
+                        })?;
                 }
                 other => {
                     self.clear_formula(tab, rid, cid);
@@ -991,28 +1493,37 @@ impl Workbook {
                         Entry::Text(s) => Value::from(s),
                         Entry::Formula(_) => unreachable!(),
                     };
-                    self.tab_mut(tab).expect("tab").set_value_by_id(rid, cid, &v, false, None);
+                    self.tab_mut(tab)
+                        .expect("tab")
+                        .set_value_by_id(rid, cid, &v, false, None);
                 }
             }
         } else if let Some(f) = &w.formula {
-            self.put_formula(tab, rid, cid, &f.text, (f.row, f.col)).map_err(|e| OpError::Formula {
-                cell: CellPos::new(pos.0, pos.1).to_string(),
-                message: e.message,
-            })?;
+            self.put_formula(tab, rid, cid, &f.text, (f.row, f.col))
+                .map_err(|e| OpError::Formula {
+                    cell: CellPos::new(pos.0, pos.1).to_string(),
+                    message: e.message,
+                })?;
         } else if let Some(v) = &w.value {
             self.clear_formula(tab, rid, cid);
-            self.tab_mut(tab).expect("tab").set_value_by_id(rid, cid, v, false, None);
+            self.tab_mut(tab)
+                .expect("tab")
+                .set_value_by_id(rid, cid, v, false, None);
         }
         if let Some(s) = &w.style {
             let id = self.styles.intern(s.clone());
-            self.tab_mut(tab).expect("tab").set_style_by_id(rid, cid, id);
+            self.tab_mut(tab)
+                .expect("tab")
+                .set_style_by_id(rid, cid, id);
         }
         if let Some(p) = &w.style_patch {
             p.validate().map_err(OpError::Invalid)?;
             let cur = self.tab(tab).expect("tab").cell_by_id(rid, cid).style;
             let new = p.apply(self.styles.get(cur));
             let id = self.styles.intern(new);
-            self.tab_mut(tab).expect("tab").set_style_by_id(rid, cid, id);
+            self.tab_mut(tab)
+                .expect("tab")
+                .set_style_by_id(rid, cid, id);
         }
         if let Some(fmt) = implied_format {
             // Typing "12%" into a General cell makes it a percentage, as in Excel.
@@ -1021,7 +1532,9 @@ impl Workbook {
                 let mut s = self.styles.get(cur).clone();
                 s.num_fmt = Some(fmt);
                 let id = self.styles.intern(s);
-                self.tab_mut(tab).expect("tab").set_style_by_id(rid, cid, id);
+                self.tab_mut(tab)
+                    .expect("tab")
+                    .set_style_by_id(rid, cid, id);
             }
         }
         if let Some(m) = meta {
@@ -1044,7 +1557,11 @@ impl Workbook {
             self.clear_formula(tab, r, c);
         }
         self.spills.retain(|k, _| k.0 != tab);
-        let style_ids: Vec<u32> = content.styles.iter().map(|s| self.styles.intern(s.clone())).collect();
+        let style_ids: Vec<u32> = content
+            .styles
+            .iter()
+            .map(|s| self.styles.intern(s.clone()))
+            .collect();
         let t = self.tab_mut(tab).expect("tab");
         let fresh = {
             let mut nt = Tab::new(t.id, t.name.clone());
@@ -1062,16 +1579,22 @@ impl Workbook {
         *t = fresh;
         t.color = color;
         // Allocate ids starting after every id the tab ever used.
-        t.rows.insert_ids(0, &(row_base..row_base + content.rows).collect::<Vec<_>>());
-        t.cols.insert_ids(0, &(col_base..col_base + content.cols).collect::<Vec<_>>());
+        t.rows
+            .insert_ids(0, &(row_base..row_base + content.rows).collect::<Vec<_>>());
+        t.cols
+            .insert_ids(0, &(col_base..col_base + content.cols).collect::<Vec<_>>());
         let mut formulas: Vec<(RowId, ColId, String, u32, u32)> = Vec::new();
         for (c, col) in content.columns.iter().enumerate() {
-            let Some(cid) = t.cols.id_at(c as u32) else { continue };
+            let Some(cid) = t.cols.id_at(c as u32) else {
+                continue;
+            };
             for (r, v) in col.values.iter().enumerate() {
                 if v.is_empty() {
                     continue;
                 }
-                let Some(rid) = t.rows.id_at(r as u32) else { continue };
+                let Some(rid) = t.rows.id_at(r as u32) else {
+                    continue;
+                };
                 t.set_value_by_id(rid, cid, v, false, Some(meta));
             }
             for (r, f) in &col.formulas {
@@ -1096,25 +1619,58 @@ impl Workbook {
                 t.row_heights.insert(id, h);
             }
         }
-        t.hidden_rows = content.hidden_rows.iter().filter_map(|&p| t.rows.id_at(p)).collect();
-        t.hidden_cols = content.hidden_cols.iter().filter_map(|&p| t.cols.id_at(p)).collect();
+        t.hidden_rows = content
+            .hidden_rows
+            .iter()
+            .filter_map(|&p| t.rows.id_at(p))
+            .collect();
+        t.hidden_cols = content
+            .hidden_cols
+            .iter()
+            .filter_map(|&p| t.cols.id_at(p))
+            .collect();
         t.frozen_rows = content.frozen_rows;
         t.frozen_cols = content.frozen_cols;
         t.code = content.code.clone();
-        t.format_rules = content.format_rules.iter().map(|r| crate::conditional::Rule {id:r.id.clone(),area:t.id_rect(&r.range),kind:r.kind.clone()}).collect();
-        let merges: Vec<IdRect> = content.merges.iter().filter_map(|m| {
-            Some(IdRect { r1: t.rows.id_at(m.r1)?, c1: t.cols.id_at(m.c1)?, r2: t.rows.id_at(m.r2)?, c2: t.cols.id_at(m.c2)? })
-        }).collect();
+        t.format_rules = content
+            .format_rules
+            .iter()
+            .map(|r| crate::conditional::Rule {
+                id: r.id.clone(),
+                area: t.id_rect(&r.range),
+                kind: r.kind.clone(),
+            })
+            .collect();
+        let merges: Vec<IdRect> = content
+            .merges
+            .iter()
+            .filter_map(|m| {
+                Some(IdRect {
+                    r1: t.rows.id_at(m.r1)?,
+                    c1: t.cols.id_at(m.c1)?,
+                    r2: t.rows.id_at(m.r2)?,
+                    c2: t.cols.id_at(m.c2)?,
+                })
+            })
+            .collect();
         t.merges = merges;
         for (rid, cid, text, r, c) in formulas {
             let text = text.strip_prefix('=').unwrap_or(&text).to_owned();
             if let Err(e) = self.put_formula(tab, rid, cid, &text, (r, c)) {
                 // A formula that can't be read stays as its text, so nothing is lost.
                 let t = self.tab_mut(tab).expect("tab");
-                t.set_value_by_id(rid, cid, &Value::from(format!("={text}")), false, Some(meta));
+                t.set_value_by_id(
+                    rid,
+                    cid,
+                    &Value::from(format!("={text}")),
+                    false,
+                    Some(meta),
+                );
                 let _ = e;
             } else {
-                self.tab_mut(tab).expect("tab").set_meta_by_id(rid, cid, meta);
+                self.tab_mut(tab)
+                    .expect("tab")
+                    .set_meta_by_id(rid, cid, meta);
             }
         }
         Ok(())
@@ -1125,15 +1681,25 @@ impl Workbook {
     /// The id a position will have: existing, or the one `Extend` will allocate.
     fn peek_ids(&self, tab: TabId, row: u32, col: u32) -> Option<(RowId, ColId)> {
         let t = self.tab(tab)?;
-        let r = t.rows.id_at(row).unwrap_or(t.rows.next_id() + (row - t.rows.len().min(row)));
-        let c = t.cols.id_at(col).unwrap_or(t.cols.next_id() + (col - t.cols.len().min(col)));
+        let r = t
+            .rows
+            .id_at(row)
+            .unwrap_or(t.rows.next_id() + (row - t.rows.len().min(row)));
+        let c = t
+            .cols
+            .id_at(col)
+            .unwrap_or(t.cols.next_id() + (col - t.cols.len().min(col)));
         Some((r, c))
     }
 
     /// `Extend` when positions up to (`rows`, `cols`) have no ids yet.
     fn extend_for(&self, tab: TabId, rows: u32, cols: u32) -> Option<Op> {
         let t = self.tab(tab)?;
-        (rows > t.rows.len() || cols > t.cols.len()).then(|| Op::Extend { tab, rows: rows.max(t.rows.len()), cols: cols.max(t.cols.len()) })
+        (rows > t.rows.len() || cols > t.cols.len()).then(|| Op::Extend {
+            tab,
+            rows: rows.max(t.rows.len()),
+            cols: cols.max(t.cols.len()),
+        })
     }
 
     fn with_extend(&self, tab: TabId, rows: u32, cols: u32, op: Op) -> Op {
@@ -1144,13 +1710,20 @@ impl Workbook {
     }
 
     /// Writes by position: `(row, col, write)` where the write's `row`/`col` are ignored.
-    pub fn prepare_writes(&self, tab: TabId, writes: Vec<(u32, u32, CellWrite)>) -> Result<Op, OpError> {
+    pub fn prepare_writes(
+        &self,
+        tab: TabId,
+        writes: Vec<(u32, u32, CellWrite)>,
+    ) -> Result<Op, OpError> {
         self.tab_or(tab)?;
         let (mut max_r, mut max_c) = (0u32, 0u32);
         let mut cells = Vec::with_capacity(writes.len());
         for (r, c, mut w) in writes {
             if r >= MAX_ROWS || c >= MAX_COLS {
-                return Err(OpError::Invalid(format!("{} is outside the grid.", CellPos::new(r.min(MAX_ROWS - 1), c.min(MAX_COLS - 1)))));
+                return Err(OpError::Invalid(format!(
+                    "{} is outside the grid.",
+                    CellPos::new(r.min(MAX_ROWS - 1), c.min(MAX_COLS - 1))
+                )));
             }
             let (rid, cid) = self.peek_ids(tab, r, c).expect("tab exists");
             w.row = rid;
@@ -1164,13 +1737,34 @@ impl Workbook {
 
     /// An id rectangle for a position rectangle, with the `Extend` it needs.
     fn area_ids(&self, tab: TabId, rect: Rect) -> Result<(IdRect, Option<Op>), OpError> {
-        if rect.r1>rect.r2 || rect.c1>rect.c2 || rect.r2>=MAX_ROWS || rect.c2>=MAX_COLS {return Err(OpError::Invalid("The range is outside the grid.".into()));}
+        if rect.r1 > rect.r2 || rect.c1 > rect.c2 || rect.r2 >= MAX_ROWS || rect.c2 >= MAX_COLS {
+            return Err(OpError::Invalid("The range is outside the grid.".into()));
+        }
         let t = self.tab_or(tab)?;
         // Whole columns and rows stop at the cells that exist.
-        let r2 = if rect.r2 == MAX_ROWS - 1 { t.rows.len().saturating_sub(1).max(rect.r1) } else { rect.r2 };
-        let c2 = if rect.c2 == MAX_COLS - 1 { t.cols.len().saturating_sub(1).max(rect.c1) } else { rect.c2 };
-        let (a, b) = (self.peek_ids(tab, rect.r1, rect.c1).expect("tab"), self.peek_ids(tab, r2, c2).expect("tab"));
-        Ok((IdRect { r1: a.0, c1: a.1, r2: b.0, c2: b.1 }, self.extend_for(tab, r2 + 1, c2 + 1)))
+        let r2 = if rect.r2 == MAX_ROWS - 1 {
+            t.rows.len().saturating_sub(1).max(rect.r1)
+        } else {
+            rect.r2
+        };
+        let c2 = if rect.c2 == MAX_COLS - 1 {
+            t.cols.len().saturating_sub(1).max(rect.c1)
+        } else {
+            rect.c2
+        };
+        let (a, b) = (
+            self.peek_ids(tab, rect.r1, rect.c1).expect("tab"),
+            self.peek_ids(tab, r2, c2).expect("tab"),
+        );
+        Ok((
+            IdRect {
+                r1: a.0,
+                c1: a.1,
+                r2: b.0,
+                c2: b.1,
+            },
+            self.extend_for(tab, r2 + 1, c2 + 1),
+        ))
     }
 
     pub fn prepare_style(&self, tab: TabId, rect: Rect, patch: StylePatch) -> Result<Op, OpError> {
@@ -1194,7 +1788,11 @@ impl Workbook {
 
     pub fn prepare_merge(&self, tab: TabId, rect: Rect, merge: bool) -> Result<Op, OpError> {
         let (area, ext) = self.area_ids(tab, rect)?;
-        let op = if merge { Op::Merge { tab, area } } else { Op::Unmerge { tab, area } };
+        let op = if merge {
+            Op::Merge { tab, area }
+        } else {
+            Op::Unmerge { tab, area }
+        };
         Ok(match ext {
             Some(e) => Op::Batch { ops: vec![e, op] },
             None => op,
@@ -1205,12 +1803,17 @@ impl Workbook {
     pub fn prepare_insert(&self, tab: TabId, rows: bool, at: u32, n: u32) -> Result<Op, OpError> {
         let t = self.tab_or(tab)?;
         if n == 0 || n > 1_000_000 {
-            return Err(OpError::Invalid("Insert between 1 and 1,000,000 rows or columns at a time.".into()));
+            return Err(OpError::Invalid(
+                "Insert between 1 and 1,000,000 rows or columns at a time.".into(),
+            ));
         }
         let axis = if rows { &t.rows } else { &t.cols };
         let limit = if rows { MAX_ROWS } else { MAX_COLS };
         if axis.len() + n > limit {
-            return Err(OpError::Invalid(format!("A tab can hold at most {limit} {}.", if rows { "rows" } else { "columns" })));
+            return Err(OpError::Invalid(format!(
+                "A tab can hold at most {limit} {}.",
+                if rows { "rows" } else { "columns" }
+            )));
         }
         if at >= axis.len() {
             // Inserting past the end only gives the empty grid ids.
@@ -1223,19 +1826,35 @@ impl Workbook {
         let before = axis.id_at(at);
         let start = axis.next_id();
         let ids: Vec<u32> = (start..start + n).collect();
-        Ok(if rows { Op::InsertRows { tab, before, ids } } else { Op::InsertCols { tab, before, ids } })
+        Ok(if rows {
+            Op::InsertRows { tab, before, ids }
+        } else {
+            Op::InsertCols { tab, before, ids }
+        })
     }
 
     /// Deletes positions `at..at+n`.
     pub fn prepare_delete(&self, tab: TabId, rows: bool, at: u32, n: u32) -> Result<Op, OpError> {
         let t = self.tab_or(tab)?;
         let axis = if rows { &t.rows } else { &t.cols };
-        let ids: Vec<u32> = (at..at.saturating_add(n)).filter_map(|p| axis.id_at(p)).collect();
-        Ok(if rows { Op::DeleteRows { tab, ids } } else { Op::DeleteCols { tab, ids } })
+        let ids: Vec<u32> = (at..at.saturating_add(n))
+            .filter_map(|p| axis.id_at(p))
+            .collect();
+        Ok(if rows {
+            Op::DeleteRows { tab, ids }
+        } else {
+            Op::DeleteCols { tab, ids }
+        })
     }
 
     /// Sorts the rows of `rect` by the given columns (positions, ascending flags). The first row can be a header.
-    pub fn prepare_sort(&self, tab: TabId, rect: Rect, keys: &[(u32, bool)], header: bool) -> Result<Op, OpError> {
+    pub fn prepare_sort(
+        &self,
+        tab: TabId,
+        rect: Rect,
+        keys: &[(u32, bool)],
+        header: bool,
+    ) -> Result<Op, OpError> {
         let t = self.tab_or(tab)?;
         let r1 = rect.r1 + header as u32;
         let r2 = rect.r2.min(t.rows.len().saturating_sub(1));
@@ -1260,45 +1879,106 @@ impl Workbook {
             }
             std::cmp::Ordering::Equal
         });
-        let ids = order.into_iter().map(|p| t.rows.id_at(p).expect("in range")).collect();
-        Ok(Op::Reorder { tab, rows: true, ids })
+        let ids = order
+            .into_iter()
+            .map(|p| t.rows.id_at(p).expect("in range"))
+            .collect();
+        Ok(Op::Reorder {
+            tab,
+            rows: true,
+            ids,
+        })
     }
 
     /// Moves `n` rows (or columns) from `from` to before position `to` (positions before the move).
-    pub fn prepare_move(&self, tab: TabId, rows: bool, from: u32, n: u32, to: u32) -> Result<Op, OpError> {
+    pub fn prepare_move(
+        &self,
+        tab: TabId,
+        rows: bool,
+        from: u32,
+        n: u32,
+        to: u32,
+    ) -> Result<Op, OpError> {
         let t = self.tab_or(tab)?;
         let axis = if rows { &t.rows } else { &t.cols };
         let len = axis.len();
         if from + n > len || to > len {
-            return Err(OpError::Invalid("Those rows or columns are outside the tab.".into()));
+            return Err(OpError::Invalid(
+                "Those rows or columns are outside the tab.".into(),
+            ));
         }
         let (lo, hi) = (from.min(to), (from + n).max(to));
         let mut seq: Vec<u32> = (lo..hi).map(|p| axis.id_at(p).expect("in range")).collect();
-        let moving: Vec<u32> = (from..from + n).map(|p| axis.id_at(p).expect("in range")).collect();
+        let moving: Vec<u32> = (from..from + n)
+            .map(|p| axis.id_at(p).expect("in range"))
+            .collect();
         seq.retain(|id| !moving.contains(id));
-        let insert_at = if to <= from { (to - lo) as usize } else { (to - lo) as usize - n as usize };
+        let insert_at = if to <= from {
+            (to - lo) as usize
+        } else {
+            (to - lo) as usize - n as usize
+        };
         for (i, id) in moving.into_iter().enumerate() {
             seq.insert(insert_at + i, id);
         }
-        Ok(Op::Reorder { tab, rows, ids: seq })
+        Ok(Op::Reorder {
+            tab,
+            rows,
+            ids: seq,
+        })
     }
 
     pub fn prepare_add_tab(&self, name: &str, index: Option<usize>) -> Op {
-        Op::AddTab { tab: self.next_tab_id, name: name.to_owned(), index }
+        Op::AddTab {
+            tab: self.next_tab_id,
+            name: name.to_owned(),
+            index,
+        }
     }
 
     /// A new tab holding `content` (imports, code results).
-    pub fn prepare_new_tab_with(&self, name: &str, index: Option<usize>, content: TabContent) -> Op {
+    pub fn prepare_new_tab_with(
+        &self,
+        name: &str,
+        index: Option<usize>,
+        content: TabContent,
+    ) -> Op {
         let tab = self.next_tab_id;
-        Op::Batch { ops: vec![Op::AddTab { tab, name: name.to_owned(), index }, Op::ReplaceTab { tab, content: Box::new(content) }] }
+        Op::Batch {
+            ops: vec![
+                Op::AddTab {
+                    tab,
+                    name: name.to_owned(),
+                    index,
+                },
+                Op::ReplaceTab {
+                    tab,
+                    content: Box::new(content),
+                },
+            ],
+        }
     }
 
     /// Writes `content` into an existing tab at (`row`, `col`), cell by cell (code results into a range).
-    pub fn prepare_write_block(&self, tab: TabId, row: u32, col: u32, rows: &[Vec<Value>]) -> Result<Op, OpError> {
+    pub fn prepare_write_block(
+        &self,
+        tab: TabId,
+        row: u32,
+        col: u32,
+        rows: &[Vec<Value>],
+    ) -> Result<Op, OpError> {
         let mut writes = Vec::new();
         for (r, line) in rows.iter().enumerate() {
             for (c, v) in line.iter().enumerate() {
-                writes.push((row + r as u32, col + c as u32, CellWrite { clear: true, value: Some(v.clone()), ..Default::default() }));
+                writes.push((
+                    row + r as u32,
+                    col + c as u32,
+                    CellWrite {
+                        clear: true,
+                        value: Some(v.clone()),
+                        ..Default::default()
+                    },
+                ));
             }
         }
         self.prepare_writes(tab, writes)
@@ -1319,13 +1999,21 @@ impl Workbook {
                 let write = match cell.formula.and_then(|g| self.groups.get(g)) {
                     Some(g) => CellWrite {
                         clear: true,
-                        formula: Some(FormulaAt { text: to_a1(&g.expr, r, c, &self.names()), row: r, col: c }),
+                        formula: Some(FormulaAt {
+                            text: to_a1(&g.expr, r, c, &self.names()),
+                            row: r,
+                            col: c,
+                        }),
                         style,
                         ..Default::default()
                     },
                     None => CellWrite {
                         clear: true,
-                        value: Some(if cell.spilled { Value::Empty } else { cell.value }),
+                        value: Some(if cell.spilled {
+                            Value::Empty
+                        } else {
+                            cell.value
+                        }),
                         style,
                         ..Default::default()
                     },
@@ -1348,7 +2036,10 @@ impl Workbook {
             }
             match (&p.area, rect) {
                 (None, _) => true,
-                (Some(a), Some(r)) => self.tab(tab).and_then(|t| t.pos_rect(a)).is_some_and(|pr| pr.intersects(&r)),
+                (Some(a), Some(r)) => self
+                    .tab(tab)
+                    .and_then(|t| t.pos_rect(a))
+                    .is_some_and(|pr| pr.intersects(&r)),
                 (Some(_), None) => true,
             }
         };
@@ -1356,10 +2047,16 @@ impl Workbook {
             let (rp, cp) = self.pos_of_ids(tab, r, c)?;
             Some(Rect::new(rp, cp, rp, cp))
         };
-        let check = |tab: TabId, rect: Option<Rect>| self.protections.iter().find(|p| blocks(p, tab, rect));
+        let check =
+            |tab: TabId, rect: Option<Rect>| self.protections.iter().find(|p| blocks(p, tab, rect));
         match op {
-            Op::SetCells { tab, cells } => cells.iter().find_map(|w| cell_rect(*tab, w.row, w.col).and_then(|r| check(*tab, Some(r)))),
-            Op::StyleArea { tab, area, .. } | Op::ClearArea { tab, area, .. } | Op::Merge { tab, area } | Op::Unmerge { tab, area } => {
+            Op::SetCells { tab, cells } => cells
+                .iter()
+                .find_map(|w| cell_rect(*tab, w.row, w.col).and_then(|r| check(*tab, Some(r)))),
+            Op::StyleArea { tab, area, .. }
+            | Op::ClearArea { tab, area, .. }
+            | Op::Merge { tab, area }
+            | Op::Unmerge { tab, area } => {
                 check(*tab, self.tab(*tab).and_then(|t| t.pos_rect(area)))
             }
             Op::InsertRows { tab, .. }
@@ -1375,7 +2072,9 @@ impl Workbook {
             | Op::TabProps { tab, .. }
             | Op::Hide { tab, .. } => check(*tab, None),
             Op::PutProtection { .. } | Op::DeleteProtection { .. } => self.protections.first(),
-            Op::Batch { ops } => ops.iter().find_map(|o| self.protection_blocking(o, account, owner)),
+            Op::Batch { ops } => ops
+                .iter()
+                .find_map(|o| self.protection_blocking(o, account, owner)),
             _ => None,
         }
     }
@@ -1385,10 +2084,22 @@ impl Workbook {
 fn resets_javascript(op: &Op) -> bool {
     match op {
         Op::Batch { ops } => ops.iter().any(resets_javascript),
-        Op::InsertRows { .. } | Op::InsertCols { .. } | Op::DeleteRows { .. } | Op::DeleteCols { .. }
-        | Op::RestoreRows { .. } | Op::RestoreCols { .. } | Op::Reorder { .. } | Op::AddTab { .. }
-        | Op::DeleteTab { .. } | Op::RestoreTab { .. } | Op::RenameTab { .. } | Op::MoveTab { .. }
-        | Op::ReplaceTab { .. } | Op::SetFunctions { .. } | Op::SetNames { .. } | Op::Settings { .. } => true,
+        Op::InsertRows { .. }
+        | Op::InsertCols { .. }
+        | Op::DeleteRows { .. }
+        | Op::DeleteCols { .. }
+        | Op::RestoreRows { .. }
+        | Op::RestoreCols { .. }
+        | Op::Reorder { .. }
+        | Op::AddTab { .. }
+        | Op::DeleteTab { .. }
+        | Op::RestoreTab { .. }
+        | Op::RenameTab { .. }
+        | Op::MoveTab { .. }
+        | Op::ReplaceTab { .. }
+        | Op::SetFunctions { .. }
+        | Op::SetNames { .. }
+        | Op::Settings { .. } => true,
         _ => false,
     }
 }
@@ -1396,7 +2107,13 @@ fn resets_javascript(op: &Op) -> bool {
 fn changes_javascript_inputs(op: &Op) -> bool {
     match op {
         Op::Batch { ops } => ops.iter().any(changes_javascript_inputs),
-        Op::SetCells { cells, .. } => cells.iter().any(|c| c.clear || c.input.is_some() || c.formula.is_some() || c.value.is_some() || c.style_patch.as_ref().is_some_and(|s| s.control.is_some())),
+        Op::SetCells { cells, .. } => cells.iter().any(|c| {
+            c.clear
+                || c.input.is_some()
+                || c.formula.is_some()
+                || c.value.is_some()
+                || c.style_patch.as_ref().is_some_and(|s| s.control.is_some())
+        }),
         Op::ClearArea { what, .. } => *what != ClearWhat::Formats,
         Op::StyleArea { patch, .. } => patch.control.is_some(),
         _ => resets_javascript(op),
@@ -1406,7 +2123,12 @@ fn changes_javascript_inputs(op: &Op) -> bool {
 fn clamp_rect(rect: Rect, t: &Tab) -> Rect {
     let r2 = rect.r2.min(t.rows.len().saturating_sub(1));
     let c2 = rect.c2.min(t.cols.len().saturating_sub(1));
-    Rect { r1: rect.r1.min(r2), c1: rect.c1.min(c2), r2, c2 }
+    Rect {
+        r1: rect.r1.min(r2),
+        c1: rect.c1.min(c2),
+        r2,
+        c2,
+    }
 }
 
 fn bounding(changes: &[(TabId, Rect)]) -> Vec<(TabId, Rect)> {
@@ -1414,7 +2136,14 @@ fn bounding(changes: &[(TabId, Rect)]) -> Vec<(TabId, Rect)> {
     for (t, r) in changes {
         by_tab
             .entry(*t)
-            .and_modify(|b| *b = Rect::new(b.r1.min(r.r1), b.c1.min(r.c1), b.r2.max(r.r2), b.c2.max(r.c2)))
+            .and_modify(|b| {
+                *b = Rect::new(
+                    b.r1.min(r.r1),
+                    b.c1.min(r.c1),
+                    b.r2.max(r.r2),
+                    b.c2.max(r.c2),
+                )
+            })
             .or_insert(*r);
     }
     let mut v: Vec<(TabId, Rect)> = by_tab.into_iter().collect();
@@ -1426,12 +2155,26 @@ fn bounding(changes: &[(TabId, Rect)]) -> Vec<(TabId, Rect)> {
 mod tests {
     use super::*;
 
-    const A: Actor<'static> = Actor { account: "00000000-0000-0000-0000-00000000000a", at: 1_800_000_000 };
+    const A: Actor<'static> = Actor {
+        account: "00000000-0000-0000-0000-00000000000a",
+        at: 1_800_000_000,
+    };
 
     fn type_in(wb: &mut Workbook, tab: TabId, a1: &str, input: &str) -> Applied {
         let p = CellPos::parse(a1).expect("address");
         let op = wb
-            .prepare_writes(tab, vec![(p.row, p.col, CellWrite { input: Some(input.to_owned()), clear: true, ..Default::default() })])
+            .prepare_writes(
+                tab,
+                vec![(
+                    p.row,
+                    p.col,
+                    CellWrite {
+                        input: Some(input.to_owned()),
+                        clear: true,
+                        ..Default::default()
+                    },
+                )],
+            )
             .expect("prepare");
         wb.apply(&op, &A).expect("apply")
     }
@@ -1455,7 +2198,8 @@ mod tests {
         assert_eq!(get(&wb, t, "A2"), Value::Number(10.0));
         let applied = type_in(&mut wb, t, "A1", "7");
         assert_eq!(get(&wb, t, "A2"), Value::Number(14.0));
-        wb.apply(applied.inverse.as_ref().expect("inverse"), &A).expect("undo");
+        wb.apply(applied.inverse.as_ref().expect("inverse"), &A)
+            .expect("undo");
         assert_eq!(get(&wb, t, "A1"), Value::Number(5.0));
         assert_eq!(get(&wb, t, "A2"), Value::Number(10.0));
     }
@@ -1485,7 +2229,8 @@ mod tests {
         assert_eq!(formula(&wb, t, "C1").as_deref(), Some("A5*10"));
         assert_eq!(get(&wb, t, "A5"), Value::Number(3.0));
         assert_eq!(get(&wb, t, "C1"), Value::Number(30.0));
-        wb.apply(applied.inverse.as_ref().expect("inverse"), &A).expect("undo");
+        wb.apply(applied.inverse.as_ref().expect("inverse"), &A)
+            .expect("undo");
         assert_eq!(formula(&wb, t, "B1").as_deref(), Some("SUM(A1:A3)"));
         assert_eq!(get(&wb, t, "A3"), Value::Number(3.0));
     }
@@ -1504,7 +2249,8 @@ mod tests {
         assert_eq!(formula(&wb, t, "B1").as_deref(), Some("#REF!+A3"));
         assert_eq!(formula(&wb, t, "C1").as_deref(), Some("SUM(A1:A3)"));
         assert_eq!(get(&wb, t, "C1"), Value::Number(8.0));
-        wb.apply(applied.inverse.as_ref().expect("inverse"), &A).expect("undo");
+        wb.apply(applied.inverse.as_ref().expect("inverse"), &A)
+            .expect("undo");
         assert_eq!(formula(&wb, t, "B1").as_deref(), Some("A2+A4"));
         assert_eq!(get(&wb, t, "B1"), Value::Number(6.0));
         assert_eq!(get(&wb, t, "A2"), Value::Number(2.0));
@@ -1518,13 +2264,16 @@ mod tests {
             type_in(&mut wb, t, &format!("A{r}"), v);
             type_in(&mut wb, t, &format!("B{r}"), &format!("=A{r}*10"));
         }
-        let op = wb.prepare_sort(t, Rect::new(0, 0, 2, 1), &[(0, true)], false).expect("sort");
+        let op = wb
+            .prepare_sort(t, Rect::new(0, 0, 2, 1), &[(0, true)], false)
+            .expect("sort");
         let applied = wb.apply(&op, &A).expect("apply");
         assert_eq!(get(&wb, t, "A1"), Value::Number(1.0));
         assert_eq!(get(&wb, t, "B1"), Value::Number(10.0));
         assert_eq!(get(&wb, t, "B3"), Value::Number(30.0));
         assert_eq!(formula(&wb, t, "B1").as_deref(), Some("A1*10"));
-        wb.apply(applied.inverse.as_ref().expect("inverse"), &A).expect("undo");
+        wb.apply(applied.inverse.as_ref().expect("inverse"), &A)
+            .expect("undo");
         assert_eq!(get(&wb, t, "A1"), Value::Number(3.0));
     }
 
@@ -1538,12 +2287,25 @@ mod tests {
         type_in(&mut wb, t2, "A1", "42");
         type_in(&mut wb, t1, "A1", "=Sales!A1+1");
         assert_eq!(get(&wb, t1, "A1"), Value::Number(43.0));
-        let applied = wb.apply(&Op::RenameTab { tab: t2, name: "Revenue".into() }, &A).expect("rename");
+        let applied = wb
+            .apply(
+                &Op::RenameTab {
+                    tab: t2,
+                    name: "Revenue".into(),
+                },
+                &A,
+            )
+            .expect("rename");
         assert_eq!(formula(&wb, t1, "A1").as_deref(), Some("Revenue!A1+1"));
-        wb.apply(applied.inverse.as_ref().expect("inv"), &A).expect("undo rename");
+        wb.apply(applied.inverse.as_ref().expect("inv"), &A)
+            .expect("undo rename");
         let applied = wb.apply(&Op::DeleteTab { tab: t2 }, &A).expect("delete");
-        assert_eq!(get(&wb, t1, "A1"), Value::Error(crate::value::ErrorKind::Ref));
-        wb.apply(applied.inverse.as_ref().expect("inv"), &A).expect("restore");
+        assert_eq!(
+            get(&wb, t1, "A1"),
+            Value::Error(crate::value::ErrorKind::Ref)
+        );
+        wb.apply(applied.inverse.as_ref().expect("inv"), &A)
+            .expect("restore");
         assert_eq!(get(&wb, t1, "A1"), Value::Number(43.0));
         assert_eq!(formula(&wb, t1, "A1").as_deref(), Some("Sales!A1+1"));
     }
@@ -1558,9 +2320,18 @@ mod tests {
             vec![Value::Number(2.0)],
             vec![Value::Number(3.0)],
         ]);
-        wb.apply(&Op::ReplaceTab { tab: t, content: Box::new(content) }, &A).expect("replace");
+        wb.apply(
+            &Op::ReplaceTab {
+                tab: t,
+                content: Box::new(content),
+            },
+            &A,
+        )
+        .expect("replace");
         type_in(&mut wb, t, "B2", "=A2*A2");
-        let op = wb.prepare_fill(t, Rect::new(1, 1, 1, 1), Rect::new(2, 1, 3, 1)).expect("fill");
+        let op = wb
+            .prepare_fill(t, Rect::new(1, 1, 1, 1), Rect::new(2, 1, 3, 1))
+            .expect("fill");
         wb.apply(&op, &A).expect("fill");
         assert_eq!(get(&wb, t, "B4"), Value::Number(9.0));
         assert_eq!(formula(&wb, t, "B4").as_deref(), Some("A4*A4"));
@@ -1576,11 +2347,53 @@ mod tests {
             let tab = wb.tab_mut(t).expect("tab");
             tab.id_rect(&Rect::new(0, 0, 9, 0))
         };
-        wb.apply(&Op::PutProtection { protection: Protection { id: "p1".into(), tab: t, area: Some(area), editors: vec![], description: String::new() } }, &A).expect("protect");
-        let op = wb.prepare_writes(t, vec![(0, 0, CellWrite { input: Some("2".into()), ..Default::default() })]).expect("prep");
-        assert!(wb.protection_blocking(&op, "someone-else", A.account).is_some());
+        wb.apply(
+            &Op::PutProtection {
+                protection: Protection {
+                    id: "p1".into(),
+                    tab: t,
+                    area: Some(area),
+                    editors: vec![],
+                    description: String::new(),
+                },
+            },
+            &A,
+        )
+        .expect("protect");
+        let op = wb
+            .prepare_writes(
+                t,
+                vec![(
+                    0,
+                    0,
+                    CellWrite {
+                        input: Some("2".into()),
+                        ..Default::default()
+                    },
+                )],
+            )
+            .expect("prep");
+        assert!(
+            wb.protection_blocking(&op, "someone-else", A.account)
+                .is_some()
+        );
         assert!(wb.protection_blocking(&op, A.account, A.account).is_none());
-        let op2 = wb.prepare_writes(t, vec![(0, 3, CellWrite { input: Some("2".into()), ..Default::default() })]).expect("prep");
-        assert!(wb.protection_blocking(&op2, "someone-else", A.account).is_none());
+        let op2 = wb
+            .prepare_writes(
+                t,
+                vec![(
+                    0,
+                    3,
+                    CellWrite {
+                        input: Some("2".into()),
+                        ..Default::default()
+                    },
+                )],
+            )
+            .expect("prep");
+        assert!(
+            wb.protection_blocking(&op2, "someone-else", A.account)
+                .is_none()
+        );
     }
 }

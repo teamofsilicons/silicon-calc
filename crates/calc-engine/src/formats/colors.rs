@@ -7,17 +7,21 @@ use crate::formats::xml::{attr, attr_f64, attr_u32};
 
 /// Excel's default indexed palette (0–63; 64 and 65 are the system foreground and background).
 const INDEXED: [u32; 66] = [
-    0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, 0x000000, 0xFFFFFF, 0xFF0000,
-    0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, 0x800000, 0x008000, 0x000080, 0x808000, 0x800080, 0x008080,
-    0xC0C0C0, 0x808080, 0x9999FF, 0x993366, 0xFFFFCC, 0xCCFFFF, 0x660066, 0xFF8080, 0x0066CC, 0xCCCCFF, 0x000080,
-    0xFF00FF, 0xFFFF00, 0x00FFFF, 0x800080, 0x800000, 0x008080, 0x0000FF, 0x00CCFF, 0xCCFFFF, 0xCCFFCC, 0xFFFF99,
-    0x99CCFF, 0xFF99CC, 0xCC99FF, 0xFFCC99, 0x3366FF, 0x33CCCC, 0x99CC00, 0xFFCC00, 0xFF9900, 0xFF6600, 0x666699,
-    0x969696, 0x003366, 0x339966, 0x003300, 0x333300, 0x993300, 0x993366, 0x333399, 0x333333, 0x000000, 0xFFFFFF,
+    0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, 0x000000,
+    0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, 0x800000, 0x008000,
+    0x000080, 0x808000, 0x800080, 0x008080, 0xC0C0C0, 0x808080, 0x9999FF, 0x993366, 0xFFFFCC,
+    0xCCFFFF, 0x660066, 0xFF8080, 0x0066CC, 0xCCCCFF, 0x000080, 0xFF00FF, 0xFFFF00, 0x00FFFF,
+    0x800080, 0x800000, 0x008080, 0x0000FF, 0x00CCFF, 0xCCFFFF, 0xCCFFCC, 0xFFFF99, 0x99CCFF,
+    0xFF99CC, 0xCC99FF, 0xFFCC99, 0x3366FF, 0x33CCCC, 0x99CC00, 0xFFCC00, 0xFF9900, 0xFF6600,
+    0x666699, 0x969696, 0x003366, 0x339966, 0x003300, 0x333300, 0x993300, 0x993366, 0x333399,
+    0x333333, 0x000000, 0xFFFFFF,
 ];
 
 /// The Office theme's colours (dk1, lt1, dk2, lt2, accent1–6, hlink, folHlink), used when a file has no theme.
-const OFFICE_THEME: [u32; 12] =
-    [0x000000, 0xFFFFFF, 0x44546A, 0xE7E6E6, 0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x5B9BD5, 0x70AD47, 0x0563C1, 0x954F72];
+const OFFICE_THEME: [u32; 12] = [
+    0x000000, 0xFFFFFF, 0x44546A, 0xE7E6E6, 0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000, 0x5B9BD5,
+    0x70AD47, 0x0563C1, 0x954F72,
+];
 
 /// A colour as a file names it, before the palette and theme are known.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -70,7 +74,10 @@ pub(crate) struct Palette {
 
 impl Default for Palette {
     fn default() -> Self {
-        Self { indexed: INDEXED.to_vec(), theme: OFFICE_THEME.to_vec() }
+        Self {
+            indexed: INDEXED.to_vec(),
+            theme: OFFICE_THEME.to_vec(),
+        }
     }
 }
 
@@ -89,12 +96,15 @@ impl Palette {
                 n => n as usize,
             };
             *self.theme.get(i)?
-        } else if let Some(i) = c.indexed {
-            *self.indexed.get(i as usize)?
         } else {
-            return None;
+            let i = c.indexed?;
+            *self.indexed.get(i as usize)?
         };
-        Some(if c.tint != 0.0 { tint(base, c.tint) } else { base })
+        Some(if c.tint != 0.0 {
+            tint(base, c.tint)
+        } else {
+            base
+        })
     }
 
     pub fn hex(&self, c: &ColorSpec) -> Option<String> {
@@ -105,7 +115,11 @@ impl Palette {
 /// Applies an OOXML tint (−1 darker … 1 lighter) to a colour's lightness.
 pub(crate) fn tint(rgb: u32, tint: f64) -> u32 {
     let (h, s, l) = rgb_to_hsl(rgb);
-    let l = if tint < 0.0 { l * (1.0 + tint) } else { l * (1.0 - tint) + tint };
+    let l = if tint < 0.0 {
+        l * (1.0 + tint)
+    } else {
+        l * (1.0 - tint) + tint
+    };
     hsl_to_rgb(h, s, l.clamp(0.0, 1.0))
 }
 
@@ -120,7 +134,11 @@ fn rgb_to_hsl(rgb: u32) -> (f64, f64, f64) {
         return (0.0, 0.0, l);
     }
     let d = max - min;
-    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
     let h = if max == r {
         (g - b) / d + if g < b { 6.0 } else { 0.0 }
     } else if max == g {
@@ -137,7 +155,11 @@ fn hsl_to_rgb(h: f64, s: f64, l: f64) -> u32 {
         let v = to(l);
         return (v << 16) | (v << 8) | v;
     }
-    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
+    let q = if l < 0.5 {
+        l * (1.0 + s)
+    } else {
+        l + s - l * s
+    };
     let p = 2.0 * l - q;
     let hue = |mut t: f64| {
         if t < 0.0 {
@@ -166,14 +188,65 @@ mod tests {
     #[test]
     fn resolves() {
         let p = Palette::default();
-        assert_eq!(p.hex(&ColorSpec { rgb: parse_hex("FF1F5FB8"), ..Default::default() }).as_deref(), Some("#1F5FB8"));
-        assert_eq!(p.hex(&ColorSpec { theme: Some(1), ..Default::default() }).as_deref(), Some("#000000"));
-        assert_eq!(p.hex(&ColorSpec { theme: Some(0), ..Default::default() }).as_deref(), Some("#FFFFFF"));
-        assert_eq!(p.hex(&ColorSpec { theme: Some(4), ..Default::default() }).as_deref(), Some("#4472C4"));
-        assert_eq!(p.hex(&ColorSpec { indexed: Some(10), ..Default::default() }).as_deref(), Some("#FF0000"));
+        assert_eq!(
+            p.hex(&ColorSpec {
+                rgb: parse_hex("FF1F5FB8"),
+                ..Default::default()
+            })
+            .as_deref(),
+            Some("#1F5FB8")
+        );
+        assert_eq!(
+            p.hex(&ColorSpec {
+                theme: Some(1),
+                ..Default::default()
+            })
+            .as_deref(),
+            Some("#000000")
+        );
+        assert_eq!(
+            p.hex(&ColorSpec {
+                theme: Some(0),
+                ..Default::default()
+            })
+            .as_deref(),
+            Some("#FFFFFF")
+        );
+        assert_eq!(
+            p.hex(&ColorSpec {
+                theme: Some(4),
+                ..Default::default()
+            })
+            .as_deref(),
+            Some("#4472C4")
+        );
+        assert_eq!(
+            p.hex(&ColorSpec {
+                indexed: Some(10),
+                ..Default::default()
+            })
+            .as_deref(),
+            Some("#FF0000")
+        );
         // White darkened by 15% is Excel's "White, Background 1, Darker 15%".
-        assert_eq!(p.hex(&ColorSpec { theme: Some(0), tint: -0.1499984740745262, ..Default::default() }).as_deref(), Some("#D9D9D9"));
+        assert_eq!(
+            p.hex(&ColorSpec {
+                theme: Some(0),
+                tint: -0.1499984740745262,
+                ..Default::default()
+            })
+            .as_deref(),
+            Some("#D9D9D9")
+        );
         // Accent 1 lighter 80%.
-        assert_eq!(p.hex(&ColorSpec { theme: Some(4), tint: 0.7999816888943144, ..Default::default() }).as_deref(), Some("#DAE3F3"));
+        assert_eq!(
+            p.hex(&ColorSpec {
+                theme: Some(4),
+                tint: 0.7999816888943144,
+                ..Default::default()
+            })
+            .as_deref(),
+            Some("#DAE3F3")
+        );
     }
 }
