@@ -5,12 +5,12 @@ use std::{cmp::Ordering, sync::Arc};
 
 use super::{
     ast::Expr,
-    eval::{Area, Array, Ctx, Lambda, Res},
+    eval::{Area, Array, Ctx, Lambda, Res, same_value},
 };
 use crate::{
     addr::{MAX_COLS, MAX_ROWS, Rect},
     dates, numfmt,
-    value::{ErrorKind, Value, cmp_text_ci, compare},
+    value::{ErrorKind, Value, compare},
 };
 
 type R = Res;
@@ -1154,39 +1154,115 @@ impl Criterion {
     }
 }
 
+/// Which cells of the criteria ranges fulfil every criterion, counted row by row.
+enum Matches {
+    All(Vec<bool>),
+    /// Only those that do, first to last.
+    At(Vec<u32>),
+}
+
+impl Matches {
+    fn count(&self) -> usize {
+        match self {
+            Self::All(mask) => mask.iter().filter(|&&m| m).count(),
+            Self::At(at) => at.len(),
+        }
+    }
+
+    fn each(&self, mut f: impl FnMut(u32)) {
+        match self {
+            Self::All(mask) => mask
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| **m)
+                .for_each(|(i, _)| f(i as u32)),
+            Self::At(at) => at.iter().for_each(|&i| f(i)),
+        }
+    }
+}
+
 /// Pairs of (range, criterion) for the *IFS functions, and an optional range to aggregate.
-fn ifs_matches(ctx: &mut Ctx<'_>, pairs: &[Expr]) -> Result<(Vec<bool>, u32, u32), ErrorKind> {
+fn ifs_matches(ctx: &mut Ctx<'_>, pairs: &[Expr]) -> Result<(Matches, u32, u32), ErrorKind> {
     if pairs.len() < 2 || !pairs.len().is_multiple_of(2) {
         return Err(ErrorKind::Value);
     }
-    let mut mask: Option<Vec<bool>> = None;
+    let mut found: Option<Matches> = None;
     let (mut rows, mut cols) = (0, 0);
     for pair in pairs.chunks(2) {
         let r = ctx.eval(&pair[0]);
         if let Some(e) = r.as_error() {
             return Err(e);
         }
-        let arr = criteria_range(ctx, &r);
+        // One row or column with nothing left to calculate is read only where it matters.
+        let line = settled_line(ctx, &r);
+        let arr = if line.is_none() {
+            Some(criteria_range(ctx, &r))
+        } else {
+            None
+        };
         let crit = ctx.scalar(&pair[1]);
         let c = Criterion::new(&crit);
-        let m: Vec<bool> = arr.data.iter().map(|v| c.matches(v)).collect();
-        match &mut mask {
-            None => {
-                rows = arr.rows;
-                cols = arr.cols;
-                mask = Some(m);
-            }
-            Some(existing) => {
-                if arr.rows != rows || arr.cols != cols {
-                    return Err(ErrorKind::Value);
-                }
-                for (a, b) in existing.iter_mut().zip(m) {
-                    *a &= b;
-                }
-            }
+        let (h, w) = match (&line, &arr) {
+            (Some(a), _) => (a.rect.rows(), a.rect.cols()),
+            (_, Some(a)) => (a.rows, a.cols),
+            _ => (0, 0),
+        };
+        if found.is_none() {
+            (rows, cols) = (h, w);
+        } else if (h, w) != (rows, cols) {
+            return Err(ErrorKind::Value);
         }
+        found = Some(match (found, line) {
+            (Some(Matches::At(mut at)), Some(line)) => {
+                at.retain(|&i| c.matches(&line.value(ctx.grid, i)));
+                Matches::At(at)
+            }
+            (before, line) => match line.and_then(|line| indexed(ctx, line, &c)) {
+                Some(mut at) => {
+                    if let Some(Matches::All(mask)) = before {
+                        at.retain(|&i| mask[i as usize]);
+                    }
+                    Matches::At(at)
+                }
+                None => {
+                    let arr = arr.unwrap_or_else(|| criteria_range(ctx, &r));
+                    let m = arr.data.iter().map(|v| c.matches(v));
+                    match before {
+                        None => Matches::All(m.collect()),
+                        Some(Matches::All(mut mask)) => {
+                            mask.iter_mut().zip(m).for_each(|(a, b)| *a &= b);
+                            Matches::All(mask)
+                        }
+                        Some(Matches::At(mut at)) => {
+                            at.retain(|&i| c.matches(&arr.data[i as usize]));
+                            Matches::At(at)
+                        }
+                    }
+                }
+            },
+        });
     }
-    Ok((mask.unwrap_or_default(), rows, cols))
+    Ok((found.unwrap_or(Matches::All(Vec::new())), rows, cols))
+}
+
+/// The cells of one row or column that fulfil "equal to this", from its index. None: it has to be read as a whole.
+fn indexed(ctx: &mut Ctx<'_>, line: Area, c: &Criterion) -> Option<Vec<u32>> {
+    let plain = match &c.value {
+        Value::Text(t) => !t.is_empty() && c.pattern.is_none(),
+        Value::Number(n) => !n.is_nan(),
+        Value::Bool(_) => true,
+        Value::Empty | Value::Error(_) => false,
+    };
+    if c.op != "=" || !plain {
+        return None;
+    }
+    let index = ctx.lookup_index(line)?;
+    let at = index.find(&c.value);
+    let right = !index.unusable
+        && at
+            .first()
+            .is_none_or(|&(_, i)| same_value(&line.value(ctx.grid, i), &c.value));
+    right.then(|| at.iter().map(|&(_, i)| i).collect())
 }
 
 /// A criteria range as an array, keeping whole-column ranges to the rows that have ids.
@@ -1194,30 +1270,31 @@ fn criteria_range(ctx: &mut Ctx<'_>, r: &Res) -> Arc<Array> {
     ctx.to_array(r)
 }
 
-/// The values of `r` at the positions where `mask` is true, reading `r` with the same shape as the mask.
-fn masked_values(ctx: &mut Ctx<'_>, r: &Res, mask: &[bool], rows: u32, cols: u32) -> Vec<Value> {
-    let arr = match r {
-        Res::R(a) => {
-            // The sum range takes its size from the criteria range (Excel's rule), starting at its top left.
-            let rect = Rect::new(
-                a.rect.r1,
-                a.rect.c1,
-                a.rect.r1 + rows.max(1) - 1,
-                a.rect.c1 + cols.max(1) - 1,
-            );
-            ctx.to_array(&Res::R(Area { tab: a.tab, rect }))
-        }
-        other => ctx.to_array(other),
-    };
+/// The values of `r` at the positions that match, reading `r` with the same shape as the criteria ranges.
+fn matched_values(ctx: &mut Ctx<'_>, r: &Res, found: &Matches, rows: u32, cols: u32) -> Vec<Value> {
     let mut out = Vec::new();
-    for (i, &m) in mask.iter().enumerate() {
-        if m {
-            let (r, c) = (i as u32 / cols.max(1), i as u32 % cols.max(1));
-            if r < arr.rows && c < arr.cols {
-                out.push(arr.get(r, c).clone());
-            }
-        }
+    if let Res::R(a) = r {
+        // The sum range takes its size from the criteria range (Excel's rule), starting at its top left.
+        let (r1, c1) = (a.rect.r1, a.rect.c1);
+        ctx.live_rect(&Area {
+            tab: a.tab,
+            rect: Rect::new(r1, c1, r1 + rows.max(1) - 1, c1 + cols.max(1) - 1),
+        });
+        found.each(|i| {
+            out.push(
+                ctx.grid
+                    .value(a.tab, r1 + i / cols.max(1), c1 + i % cols.max(1)),
+            )
+        });
+        return out;
     }
+    let arr = ctx.to_array(r);
+    found.each(|i| {
+        let (r, c) = (i / cols.max(1), i % cols.max(1));
+        if r < arr.rows && c < arr.cols {
+            out.push(arr.get(r, c).clone());
+        }
+    });
     out
 }
 
@@ -1225,7 +1302,7 @@ fn sumif(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if !arity(args, 2, 3) {
         return bad_args();
     }
-    let (mask, rows, cols) = match ifs_matches(ctx, &args[..2]) {
+    let (found, rows, cols) = match ifs_matches(ctx, &args[..2]) {
         Ok(m) => m,
         Err(e) => return Res::err(e),
     };
@@ -1233,7 +1310,7 @@ fn sumif(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         Some(e) => ctx.eval(e),
         None => ctx.eval(&args[0]),
     };
-    let vals = masked_values(ctx, &target, &mask, rows, cols);
+    let vals = matched_values(ctx, &target, &found, rows, cols);
     sum_values(&vals)
 }
 
@@ -1253,12 +1330,12 @@ fn sumifs(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if args.len() < 3 {
         return bad_args();
     }
-    let (mask, rows, cols) = match ifs_matches(ctx, &args[1..]) {
+    let (found, rows, cols) = match ifs_matches(ctx, &args[1..]) {
         Ok(m) => m,
         Err(e) => return Res::err(e),
     };
     let target = ctx.eval(&args[0]);
-    let vals = masked_values(ctx, &target, &mask, rows, cols);
+    let vals = matched_values(ctx, &target, &found, rows, cols);
     sum_values(&vals)
 }
 
@@ -1271,7 +1348,7 @@ fn countif(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
 
 fn countifs(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     match ifs_matches(ctx, args) {
-        Ok((mask, _, _)) => Res::num(mask.iter().filter(|&&m| m).count() as f64),
+        Ok((found, _, _)) => Res::num(found.count() as f64),
         Err(e) => Res::err(e),
     }
 }
@@ -1296,7 +1373,7 @@ fn averageif(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if !arity(args, 2, 3) {
         return bad_args();
     }
-    let (mask, rows, cols) = match ifs_matches(ctx, &args[..2]) {
+    let (found, rows, cols) = match ifs_matches(ctx, &args[..2]) {
         Ok(m) => m,
         Err(e) => return Res::err(e),
     };
@@ -1304,7 +1381,7 @@ fn averageif(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         Some(e) => ctx.eval(e),
         None => ctx.eval(&args[0]),
     };
-    let vals = masked_values(ctx, &target, &mask, rows, cols);
+    let vals = matched_values(ctx, &target, &found, rows, cols);
     average_values(&vals)
 }
 
@@ -1312,12 +1389,12 @@ fn averageifs(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if args.len() < 3 {
         return bad_args();
     }
-    let (mask, rows, cols) = match ifs_matches(ctx, &args[1..]) {
+    let (found, rows, cols) = match ifs_matches(ctx, &args[1..]) {
         Ok(m) => m,
         Err(e) => return Res::err(e),
     };
     let target = ctx.eval(&args[0]);
-    let vals = masked_values(ctx, &target, &mask, rows, cols);
+    let vals = matched_values(ctx, &target, &found, rows, cols);
     average_values(&vals)
 }
 
@@ -1325,12 +1402,12 @@ fn extreme_ifs(ctx: &mut Ctx<'_>, args: &[Expr], want_max: bool) -> R {
     if args.len() < 3 {
         return bad_args();
     }
-    let (mask, rows, cols) = match ifs_matches(ctx, &args[1..]) {
+    let (found, rows, cols) = match ifs_matches(ctx, &args[1..]) {
         Ok(m) => m,
         Err(e) => return Res::err(e),
     };
     let target = ctx.eval(&args[0]);
-    let vals = masked_values(ctx, &target, &mask, rows, cols);
+    let vals = matched_values(ctx, &target, &found, rows, cols);
     let mut best: Option<f64> = None;
     for v in vals {
         match v {
@@ -2266,17 +2343,6 @@ fn textsplit(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
 
 // ---- lookup ------------------------------------------------------------------------------------------------
 
-/// Excel's "same value" for lookups: case-insensitive text, numbers by value, no type coercion.
-fn lookup_eq(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Number(x), Value::Number(y)) => x == y,
-        (Value::Text(x), Value::Text(y)) => cmp_text_ci(x, y) == Ordering::Equal,
-        (Value::Bool(x), Value::Bool(y)) => x == y,
-        (Value::Empty, Value::Empty) => true,
-        _ => false,
-    }
-}
-
 fn same_type(a: &Value, b: &Value) -> bool {
     matches!(
         (a, b),
@@ -2297,7 +2363,33 @@ fn exact_index(values: &[Value], needle: &Value, wildcards: bool) -> Option<usiz
             _ => false,
         });
     }
-    values.iter().position(|v| lookup_eq(v, needle))
+    values.iter().position(|v| same_value(v, needle))
+}
+
+/// Where `needle` stands exactly in a settled row or column: `Some(None)` when it doesn't. None: the values have to be read,
+/// because there is no index for them (yet) or the needle needs more than one.
+fn indexed_position(
+    ctx: &mut Ctx<'_>,
+    line: Area,
+    needle: &Value,
+    wildcards: bool,
+    last: bool,
+) -> Option<Option<u32>> {
+    match needle {
+        Value::Empty | Value::Error(_) => return None,
+        Value::Text(t) if wildcards && wildcard(t).is_some() => return None,
+        _ => {}
+    }
+    let index = ctx.lookup_index(line)?;
+    let same = index.find(needle);
+    // Different values with one hash are so rare that reading everything is good enough.
+    if same
+        .iter()
+        .any(|&(_, i)| !same_value(&line.value(ctx.grid, i), needle))
+    {
+        return None;
+    }
+    Some(if last { same.last() } else { same.first() }.map(|&(_, i)| i))
 }
 
 /// Approximate match in ascending data: the last position whose value is <= needle (binary search, like Excel).
@@ -2329,6 +2421,12 @@ fn approx_index(values: &[Value], needle: &Value) -> Option<usize> {
         }
     }
     found
+}
+
+/// One row or column whose cells can be read one by one.
+fn settled_line(ctx: &mut Ctx<'_>, r: &Res) -> Option<Area> {
+    ctx.settled(r)
+        .filter(|a| a.rect.rows() == 1 || a.rect.cols() == 1)
 }
 
 /// A lookup vector from a range or array: one row or one column.
@@ -2366,6 +2464,39 @@ fn hv_lookup(ctx: &mut Ctx<'_>, args: &[Expr], vertical: bool) -> R {
         Some(e) => boolean!(ctx, e),
         None => true,
     };
+    if !approximate
+        && idx >= 1.0
+        && let Some(area) = ctx.settled(&table)
+        && let Rect { r1, c1, r2, c2 } = area.rect
+        && idx as u32
+            <= if vertical {
+                area.rect.cols()
+            } else {
+                area.rect.rows()
+            }
+        && let keys = if vertical {
+            Rect::new(r1, c1, r2, c1)
+        } else {
+            Rect::new(r1, c1, r1, c2)
+        }
+        && let Some(at) = indexed_position(
+            ctx,
+            Area {
+                tab: area.tab,
+                rect: keys,
+            },
+            &needle,
+            true,
+            false,
+        )
+    {
+        let k = idx as u32 - 1;
+        return match at {
+            Some(i) if vertical => Res::V(ctx.grid.value(area.tab, r1 + i, c1 + k)),
+            Some(i) => Res::V(ctx.grid.value(area.tab, r1 + k, c1 + i)),
+            None => Res::err(ErrorKind::NA),
+        };
+    }
     let arr = ctx.to_array(&table);
     let (n, width) = if vertical {
         (arr.rows, arr.cols)
@@ -2414,12 +2545,27 @@ fn match_(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         return Res::err(e);
     }
     let r = ctx.eval(&args[1]);
-    let Some(values) = vector(ctx, &r) else {
-        return Res::err(ErrorKind::NA);
+    let line = settled_line(ctx, &r);
+    let early = if line.is_none() {
+        Some(vector(ctx, &r))
+    } else {
+        None
     };
+    if let Some(None) = early {
+        return Res::err(ErrorKind::NA);
+    }
     let mode = match opt(args, 2) {
         Some(e) => num!(ctx, e),
         None => 1.0,
+    };
+    if mode == 0.0
+        && let Some(line) = line
+        && let Some(at) = indexed_position(ctx, line, &needle, true, false)
+    {
+        return at.map_or(Res::err(ErrorKind::NA), |i| Res::num((i + 1) as f64));
+    }
+    let Some(values) = early.unwrap_or_else(|| vector(ctx, &r)) else {
+        return Res::err(ErrorKind::NA);
     };
     let pos = if mode == 0.0 {
         exact_index(&values, &needle, true)
@@ -2463,7 +2609,7 @@ fn x_index(values: &[Value], needle: &Value, match_mode: i32, search_mode: i32) 
     if let Some(i) = order
         .iter()
         .copied()
-        .find(|&i| lookup_eq(&values[i], needle))
+        .find(|&i| same_value(&values[i], needle))
     {
         return Some(i);
     }
@@ -2486,17 +2632,45 @@ fn x_index(values: &[Value], needle: &Value, match_mode: i32, search_mode: i32) 
     }
 }
 
+/// `x_index` in a settled row or column, when its index can answer it.
+fn indexed_x(
+    ctx: &mut Ctx<'_>,
+    line: Area,
+    needle: &Value,
+    match_mode: i32,
+    search_mode: i32,
+) -> Option<Option<u32>> {
+    // Patterns compare text letter by letter, which isn't the same for a few letters.
+    if match_mode == 2 && matches!(needle, Value::Text(_)) {
+        return None;
+    }
+    let at = indexed_position(ctx, line, needle, false, search_mode < 0)?;
+    // Without an exact match, the next smaller or larger value is wanted.
+    (at.is_some() || !matches!(match_mode, -1 | 1)).then_some(at)
+}
+
 fn xlookup(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     if !arity(args, 3, 6) {
         return bad_args();
     }
     let needle_res = ctx.eval(&args[0]);
     let lookup_res = ctx.eval(&args[1]);
-    let Some(values) = vector(ctx, &lookup_res) else {
-        return bad_args();
+    let line = settled_line(ctx, &lookup_res);
+    let early = if line.is_none() {
+        Some(vector(ctx, &lookup_res))
+    } else {
+        None
     };
+    if let Some(None) = early {
+        return bad_args();
+    }
     let ret = ctx.eval(&args[2]);
-    let ret_arr = ctx.to_array(&ret);
+    let ret_area = ctx.settled(&ret);
+    let ret_arr = if ret_area.is_none() {
+        Some(ctx.to_array(&ret))
+    } else {
+        None
+    };
     let match_mode = match opt(args, 4) {
         Some(e) => num!(ctx, e) as i32,
         None => 0,
@@ -2505,10 +2679,50 @@ fn xlookup(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
         Some(e) => num!(ctx, e) as i32,
         None => 1,
     };
-    let vertical = {
-        let a = ctx.to_array(&lookup_res);
-        a.cols == 1
+    let vertical = match line {
+        Some(line) => line.rect.cols() == 1,
+        None => ctx.to_array(&lookup_res).cols == 1,
     };
+    let single = if needle_res.dims() == (1, 1) {
+        Some(ctx.to_scalar(needle_res.clone()))
+    } else {
+        None
+    };
+    if let (Some(needle), Some(line), Some(area)) = (&single, line, ret_area)
+        && let Some(at) = indexed_x(ctx, line, needle, match_mode, search_mode)
+    {
+        let Some(i) = at else {
+            return match opt(args, 3) {
+                Some(e) => ctx.eval(e),
+                None => Res::err(ErrorKind::NA),
+            };
+        };
+        let Rect { r1, c1, r2, c2 } = area.rect;
+        let answer = if vertical {
+            if area.rect.rows() != line.rect.rows() {
+                return bad_args();
+            }
+            Rect::new(r1 + i, c1, r1 + i, c2)
+        } else {
+            if area.rect.cols() != line.rect.cols() {
+                return bad_args();
+            }
+            Rect::new(r1, c1 + i, r2, c1 + i)
+        };
+        let answer = ctx.to_array(&Res::R(Area {
+            tab: area.tab,
+            rect: answer,
+        }));
+        return if answer.data.len() == 1 {
+            Res::V(answer.data[0].clone())
+        } else {
+            Res::A(answer)
+        };
+    }
+    let Some(values) = early.unwrap_or_else(|| vector(ctx, &lookup_res)) else {
+        return bad_args();
+    };
+    let ret_arr = ret_arr.unwrap_or_else(|| ctx.to_array(&ret));
     let one = |ctx: &mut Ctx<'_>, needle: &Value| -> Res {
         if let Value::Error(e) = needle {
             return Res::err(*e);
@@ -2547,8 +2761,7 @@ fn xlookup(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
             },
         }
     };
-    if needle_res.dims() == (1, 1) {
-        let needle = ctx.to_scalar(needle_res);
+    if let Some(needle) = single {
         return one(ctx, &needle);
     }
     // An array of lookups gives an array of answers.
@@ -2567,9 +2780,15 @@ fn xmatch(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     }
     let needle = ctx.scalar(&args[0]);
     let r = ctx.eval(&args[1]);
-    let Some(values) = vector(ctx, &r) else {
-        return bad_args();
+    let line = settled_line(ctx, &r);
+    let early = if line.is_none() {
+        Some(vector(ctx, &r))
+    } else {
+        None
     };
+    if let Some(None) = early {
+        return bad_args();
+    }
     let match_mode = match opt(args, 2) {
         Some(e) => num!(ctx, e) as i32,
         None => 0,
@@ -2577,6 +2796,14 @@ fn xmatch(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     let search_mode = match opt(args, 3) {
         Some(e) => num!(ctx, e) as i32,
         None => 1,
+    };
+    if let Some(line) = line
+        && let Some(at) = indexed_x(ctx, line, &needle, match_mode, search_mode)
+    {
+        return at.map_or(Res::err(ErrorKind::NA), |i| Res::num((i + 1) as f64));
+    }
+    let Some(values) = early.unwrap_or_else(|| vector(ctx, &r)) else {
+        return bad_args();
     };
     match x_index(&values, &needle, match_mode, search_mode) {
         Some(i) => Res::num((i + 1) as f64),
@@ -3518,7 +3745,7 @@ fn unique(ctx: &mut Ctx<'_>, args: &[Expr]) -> R {
     let same = |a: &[Value], b: &[Value]| {
         a.iter()
             .zip(b)
-            .all(|(x, y)| lookup_eq(x, y) || (x.is_empty() && y.is_empty()))
+            .all(|(x, y)| same_value(x, y) || (x.is_empty() && y.is_empty()))
     };
     let lines: Vec<Vec<Value>> = (0..n).map(line).collect();
     let mut keep: Vec<usize> = Vec::new();

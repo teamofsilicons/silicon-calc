@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use super::{ast::*, functions};
 use crate::{
-    addr::{MAX_COLS, MAX_ROWS, Rect},
+    addr::{CellPos, MAX_COLS, MAX_ROWS, Rect},
     style::Style,
-    value::{ErrorKind, Value, compare},
+    value::{ErrorKind, Value, cmp_text_ci, compare},
 };
 
 /// A cell by tab and position.
@@ -115,29 +115,89 @@ pub trait Grid {
     }
 }
 
-/// Indexes of the ranges lookups search (a VLOOKUP filled down a million rows reads its table once instead of a
-/// million times). An entry is dropped as soon as a cell inside its range changes, and the grid drops everything
-/// when a recalculation starts and ends. What an entry holds is up to the function that made it.
+/// Indexes of the rows and columns that lookups search (a VLOOKUP filled down a million rows reads its keys once instead
+/// of a million times). An entry is dropped as soon as a cell inside its range changes, and the grid drops everything
+/// when a recalculation starts and ends.
+#[derive(Default)]
 pub struct LookupCache {
-    entries: std::sync::Mutex<Vec<CacheEntry>>,
-    len: std::sync::atomic::AtomicUsize,
+    entries: std::sync::Mutex<Vec<(Area, Option<Arc<LookupIndex>>)>>,
 }
 
-struct CacheEntry {
-    area: Area,
-    kind: u8,
-    data: Arc<dyn std::any::Any + Send + Sync>,
-}
-
-/// How many ranges the cache keeps at once; the oldest goes first.
+/// How many ranges the cache keeps at once, and how many positions in all (16 bytes each); the oldest goes first.
 const CACHE_ENTRIES: usize = 32;
+const CACHE_POSITIONS: usize = 1 << 24;
 
-impl Default for LookupCache {
-    fn default() -> Self {
-        Self {
-            entries: std::sync::Mutex::new(Vec::new()),
-            len: std::sync::atomic::AtomicUsize::new(0),
+/// Where each value of one row or column stands, by the hash of the value.
+pub(crate) struct LookupIndex {
+    hasher: ahash::RandomState,
+    /// (hash, offset from the first cell), sorted.
+    slots: Vec<(u64, u32)>,
+    /// Two different values share a hash, or a cell holds a number that isn't one: criteria can't use the index.
+    pub unusable: bool,
+}
+
+impl LookupIndex {
+    /// Only for numbers, text and logicals. Values that compare as equal have the same hash.
+    fn hash(hasher: &ahash::RandomState, v: &Value) -> Option<u64> {
+        use std::hash::{BuildHasher as _, Hash as _, Hasher as _};
+        let mut h = hasher.build_hasher();
+        match v {
+            Value::Number(n) if n.is_nan() => return None,
+            Value::Number(n) => (1u8, if *n == 0.0 { 0 } else { n.to_bits() }).hash(&mut h),
+            Value::Text(t) => {
+                2u8.hash(&mut h);
+                t.chars()
+                    .flat_map(char::to_lowercase)
+                    .for_each(|c| h.write_u32(c as u32));
+            }
+            Value::Bool(b) => (3u8, *b).hash(&mut h),
+            Value::Empty | Value::Error(_) => return None,
         }
+        Some(h.finish())
+    }
+
+    fn build(grid: &dyn Grid, area: &Area, live: Option<Rect>) -> Self {
+        let hasher = ahash::RandomState::new();
+        let (mut slots, mut unusable) = (Vec::new(), false);
+        if let Some(live) = live {
+            grid.visit(area.tab, &live, &mut |r, c, v| {
+                match Self::hash(&hasher, v) {
+                    Some(h) => slots.push((h, (r - area.rect.r1) + (c - area.rect.c1))),
+                    None => unusable |= matches!(v, Value::Number(_)),
+                }
+                true
+            });
+        }
+        slots.sort_unstable();
+        unusable |= slots.windows(2).any(|w| {
+            w[0].0 == w[1].0 && !same_value(&area.value(grid, w[0].1), &area.value(grid, w[1].1))
+        });
+        Self {
+            hasher,
+            slots,
+            unusable,
+        }
+    }
+
+    /// The offsets of the cells that hold `v`, first to last.
+    pub fn find(&self, v: &Value) -> &[(u64, u32)] {
+        let Some(h) = Self::hash(&self.hasher, v) else {
+            return &[];
+        };
+        let from = self.slots.partition_point(|s| s.0 < h);
+        let to = from + self.slots[from..].partition_point(|s| s.0 == h);
+        &self.slots[from..to]
+    }
+}
+
+/// Excel's "same value" for lookups: case-insensitive text, numbers by value, no type coercion.
+pub(crate) fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x == y,
+        (Value::Text(x), Value::Text(y)) => cmp_text_ci(x, y).is_eq(),
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        (Value::Empty, Value::Empty) => true,
+        _ => false,
     }
 }
 
@@ -146,64 +206,63 @@ impl std::fmt::Debug for LookupCache {
         write!(
             f,
             "LookupCache({} entries)",
-            self.len.load(std::sync::atomic::Ordering::Relaxed)
+            self.entries.lock().map_or(0, |e| e.len())
         )
     }
 }
 
 impl LookupCache {
-    /// What was kept for `area` under `kind`.
-    pub fn get(&self, area: &Area, kind: u8) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
-        if self.len.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+    /// The index of `area`, from its second use on: one lookup alone is faster without. `live` is the part of it that can
+    /// hold values, with nothing left to recalculate in it.
+    pub(crate) fn index(
+        &self,
+        grid: &dyn Grid,
+        area: Area,
+        live: Option<Rect>,
+    ) -> Option<Arc<LookupIndex>> {
+        let mut entries = self.entries.lock().ok()?;
+        let Some(at) = entries.iter().position(|e| e.0 == area) else {
+            if entries.len() >= CACHE_ENTRIES {
+                entries.remove(0);
+            }
+            entries.push((area, None));
             return None;
-        }
-        let entries = self.entries.lock().ok()?;
-        entries
-            .iter()
-            .find(|e| e.area == *area && e.kind == kind)
-            .map(|e| e.data.clone())
-    }
-
-    /// Keeps `data` for `area` under `kind`, replacing what was there.
-    pub fn put(&self, area: Area, kind: u8, data: Arc<dyn std::any::Any + Send + Sync>) {
-        let Ok(mut entries) = self.entries.lock() else {
-            return;
         };
-        entries.retain(|e| !(e.area == area && e.kind == kind));
-        if entries.len() >= CACHE_ENTRIES {
-            entries.remove(0);
+        if entries[at].1.is_none() {
+            let index = Arc::new(LookupIndex::build(grid, &area, live));
+            entries.remove(at);
+            let mut held = index.slots.len()
+                + entries
+                    .iter()
+                    .filter_map(|e| e.1.as_ref())
+                    .map(|i| i.slots.len())
+                    .sum::<usize>();
+            while held > CACHE_POSITIONS && !entries.is_empty() {
+                held -= entries.remove(0).1.map_or(0, |i| i.slots.len());
+            }
+            entries.push((area, Some(index.clone())));
+            return Some(index);
         }
-        entries.push(CacheEntry { area, kind, data });
-        self.len
-            .store(entries.len(), std::sync::atomic::Ordering::Relaxed);
+        entries[at].1.clone()
     }
 
     /// Drops every entry whose range holds one of these cells of `tab`.
     pub fn invalidate(&self, tab: TabId, cells: &[(u32, u32)]) {
-        if cells.is_empty() || self.len.load(std::sync::atomic::Ordering::Relaxed) == 0 {
-            return;
-        }
         let Ok(mut entries) = self.entries.lock() else {
             return;
         };
-        entries.retain(|e| {
-            e.area.tab != tab
-                || !cells.iter().any(|&(r, c)| {
-                    r >= e.area.rect.r1
-                        && r <= e.area.rect.r2
-                        && c >= e.area.rect.c1
-                        && c <= e.area.rect.c2
-                })
+        entries.retain(|(a, _)| {
+            a.tab != tab
+                || !cells
+                    .iter()
+                    .any(|&(r, c)| a.rect.contains(CellPos::new(r, c)))
         });
-        self.len
-            .store(entries.len(), std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn clear(&self) {
         if let Ok(mut entries) = self.entries.lock() {
             entries.clear();
         }
-        self.len.store(0, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -222,6 +281,16 @@ impl Area {
     /// Whether it runs to the last row (a whole column, `A:A`) or the last column (a whole row, `3:3`).
     pub fn is_open(&self) -> bool {
         self.rect.r2 == MAX_ROWS - 1 || self.rect.c2 == MAX_COLS - 1
+    }
+
+    /// The value at an offset into one row or column.
+    pub(crate) fn value(&self, grid: &dyn Grid, offset: u32) -> Value {
+        let across = self.rect.r1 == self.rect.r2;
+        grid.value(
+            self.tab,
+            self.rect.r1 + if across { 0 } else { offset },
+            self.rect.c1 + if across { offset } else { 0 },
+        )
     }
 }
 
@@ -421,6 +490,9 @@ pub struct Ctx<'g> {
     depth: u32,
 }
 
+/// The most cells one range may have when it is read as an array.
+const MAX_ARRAY: u64 = 50_000_000;
+
 /// How deep evaluation may nest (formulas inside formulas, LAMBDAs calling themselves) before giving #NUM!.
 const MAX_DEPTH: u32 = 400;
 
@@ -553,6 +625,44 @@ impl<'g> Ctx<'g> {
         (rr, cc)
     }
 
+    /// The part of a range that `to_array` would read, when all of it is calculated: then its cells can be read one by one
+    /// with the same result. Notes nothing otherwise, so that `to_array` still can.
+    pub(crate) fn settled(&mut self, res: &Res) -> Option<Area> {
+        let Res::R(area) = res else { return None };
+        let (rows, cols) = self.array_dims(area);
+        if !(1..=MAX_ARRAY).contains(&(rows as u64 * cols as u64)) {
+            return None;
+        }
+        let area = Area {
+            tab: area.tab,
+            rect: Rect::new(
+                area.rect.r1,
+                area.rect.c1,
+                area.rect.r1 + rows - 1,
+                area.rect.c1 + cols - 1,
+            ),
+        };
+        let before = self.missing.len();
+        self.live_rect(&area);
+        if self.missing.len() > before {
+            self.missing.truncate(before);
+            return None;
+        }
+        Some(area)
+    }
+
+    /// The index of a settled row or column, when it is worth one.
+    pub(crate) fn lookup_index(&mut self, area: Area) -> Option<Arc<LookupIndex>> {
+        let grid = self.grid;
+        let cache = grid.lookup_cache()?;
+        let (rows, cols) = (area.rect.rows(), area.rect.cols());
+        if (rows != 1 && cols != 1) || rows.max(cols) < 16 {
+            return None;
+        }
+        let live = self.live_rect(&area);
+        cache.index(grid, area, live)
+    }
+
     /// Every value of a range or array in row-major order as an array (materialized).
     pub fn to_array(&mut self, res: &Res) -> Arc<Array> {
         match res {
@@ -563,7 +673,7 @@ impl<'g> Ctx<'g> {
             Res::R(area) => {
                 let (rows, cols) = self.array_dims(area);
                 let cells = rows as u64 * cols as u64;
-                if cells > 50_000_000 {
+                if cells > MAX_ARRAY {
                     return Arc::new(Array::new(1, 1, vec![Value::Error(ErrorKind::Num)]));
                 }
                 let mut data = vec![Value::Empty; cells as usize];

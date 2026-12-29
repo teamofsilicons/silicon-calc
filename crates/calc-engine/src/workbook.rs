@@ -17,7 +17,7 @@ use crate::{
     addr::{CellPos, MAX_COLS, MAX_ROWS, Rect},
     formula::{
         ast::{Coord, Expr, TabId},
-        eval::{Area, Array, Ctx, Grid, Key, Res},
+        eval::{Area, Array, Ctx, Grid, Key, LookupCache, Res},
         parse::{ParseError, TabNames, parse_formula, r1c1_key, to_a1},
     },
     model::{
@@ -231,6 +231,8 @@ pub struct Workbook {
     /// The time recalculation reads for NOW(), as Unix seconds.
     pub(crate) clock_unix: f64,
     rng: Mutex<rand::rngs::SmallRng>,
+    /// Only while a recalculation runs.
+    lookups: Option<LookupCache>,
 }
 
 impl Clone for Workbook {
@@ -253,6 +255,7 @@ impl Clone for Workbook {
             dirty: BTreeSet::new(),
             clock_unix: self.clock_unix,
             rng: Mutex::new(rand::SeedableRng::from_os_rng()),
+            lookups: None,
         }
     }
 }
@@ -273,6 +276,10 @@ pub struct Recalc {
 }
 
 const RECALC_REPORT_CAP: usize = 20_000;
+
+/// How often a formula may change the cells it spills over in one recalculation, besides once for every other spill it may
+/// be waiting for.
+const SPILLS_AGAIN: usize = 100;
 
 impl Workbook {
     /// A workbook with no tabs.
@@ -295,6 +302,7 @@ impl Workbook {
             dirty: BTreeSet::new(),
             clock_unix: 0.0,
             rng: Mutex::new(rand::SeedableRng::from_os_rng()),
+            lookups: None,
         }
     }
 
@@ -559,10 +567,22 @@ impl Workbook {
     /// `spill_owners`: also dirty spill anchors whose area a change falls in (a write there may block or unblock
     /// them). Off for the anchor's own spill writes.
     fn mark_dependents_with(&mut self, changes: Vec<(TabId, Rect)>, spill_owners: bool) {
-        let mut queue = changes;
+        // Changes that touch are asked about together, so that a pasted column is one question instead of thousands. Not
+        // where a spill's owner needs to know each cell.
+        let join = !spill_owners || self.spills.is_empty();
+        let mut queue = if join { joined(changes) } else { changes };
+        let mut next = Vec::new();
         let mut first_round = queue.len();
         let mut rounds = 0usize;
-        while let Some((tab, rect)) = queue.pop() {
+        loop {
+            let Some((tab, rect)) = queue.pop() else {
+                if next.is_empty() {
+                    break;
+                }
+                queue = joined(std::mem::take(&mut next));
+                continue;
+            };
+            let found = if join { &mut next } else { &mut queue };
             rounds += 1;
             if rounds > 50_000_000 {
                 break;
@@ -592,9 +612,11 @@ impl Workbook {
                         continue;
                     };
                     let ix = g.index.as_ref().expect("index built");
+                    // Members that would stand above the first row or left of the first column.
+                    let before_first = rhi < 0 || chi < 0;
                     let (rlo, rhi) = (rlo.max(0) as u32, rhi.min(u32::MAX as i64) as u32);
                     let (clo, chi) = (clo.max(0) as u32, chi.min(u32::MAX as i64) as u32);
-                    if clo > chi || rlo > rhi {
+                    if before_first || clo > chi || rlo > rhi {
                         continue;
                     }
                     for &(c, r) in ix.range((clo, rlo)..=(chi, rhi)) {
@@ -618,14 +640,14 @@ impl Workbook {
                     run = match run {
                         Some((rc, s, e)) if rc == c && e + 1 == r => Some((rc, s, r)),
                         Some((rc, s, e)) => {
-                            queue.push((gtab, Rect::new(s, rc, e, rc)));
+                            found.push((gtab, Rect::new(s, rc, e, rc)));
                             Some((c, r, r))
                         }
                         None => Some((c, r, r)),
                     };
                 }
                 if let Some((rc, s, e)) = run {
-                    queue.push((gtab, Rect::new(s, rc, e, rc)));
+                    found.push((gtab, Rect::new(s, rc, e, rc)));
                 }
             }
             // Anything a spill covers belongs to its anchor: a change there may block or unblock it. Only the
@@ -708,8 +730,9 @@ impl Workbook {
     pub fn recalc(&mut self, changes: Vec<(TabId, Rect)>) -> Recalc {
         let mut report = Recalc::default();
         let mut overflow: HashSet<TabId> = HashSet::new();
+        self.lookups = Some(LookupCache::default());
         // Formulas written directly need calculating themselves, and everything reading the written cells.
-        for (tab, rect) in &changes {
+        for (tab, rect) in &joined(changes.clone()) {
             self.mark_formulas_in(*tab, *rect);
         }
         self.mark_dependents(changes);
@@ -721,6 +744,7 @@ impl Workbook {
             .map(|&(t, c, r)| (t, r, c))
             .collect();
         let mut waiting: HashSet<Key> = HashSet::new();
+        let mut spilled: HashMap<Key, usize> = HashMap::new();
         let mut note = |report: &mut Recalc, k: Key| {
             if report.cells.len() < RECALC_REPORT_CAP {
                 report.cells.push(k);
@@ -763,6 +787,7 @@ impl Workbook {
                 }
                 let changed =
                     self.write_result(tab, row, col, Out::Value(Value::Error(ErrorKind::Circ)));
+                self.forget_lookups(tab, &changed);
                 self.dirty.remove(&(tab, col, row));
                 waiting.remove(&key);
                 for (r, c) in changed {
@@ -772,7 +797,21 @@ impl Workbook {
             }
             self.dirty.remove(&(tab, col, row));
             waiting.remove(&key);
-            let changed = self.write_result(tab, row, col, res);
+            // A formula that spills over cells it reads itself, through others, would go on for ever.
+            let circle = spilled
+                .get(&key)
+                .is_some_and(|&n| n > SPILLS_AGAIN + self.spills.len());
+            let changed = self.write_result(
+                tab,
+                row,
+                col,
+                if circle {
+                    Out::Value(Value::Error(ErrorKind::Circ))
+                } else {
+                    res
+                },
+            );
+            self.forget_lookups(tab, &changed);
             // Spilled cells that changed are read by other formulas, which may already have run.
             let mut followups = Vec::new();
             for &(r, c) in &changed {
@@ -782,6 +821,7 @@ impl Workbook {
                 }
             }
             if !followups.is_empty() {
+                *spilled.entry(key).or_insert(0usize) += 1;
                 let before: HashSet<(TabId, u32, u32)> = self.dirty.iter().copied().collect();
                 self.mark_dependents_with(followups, false);
                 for &(t, c, r) in self.dirty.iter() {
@@ -792,9 +832,16 @@ impl Workbook {
             }
         }
         self.dirty.clear();
+        self.lookups = None;
         report.overflow = overflow.into_iter().collect();
         report.overflow.sort_unstable();
         report
+    }
+
+    fn forget_lookups(&self, tab: TabId, changed: &[(u32, u32)]) {
+        if let Some(lookups) = &self.lookups {
+            lookups.invalidate(tab, changed);
+        }
     }
 
     /// Writes a formula's result into its cell (and its spill), returning the positions whose value changed.
@@ -1199,6 +1246,24 @@ fn rewrite_expr(
     })
 }
 
+/// The same cells in fewer rectangles: those of the same columns that touch or overlap become one.
+fn joined(mut rects: Vec<(TabId, Rect)>) -> Vec<(TabId, Rect)> {
+    if rects.len() < 2 {
+        return rects;
+    }
+    rects.sort_unstable_by_key(|(t, r)| (*t, r.c1, r.c2, r.r1, r.r2));
+    rects.dedup_by(|next, last| {
+        let touch = next.0 == last.0
+            && (next.1.c1, next.1.c2) == (last.1.c1, last.1.c2)
+            && next.1.r1 <= last.1.r2.saturating_add(1);
+        if touch {
+            last.1.r2 = last.1.r2.max(next.1.r2);
+        }
+        touch
+    });
+    rects
+}
+
 /// The member positions whose pattern (on one axis) covers some position in `p1..=p2`.
 fn member_interval(pat: Option<(Coord, Coord)>, p1: u32, p2: u32) -> Option<(i64, i64)> {
     const ALL: (i64, i64) = (i64::MIN, i64::MAX);
@@ -1277,6 +1342,10 @@ pub(crate) struct View<'a> {
 }
 
 impl Grid for View<'_> {
+    fn lookup_cache(&self) -> Option<&LookupCache> {
+        self.wb.lookups.as_ref()
+    }
+
     fn has_javascript(&self, name: &str) -> bool {
         self.wb.function(name).is_some()
     }
