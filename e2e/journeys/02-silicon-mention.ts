@@ -17,7 +17,7 @@ async function findTab(api: CalcApi, sheet: string, name: string): Promise<Tab |
 }
 
 async function thread(api: CalcApi, sheet: string, id: string): Promise<Thread> {
-  const list = await api.get<{ threads: Thread[] }>(`/sheets/${sheet}/comments`, { query: { status: 'all' } });
+  const list = await api.get<{ threads: Thread[] }>(`/v1/sheets/${sheet}/comments`, { query: { status: 'all' } });
   const t = list.threads.find((x) => x.id === id);
   if (!t) throw new Error(`thread ${id} is not among the sheet's ${list.threads.length} threads`);
   return t;
@@ -67,16 +67,16 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
   });
 
   j.step('the Carbon finds the Silicon by its si: id', async () => {
-    const found = await ada.api.get('/accounts/lookup', { query: { id: si.id } });
+    const found = await ada.api.get('/v1/accounts/lookup', { query: { id: si.id } });
     assert.equal(found.uuid, si.uuid);
     assert.equal(found.kind, 'silicon');
     assert.equal(found.id, si.id);
-    await ada.api.refused('GET', '/accounts/lookup', { query: { id: 'si:nobodyhere0000' } }, 404);
+    await ada.api.refused('GET', '/v1/accounts/lookup', { query: { id: 'si:nobodyhere0000' } }, 404);
   });
 
   j.step('the Carbon invites the Silicon as an editor by its si: id', async () => {
     since = await w.ting.seq();
-    const sharing = await ada.api.post(`/sheets/${sheet.id}/sharing`, { json: { invite: [si.id], role: 'editor', notify: true } });
+    const sharing = await ada.api.post(`/v1/sheets/${sheet.id}/sharing`, { json: { invite: [si.id], role: 'editor', notify: true } });
     const m = sharing.members.find((x: any) => x.account.uuid === si.uuid);
     assert.ok(m, 'the Silicon is a member');
     assert.equal(m.role, 'editor');
@@ -94,7 +94,7 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
   });
 
   j.step('the Silicon sees the sheet among those shared with it', async () => {
-    const list = await si.api.get('/sheets', { query: { scope: 'shared' } });
+    const list = await si.api.get('/v1/sheets', { query: { scope: 'shared' } });
     const s = list.sheets.find((x: Sheet) => x.id === sheet.id);
     assert.ok(s, 'the sheet is listed as shared with the Silicon');
     assert.equal(s.role, 'editor');
@@ -107,8 +107,8 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
     assert.ok(JSON.stringify(out).includes(sheet.id), 'calc ls --shared lists the sheet');
   });
 
-  j.check('the Carbon watches the sheet live (GET /sheets/{id}/events)', async () => {
-    const v = (await ada.api.get(`/sheets/${sheet.id}/tabs`)).version;
+  j.check('the Carbon watches the sheet live (GET /v1/sheets/{id}/events)', async () => {
+    const v = (await ada.api.get(`/v1/sheets/${sheet.id}/tabs`)).version;
     live = await LiveEvents.open(ada.api, CalcApi.line(sheet.id), v);
   });
 
@@ -126,7 +126,7 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
 
   j.step('the Carbon selects the revenue column and asks the Silicon why March dropped', async () => {
     since = await w.ting.seq();
-    thr = await ada.api.post<Thread>(`/sheets/${sheet.id}/comments`, { json: { tab: tab.id, range: 'E2:E37', body: `@${si.id} why did March drop?` } }, 201);
+    thr = await ada.api.post<Thread>(`/v1/sheets/${sheet.id}/comments`, { json: { tab: tab.id, range: 'E2:E37', body: `@${si.id} why did March drop?` } }, 201);
     assert.equal(thr.range, 'E2:E37');
     assert.equal(thr.original_range, 'E2:E37');
     assert.equal(thr.status, 'open');
@@ -243,7 +243,7 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
     http: async () => {
       const t = await thread(si.api, sheet.id, thr.id);
       if (t.comments.some((c) => c.author.uuid === si.uuid)) return null;
-      return si.api.post(`/comments/${thr.id}/replies`, { json: { body: replyBody } }, 201);
+      return si.api.post(`/v1/comments/${thr.id}/replies`, { json: { body: replyBody } }, 201);
     },
     then: async () => {
       const t = await thread(ada.api, sheet.id, thr.id);
@@ -277,7 +277,7 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
   });
 
   j.check('the Carbon reacts to the reply', async () => {
-    await ada.api.post(`/comments/${replyId}/reactions`, { json: { emoji: '👍' } });
+    await ada.api.post(`/v1/comments/${replyId}/reactions`, { json: { emoji: '👍' } });
     const t = await thread(ada.api, sheet.id, thr.id);
     const r = t.comments[1]!.reactions.find((x) => x.emoji === '👍');
     assert.ok(r && r.accounts.some((a) => a.uuid === ada.uuid), 'the reaction is on the reply, by the Carbon');
@@ -291,7 +291,7 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
     http: async () => {
       const t = await thread(si.api, sheet.id, thr.id);
       if (t.status === 'resolved') return t;
-      return si.api.post(`/comments/${thr.id}/resolve`, {});
+      return si.api.post(`/v1/comments/${thr.id}/resolve`, {});
     },
     then: async () => {
       const t = await thread(ada.api, sheet.id, thr.id);
@@ -307,20 +307,20 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
   });
 
   j.check('a resolved thread can be reopened', async () => {
-    const t = await ada.api.post<Thread>(`/comments/${thr.id}/reopen`, {});
+    const t = await ada.api.post<Thread>(`/v1/comments/${thr.id}/reopen`, {});
     assert.equal(t.status, 'open');
-    const open = await ada.api.get(`/sheets/${sheet.id}/comments`, { query: { status: 'open' } });
+    const open = await ada.api.get(`/v1/sheets/${sheet.id}/comments`, { query: { status: 'open' } });
     assert.ok(open.threads.some((x: Thread) => x.id === thr.id));
   });
 
   j.check('comments go on a row, a column and a whole tab too', async () => {
-    const row = await ada.api.post<Thread>(`/sheets/${sheet.id}/comments`, { json: { tab: tab.id, range: '8:8', body: 'This row is the odd one.' } }, 201);
+    const row = await ada.api.post<Thread>(`/v1/sheets/${sheet.id}/comments`, { json: { tab: tab.id, range: '8:8', body: 'This row is the odd one.' } }, 201);
     assert.equal(row.range, '8:8');
-    const col = await ada.api.post<Thread>(`/sheets/${sheet.id}/comments`, { json: { tab: tab.id, range: 'D:D', body: 'Units are pieces, not boxes.' } }, 201);
+    const col = await ada.api.post<Thread>(`/v1/sheets/${sheet.id}/comments`, { json: { tab: tab.id, range: 'D:D', body: 'Units are pieces, not boxes.' } }, 201);
     assert.equal(col.range, 'D:D');
-    const whole = await ada.api.post<Thread>(`/sheets/${sheet.id}/comments`, { json: { tab: tab.id, range: null, body: 'This tab is the export from October.' } }, 201);
+    const whole = await ada.api.post<Thread>(`/v1/sheets/${sheet.id}/comments`, { json: { tab: tab.id, range: null, body: 'This tab is the export from October.' } }, 201);
     assert.equal(whole.range, null, 'a comment on the whole tab has no range');
-    const list = await ada.api.get<{ threads: Thread[] }>(`/sheets/${sheet.id}/comments`, { query: { status: 'open', tab: tab.id } });
+    const list = await ada.api.get<{ threads: Thread[] }>(`/v1/sheets/${sheet.id}/comments`, { query: { status: 'open', tab: tab.id } });
     for (const t of [row, col, whole]) assert.ok(list.threads.some((x) => x.id === t.id), `the tab's threads include ${t.range ?? 'the whole tab'}`);
   });
 
@@ -334,15 +334,15 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
     },
     http: async () => {
       const t = (await findTab(si.api, sheet.id, monthlyTab))!;
-      const list = await si.api.get<{ threads: Thread[] }>(`/sheets/${sheet.id}/comments`, { query: { status: 'all', tab: t.id } });
+      const list = await si.api.get<{ threads: Thread[] }>(`/v1/sheets/${sheet.id}/comments`, { query: { status: 'all', tab: t.id } });
       const made = list.threads.find((x) => x.comments[0]?.author.uuid === si.uuid);
       if (made) return made;
       since = await w.ting.seq();
-      return si.api.post<Thread>(`/sheets/${sheet.id}/comments`, { json: { tab: t.id, range: 'C4', body: 'March is the only month that went down.' } }, 201);
+      return si.api.post<Thread>(`/v1/sheets/${sheet.id}/comments`, { json: { tab: t.id, range: 'C4', body: 'March is the only month that went down.' } }, 201);
     },
     then: async () => {
       byMonth = (await findTab(si.api, sheet.id, monthlyTab))!;
-      const list = await ada.api.get<{ threads: Thread[] }>(`/sheets/${sheet.id}/comments`, { query: { status: 'all', tab: byMonth.id } });
+      const list = await ada.api.get<{ threads: Thread[] }>(`/v1/sheets/${sheet.id}/comments`, { query: { status: 'all', tab: byMonth.id } });
       siComment = list.threads.find((x) => x.comments[0]?.author.uuid === si.uuid)!;
       assert.ok(siComment, `the Silicon's comment is on ${monthlyTab}`);
       assert.equal(siComment.range, 'C4');
@@ -355,9 +355,9 @@ export default journey('A Carbon mentions a Silicon on a range; the Silicon does
 
   j.check('a comment is edited by its author only', async () => {
     const id = siComment.comments[0]!.id;
-    const edited = await si.api.patch(`/comments/${id}`, { json: { body: 'March is the only month that went down (EU).' } });
+    const edited = await si.api.patch(`/v1/comments/${id}`, { json: { body: 'March is the only month that went down (EU).' } });
     assert.ok(edited.edited_at, 'the comment says it was edited');
-    await ada.api.refused('PATCH', `/comments/${id}`, { json: { body: 'not mine' } }, 403, 'not_allowed');
+    await ada.api.refused('PATCH', `/v1/comments/${id}`, { json: { body: 'not mine' } }, 403, 'not_allowed');
   });
 
   let totalTab: Tab;

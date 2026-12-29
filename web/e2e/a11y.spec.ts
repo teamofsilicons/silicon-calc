@@ -50,7 +50,7 @@ for (const theme of ["light"] as const) {
       await page.getByRole("button", { name: "New sheet", exact: true }).click();
       await page.getByTestId("grid").waitFor();
       const sheetId = new URL(page.url()).pathname.split("/")[2];
-      const seeded = await page.request.post(`/api/sheets/${sheetId}/edits`, { headers: sameOrigin(), data: { base_version: 0, edits: [{ type: "set", tab: 1, at: "A1", rows: [["Region", "Revenue"], ["East", "1200"], ["West", "2400"], ["Total", "=SUM(B2:B3)"]] }] } });
+      const seeded = await page.request.post(`/api/v1/sheets/${sheetId}/edits`, { headers: sameOrigin(), data: { base_version: 0, edits: [{ type: "set", tab: 1, at: "A1", rows: [["Region", "Revenue"], ["East", "1200"], ["West", "2400"], ["Total", "=SUM(B2:B3)"]] }] } });
       expect(seeded.ok()).toBe(true);
       await expect(page.getByTestId("formula-input")).toHaveValue("Region");
       await audit(page, `sheet (${where})`);

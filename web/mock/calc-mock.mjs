@@ -1120,18 +1120,18 @@ function fillTabFrom(tab, filename, body, me) {
 const routes = [];
 const route = (method, pattern, handler) => routes.push({ method, pattern: new RegExp(`^${pattern}$`), handler });
 
-const LINE = "/sheets/([a-z0-9]+)(?:/copies/(c[a-z0-9]+))?";
+const LINE = "/v1/sheets/([a-z0-9]+)(?:/copies/(c[a-z0-9]+))?";
 
 route("GET", "/healthz", () => "ok");
-route("GET", "/meta", () => ({ app_id: "calc", version: "0.1.0-mock", accounts_backend_url: "http://127.0.0.1:9989", limits: { max_rows: MAX_ROWS, max_cols: MAX_COLS, max_upload_bytes: 524288000, max_cells_per_edit: 200000, browser_command_timeout_seconds: 60, conversion_timeout_seconds: 60 } }));
-route("GET", "/me", ({ me }) => ({ account: me }));
-route("GET", "/accounts/lookup", ({ url }) => {
+route("GET", "/v1/meta", () => ({ app_id: "calc", version: "0.1.0-mock", accounts_backend_url: "http://127.0.0.1:9989", limits: { max_rows: MAX_ROWS, max_cols: MAX_COLS, max_upload_bytes: 524288000, max_cells_per_edit: 200000, browser_command_timeout_seconds: 60, conversion_timeout_seconds: 60 } }));
+route("GET", "/v1/me", ({ me }) => ({ account: me }));
+route("GET", "/v1/accounts/lookup", ({ url }) => {
   const found = lookupAccount(url.searchParams.get("id") ?? "");
   if (!found) throw new Fail(404, "not_found", `No account has the id ${url.searchParams.get("id")}.`, "Check the c: or si: id.");
   return found;
 });
 
-route("GET", "/sheets", ({ me, url }) => {
+route("GET", "/v1/sheets", ({ me, url }) => {
   seedFor(me);
   const scope = url.searchParams.get("scope") ?? "mine";
   const folder = url.searchParams.get("folder");
@@ -1159,8 +1159,8 @@ route("GET", "/sheets", ({ me, url }) => {
   list.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   return { sheets: list.map(s => sheetJson(s, me)), folders: folderList.map(f => folderJson(f, me)), next_cursor: null };
 });
-route("POST", "/sheets", ({ me, body }) => [201, sheetJson(makeSheet(me, body.title, body.folder_id ?? null), me, true)]);
-route("POST", "/sheets/import", ({ me, url, raw }) => {
+route("POST", "/v1/sheets", ({ me, body }) => [201, sheetJson(makeSheet(me, body.title, body.folder_id ?? null), me, true)]);
+route("POST", "/v1/sheets/import", ({ me, url, raw }) => {
   const filename = url.searchParams.get("filename") ?? "file.csv";
   const sheet = makeSheet(me, url.searchParams.get("title") || filename.replace(/\.[^.]+$/, ""), url.searchParams.get("folder_id") || null);
   fillTabFrom(sheet.main.wb.tabs[0], filename, raw, me);
@@ -1168,13 +1168,13 @@ route("POST", "/sheets/import", ({ me, url, raw }) => {
   sheet.main.snapshots.set(0, sheet.main.wb.clone());
   return [201, sheetJson(sheet, me, true)];
 });
-route("GET", "/sheets/([a-z0-9]+)", ({ me, m }) => {
+route("GET", "/v1/sheets/([a-z0-9]+)", ({ me, m }) => {
   const sheet = sheets.get(m[1]);
   if (!sheet) throw notFound("This sheet");
   need(sheet, me, "viewer");
   return sheetJson(sheet, me, true);
 });
-route("PATCH", "/sheets/([a-z0-9]+)", ({ me, m, body }) => {
+route("PATCH", "/v1/sheets/([a-z0-9]+)", ({ me, m, body }) => {
   const sheet = sheets.get(m[1]);
   if (!sheet) throw notFound("This sheet");
   need(sheet, me, "editor");
@@ -1184,21 +1184,21 @@ route("PATCH", "/sheets/([a-z0-9]+)", ({ me, m, body }) => {
   broadcast(sheet.main, "change", { version: sheet.main.version, by: me, at: now(), changes: [{ meta: true }] });
   return sheetJson(sheet, me, true);
 });
-route("DELETE", "/sheets/([a-z0-9]+)", ({ me, m }) => {
+route("DELETE", "/v1/sheets/([a-z0-9]+)", ({ me, m }) => {
   const sheet = sheets.get(m[1]);
   if (!sheet) throw notFound("This sheet");
   need(sheet, me, "owner");
   sheet.trashed_at = now();
   return [204, null];
 });
-route("POST", "/sheets/([a-z0-9]+)/restore", ({ me, m }) => {
+route("POST", "/v1/sheets/([a-z0-9]+)/restore", ({ me, m }) => {
   const sheet = sheets.get(m[1]);
   if (!sheet) throw notFound("This sheet");
   need(sheet, me, "owner");
   sheet.trashed_at = null;
   return sheetJson(sheet, me);
 });
-route("DELETE", "/sheets/([a-z0-9]+)/forever", ({ me, m, url }) => {
+route("DELETE", "/v1/sheets/([a-z0-9]+)/forever", ({ me, m, url }) => {
   const sheet = sheets.get(m[1]);
   if (!sheet) throw notFound("This sheet");
   need(sheet, me, "owner");
@@ -1207,7 +1207,7 @@ route("DELETE", "/sheets/([a-z0-9]+)/forever", ({ me, m, url }) => {
   sheets.delete(sheet.id);
   return [204, null];
 });
-route("POST", "/sheets/([a-z0-9]+)/transfer", ({ me, m, body }) => {
+route("POST", "/v1/sheets/([a-z0-9]+)/transfer", ({ me, m, body }) => {
   const sheet = sheets.get(m[1]);
   if (!sheet) throw notFound("This sheet");
   need(sheet, me, "owner");
@@ -1215,14 +1215,14 @@ route("POST", "/sheets/([a-z0-9]+)/transfer", ({ me, m, body }) => {
   if (!to) throw new Fail(422, "invalid_field", `No account has the id ${body.to}.`, "Check the c: or si: id.", { fields: { to: "No such account." } });
   return [201, { id: randomUUID(), kind: "sheet", item_id: sheet.id, title: sheet.title, from: me, to, status: "pending", created_at: now() }];
 });
-route("GET", "/transfers", () => ({ incoming: [], outgoing: [] }));
+route("GET", "/v1/transfers", () => ({ incoming: [], outgoing: [] }));
 
-route("POST", "/folders", ({ me, body }) => {
+route("POST", "/v1/folders", ({ me, body }) => {
   const folder = { id: `f${id12()}`, name: String(body.name || "New folder"), parent_id: body.parent_id ?? null, owner: me, members: new Map(), created_at: now(), trashed_at: null };
   folders.set(folder.id, folder);
   return [201, folderJson(folder, me)];
 });
-route("GET", "/folders/(f[a-z0-9]+)", ({ me, m }) => {
+route("GET", "/v1/folders/(f[a-z0-9]+)", ({ me, m }) => {
   const folder = folders.get(m[1]);
   if (!folder) throw notFound("This folder");
   const path = [];
@@ -1233,26 +1233,26 @@ route("GET", "/folders/(f[a-z0-9]+)", ({ me, m }) => {
     folders: [...folders.values()].filter(f => f.parent_id === folder.id && !f.trashed_at).map(f => folderJson(f, me)),
   };
 });
-route("PATCH", "/folders/(f[a-z0-9]+)", ({ me, m, body }) => {
+route("PATCH", "/v1/folders/(f[a-z0-9]+)", ({ me, m, body }) => {
   const folder = folders.get(m[1]);
   if (!folder) throw notFound("This folder");
   if (body.name !== undefined) folder.name = body.name;
   if (body.parent_id !== undefined) folder.parent_id = body.parent_id;
   return folderJson(folder, me);
 });
-route("DELETE", "/folders/(f[a-z0-9]+)", ({ m }) => {
+route("DELETE", "/v1/folders/(f[a-z0-9]+)", ({ m }) => {
   const folder = folders.get(m[1]);
   if (!folder) throw notFound("This folder");
   folder.trashed_at = now();
   return [204, null];
 });
-route("POST", "/folders/(f[a-z0-9]+)/restore", ({ me, m }) => {
+route("POST", "/v1/folders/(f[a-z0-9]+)/restore", ({ me, m }) => {
   const folder = folders.get(m[1]);
   if (!folder) throw notFound("This folder");
   folder.trashed_at = null;
   return folderJson(folder, me);
 });
-route("DELETE", "/folders/(f[a-z0-9]+)/forever", ({ m }) => {
+route("DELETE", "/v1/folders/(f[a-z0-9]+)/forever", ({ m }) => {
   folders.delete(m[1]);
   return [204, null];
 });
@@ -1267,14 +1267,14 @@ function sharingOf(item, me) {
   };
 }
 const itemOf = (kind, id) => (kind === "sheets" ? sheets.get(id) : folders.get(id));
-route("GET", "/(sheets|folders)/([a-z0-9]+)/sharing", ({ me, m }) => {
+route("GET", "/v1/(sheets|folders)/([a-z0-9]+)/sharing", ({ me, m }) => {
   const item = itemOf(m[1], m[2]);
   if (!item) throw notFound("This item");
   const out = sharingOf(item, me);
   delete out.me;
   return out;
 });
-route("POST", "/(sheets|folders)/([a-z0-9]+)/sharing", ({ me, m, body }) => {
+route("POST", "/v1/(sheets|folders)/([a-z0-9]+)/sharing", ({ me, m, body }) => {
   const item = itemOf(m[1], m[2]);
   if (!item) throw notFound("This item");
   const unknown = [];
@@ -1292,7 +1292,7 @@ route("POST", "/(sheets|folders)/([a-z0-9]+)/sharing", ({ me, m, body }) => {
   delete out.me;
   return out;
 });
-route("PATCH", "/(sheets|folders)/([a-z0-9]+)/sharing/([^/]+)", ({ me, m, body }) => {
+route("PATCH", "/v1/(sheets|folders)/([a-z0-9]+)/sharing/([^/]+)", ({ me, m, body }) => {
   const item = itemOf(m[1], m[2]);
   const member = item?.members.get(decodeURIComponent(m[3]));
   if (!member) throw notFound("This member");
@@ -1301,21 +1301,21 @@ route("PATCH", "/(sheets|folders)/([a-z0-9]+)/sharing/([^/]+)", ({ me, m, body }
   delete out.me;
   return out;
 });
-route("DELETE", "/(sheets|folders)/([a-z0-9]+)/sharing/([^/]+)", ({ me, m }) => {
+route("DELETE", "/v1/(sheets|folders)/([a-z0-9]+)/sharing/([^/]+)", ({ me, m }) => {
   const item = itemOf(m[1], m[2]);
   item?.members.delete(decodeURIComponent(m[3]));
   const out = sharingOf(item, me);
   delete out.me;
   return out;
 });
-route("DELETE", "/(sheets|folders)/([a-z0-9]+)/invites/([^/]+)", ({ me, m }) => {
+route("DELETE", "/v1/(sheets|folders)/([a-z0-9]+)/invites/([^/]+)", ({ me, m }) => {
   const item = itemOf(m[1], m[2]);
   item.invites = (item.invites ?? []).filter(i => i.email !== decodeURIComponent(m[3]));
   const out = sharingOf(item, me);
   delete out.me;
   return out;
 });
-route("PUT", "/sheets/([a-z0-9]+)/public", ({ m, body }) => {
+route("PUT", "/v1/sheets/([a-z0-9]+)/public", ({ m, body }) => {
   const sheet = sheets.get(m[1]);
   if (!sheet) throw notFound("This sheet");
   sheet.public = { enabled: !!body.enabled, access: body.access ?? "view" };
@@ -1439,7 +1439,7 @@ route("POST", `${LINE}/versions/(\\d+)/new-sheet`, ({ me, m, body }) => {
   return [201, sheetJson(sheet, me, true)];
 });
 
-route("GET", "/sheets/([a-z0-9]+)/copies", ({ me, m }) => {
+route("GET", "/v1/sheets/([a-z0-9]+)/copies", ({ me, m }) => {
   const sheet = sheets.get(m[1]);
   if (!sheet) throw notFound("This sheet");
   need(sheet, me, "viewer");
@@ -1453,7 +1453,7 @@ route("POST", `${LINE}/copies`, ({ me, m, body }) => {
   broadcast(line, "copy", { copy });
   return [201, copy];
 });
-route("PATCH", "/sheets/([a-z0-9]+)/copies/(c[a-z0-9]+)", ({ me, m, body }) => {
+route("PATCH", "/v1/sheets/([a-z0-9]+)/copies/(c[a-z0-9]+)", ({ me, m, body }) => {
   const sheet = sheets.get(m[1]);
   need(sheet, me, "editor");
   const copy = sheet.copies.find(c => c.id === m[2]);
@@ -1461,7 +1461,7 @@ route("PATCH", "/sheets/([a-z0-9]+)/copies/(c[a-z0-9]+)", ({ me, m, body }) => {
   copy.name = String(body.name ?? copy.name);
   return copy;
 });
-route("DELETE", "/sheets/([a-z0-9]+)/copies/(c[a-z0-9]+)", ({ me, m }) => {
+route("DELETE", "/v1/sheets/([a-z0-9]+)/copies/(c[a-z0-9]+)", ({ me, m }) => {
   const sheet = sheets.get(m[1]);
   need(sheet, me, "editor");
   const copy = sheet.copies.find(c => c.id === m[2]);
@@ -1470,7 +1470,7 @@ route("DELETE", "/sheets/([a-z0-9]+)/copies/(c[a-z0-9]+)", ({ me, m }) => {
   broadcast(sheet.main, "copy", { copy });
   return [204, null];
 });
-route("GET", "/sheets/([a-z0-9]+)/copies/(c[a-z0-9]+)/compare", ({ me, m, url }) => {
+route("GET", "/v1/sheets/([a-z0-9]+)/copies/(c[a-z0-9]+)/compare", ({ me, m, url }) => {
   const line = lineFor(m[1], m[2], me);
   const parent = line.copy.parent_id ? lines.get(`${line.sheet.id}:${line.copy.parent_id}`) : line.sheet.main;
   const diff = diffWorkbooks(line.base, line.wb, Number(url.searchParams.get("limit") ?? 500));
@@ -1482,7 +1482,7 @@ route("GET", "/sheets/([a-z0-9]+)/copies/(c[a-z0-9]+)/compare", ({ me, m, url })
   }
   return { diff, conflicts, parent_changed: parentDiff.cells_changed > 0 };
 });
-route("POST", "/sheets/([a-z0-9]+)/copies/(c[a-z0-9]+)/merge", ({ me, m, body }) => {
+route("POST", "/v1/sheets/([a-z0-9]+)/copies/(c[a-z0-9]+)/merge", ({ me, m, body }) => {
   const line = lineFor(m[1], m[2], me, "editor");
   const parent = line.copy.parent_id ? lines.get(`${line.sheet.id}:${line.copy.parent_id}`) : line.sheet.main;
   const diff = diffWorkbooks(line.base, line.wb, 1_000_000);
@@ -1544,7 +1544,7 @@ route("POST", `${LINE}/comments`, ({ me, m, body }) => {
   return [201, threadJson(thread)];
 });
 const threadOfComment = id => [...threads.values()].find(t => t.comments.some(c => c.id === id));
-route("POST", "/comments/([^/]+)/replies", ({ me, m, body }) => {
+route("POST", "/v1/comments/([^/]+)/replies", ({ me, m, body }) => {
   const thread = threads.get(m[1]);
   if (!thread) throw notFound("This thread");
   const comment = { id: randomUUID(), author: me, body: body.body, mentions: mentionsIn(body.body), reactions: [], created_at: now(), edited_at: null };
@@ -1552,7 +1552,7 @@ route("POST", "/comments/([^/]+)/replies", ({ me, m, body }) => {
   broadcast(lines.get(thread.line), "comment", { thread: threadJson(thread) });
   return [201, comment];
 });
-route("PATCH", "/comments/([^/]+)", ({ m, body }) => {
+route("PATCH", "/v1/comments/([^/]+)", ({ m, body }) => {
   const thread = threadOfComment(m[1]);
   if (!thread) throw notFound("This comment");
   const comment = thread.comments.find(c => c.id === m[1]);
@@ -1561,14 +1561,14 @@ route("PATCH", "/comments/([^/]+)", ({ m, body }) => {
   broadcast(lines.get(thread.line), "comment", { thread: threadJson(thread) });
   return comment;
 });
-route("DELETE", "/comments/([^/]+)", ({ m }) => {
+route("DELETE", "/v1/comments/([^/]+)", ({ m }) => {
   const thread = threadOfComment(m[1]);
   if (!thread) throw notFound("This comment");
   thread.comments.find(c => c.id === m[1]).deleted = true;
   broadcast(lines.get(thread.line), "comment", { thread: threadJson(thread) });
   return [204, null];
 });
-route("POST", "/comments/([^/]+)/(resolve|reopen)", ({ me, m }) => {
+route("POST", "/v1/comments/([^/]+)/(resolve|reopen)", ({ me, m }) => {
   const thread = threads.get(m[1]);
   if (!thread) throw notFound("This thread");
   thread.status = m[2] === "resolve" ? "resolved" : "open";
@@ -1577,7 +1577,7 @@ route("POST", "/comments/([^/]+)/(resolve|reopen)", ({ me, m }) => {
   broadcast(lines.get(thread.line), "comment", { thread: threadJson(thread) });
   return threadJson(thread);
 });
-route("POST", "/comments/([^/]+)/reactions", ({ me, m, body }) => {
+route("POST", "/v1/comments/([^/]+)/reactions", ({ me, m, body }) => {
   const thread = threadOfComment(m[1]);
   if (!thread) throw notFound("This comment");
   const comment = thread.comments.find(c => c.id === m[1]);
@@ -1586,7 +1586,7 @@ route("POST", "/comments/([^/]+)/reactions", ({ me, m, body }) => {
   broadcast(lines.get(thread.line), "comment", { thread: threadJson(thread) });
   return [204, null];
 });
-route("DELETE", "/comments/([^/]+)/reactions/([^/]+)", ({ me, m }) => {
+route("DELETE", "/v1/comments/([^/]+)/reactions/([^/]+)", ({ me, m }) => {
   const thread = threadOfComment(m[1]);
   if (!thread) throw notFound("This comment");
   const comment = thread.comments.find(c => c.id === m[1]);
@@ -1649,7 +1649,7 @@ route("GET", `${LINE}/download`, ({ me, m, url, res }) => {
   res.end(body);
   return "stream";
 });
-route("GET", "/search", ({ me, url }) => {
+route("GET", "/v1/search", ({ me, url }) => {
   const q = (url.searchParams.get("q") ?? "").toLowerCase();
   const results = [];
   for (const sheet of sheets.values()) {
@@ -1680,7 +1680,7 @@ const server = http.createServer(async (req, res) => {
     const found = routes.map(r => ({ r, m: req.method === r.method ? r.pattern.exec(url.pathname) : null })).find(x => x.m);
     if (!found) throw new Fail(404, "not_found", `${req.method} ${url.pathname} is not a route of the mock service.`, "Check docs/API.md.");
     const isPublicRead = req.method === "GET" || url.pathname.endsWith("/events/pass");
-    if (!me && !(isPublicRead && url.pathname.startsWith("/sheets/")) && url.pathname !== "/healthz") throw new Fail(401, "signed_out", "This request carries no access token.", "Sign in again.");
+    if (!me && !(isPublicRead && url.pathname.startsWith("/v1/sheets/")) && url.pathname !== "/healthz") throw new Fail(401, "signed_out", "This request carries no access token.", "Sign in again.");
     const raw = req.method === "GET" ? Buffer.alloc(0) : await readBody(req);
     let body = {};
     if (raw.length && (req.headers["content-type"] ?? "").includes("json")) body = JSON.parse(raw.toString("utf8"));

@@ -45,7 +45,7 @@ fn request(
     method: Method,
     tail: &[&str],
 ) -> ApiResult<reqwest::RequestBuilder> {
-    let mut path = vec!["integrations", state.cfg.app_id.as_str()];
+    let mut path = vec!["v1", "integrations", state.cfg.app_id.as_str()];
     path.extend_from_slice(tail);
     Ok(
         integrations::request(state.cfg.organizations_url.as_deref(), method, &path)?

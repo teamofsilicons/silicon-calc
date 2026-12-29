@@ -78,9 +78,7 @@ async fn receive(state: &AppState, body: Body) -> ApiResult<Uploaded> {
 
 async fn parse(state: &AppState, body: Body, name: String) -> ApiResult<Imported> {
     let upload = receive(state, body).await?;
-    let bytes = tokio::fs::read(&upload.0)
-        .await
-        .map_err(ApiError::internal)?;
+    let bytes = tokio::fs::read(&upload.0).await.map_err(ApiError::internal)?;
     convert::open(state, bytes, name, false).await
 }
 
@@ -238,10 +236,7 @@ async fn download(
     } else {
         line.read(|wb, _| wb.clone()).await?
     };
-    let wb = match &access.tab_ids {
-        Some(ids) => wb.project_tabs(ids),
-        None => wb,
-    };
+    let wb = match &access.tab_ids { Some(ids) => wb.project_tabs(ids), None => wb };
     let tab = query
         .tab
         .as_ref()
@@ -304,46 +299,22 @@ async fn save_notes(
     Ok(())
 }
 
-pub(crate) type PlacedNote = (
-    calc_engine::formats::Note,
-    calc_engine::TabId,
-    u32,
-    u32,
-    String,
-    String,
-    String,
-);
+pub(crate) type PlacedNote = (calc_engine::formats::Note, calc_engine::TabId, u32, u32, String, String, String);
 
-pub(crate) fn place_notes(
-    wb: &Workbook,
-    notes: Vec<calc_engine::formats::Note>,
-    ids: &[calc_engine::TabId],
-) -> Vec<PlacedNote> {
-    notes
-        .into_iter()
-        .filter_map(|note| {
-            let tab = *ids.get(note.tab)?;
-            let t = wb.tab(tab)?;
-            let row = t.rows.id_at(note.row)?;
-            let col = t.cols.id_at(note.col)?;
-            let address = calc_engine::CellPos::new(note.row, note.col).to_string();
-            let value = calc_runner::values::answer_json(&t.value_at(note.row, note.col), None);
-            let quote = value
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| value.to_string());
-            Some((note, tab, row, col, address, t.name.clone(), quote))
-        })
-        .collect()
+pub(crate) fn place_notes(wb: &Workbook, notes: Vec<calc_engine::formats::Note>, ids: &[calc_engine::TabId]) -> Vec<PlacedNote> {
+    notes.into_iter().filter_map(|note| {
+        let tab = *ids.get(note.tab)?;
+        let t = wb.tab(tab)?;
+        let row = t.rows.id_at(note.row)?;
+        let col = t.cols.id_at(note.col)?;
+        let address = calc_engine::CellPos::new(note.row, note.col).to_string();
+        let value = calc_runner::values::answer_json(&t.value_at(note.row, note.col), None);
+        let quote = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
+        Some((note, tab, row, col, address, t.name.clone(), quote))
+    }).collect()
 }
 
-pub(crate) async fn insert_notes(
-    conn: &mut sqlx::PgConnection,
-    sheet: &str,
-    line: &str,
-    author: uuid::Uuid,
-    placed: Vec<PlacedNote>,
-) -> ApiResult<()> {
+pub(crate) async fn insert_notes(conn: &mut sqlx::PgConnection, sheet: &str, line: &str, author: uuid::Uuid, placed: Vec<PlacedNote>) -> ApiResult<()> {
     for (note, tab, row, col, address, name, quote) in placed {
         let thread = uuid::Uuid::new_v4();
         sqlx::query("insert into threads (id,sheet_id,line_id,tab_id,r1,c1,r2,c2,row_ids,col_ids,original_range,quote,tab_name,created_by) values ($1,$2,$3,$4,$5,$6,$5,$6,$7,$8,$9,$10,$11,$12)")

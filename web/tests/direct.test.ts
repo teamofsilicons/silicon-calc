@@ -6,7 +6,7 @@ import { publicReadPath } from "../lib/server/forward";
 import { json, mockFetch } from "./env";
 
 const BACKEND = "https://backend.calc.example";
-const PARTS = "/imports/job/chunks";
+const PARTS = "/v1/imports/job/chunks";
 const globals = globalThis as unknown as Record<string, unknown>;
 let sent: Array<{ url: string; pass: string | undefined }> = [];
 let answers: number[] = [];
@@ -42,10 +42,10 @@ afterEach(() => { restore(); for (const name of ["document", "XMLHttpRequest", "
 
 test("a stream asks for its pass, then opens on the backend from the newest version", async () => {
   let version = 4;
-  const opening = openStream("/sheets/a/events", () => ({ since: version }));
+  const opening = openStream("/v1/sheets/a/events", () => ({ since: version }));
   version = 5;
-  assert.equal((await opening).url, `${BACKEND}/sheets/a/events?since=5&pass=p1`);
-  assert.deepEqual(asked, ["/api/sheets/a/events/pass"]);
+  assert.equal((await opening).url, `${BACKEND}/v1/sheets/a/events?since=5&pass=p1`);
+  assert.deepEqual(asked, ["/api/v1/sheets/a/events/pass"]);
 });
 
 test("the parts of an upload share a pass, and one that ended is replaced once", async () => {
@@ -60,9 +60,9 @@ test("the parts of an upload share a pass, and one that ended is replaced once",
 });
 
 test("a visitor of a public sheet may ask for its stream's pass, and for no other", () => {
-  assert.ok(publicReadPath("POST", "sheets/a/events/pass"));
-  assert.ok(publicReadPath("POST", "sheets/a/copies/b/events/pass"));
-  assert.ok(!publicReadPath("POST", "imports/events/pass"));
-  assert.ok(!publicReadPath("POST", "imports/a/chunks/pass"));
-  assert.ok(!publicReadPath("GET", "sheets/a/events"), "streams never go through this site");
+  assert.ok(publicReadPath("POST", "v1/sheets/a/events/pass"));
+  assert.ok(publicReadPath("POST", "v1/sheets/a/copies/b/events/pass"));
+  assert.ok(!publicReadPath("POST", "v1/imports/events/pass"));
+  assert.ok(!publicReadPath("POST", "v1/imports/a/chunks/pass"));
+  assert.ok(!publicReadPath("GET", "v1/sheets/a/events"), "streams never go through this site");
 });

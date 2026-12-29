@@ -51,17 +51,10 @@ pub async fn enqueue(
 }
 
 pub async fn enqueue_from(
-    conn: &mut sqlx::PgConnection,
-    kind: &str,
-    recipient: Uuid,
-    key: &str,
-    data: Value,
-    from: Option<Uuid>,
+    conn: &mut sqlx::PgConnection, kind: &str, recipient: Uuid, key: &str, data: Value, from: Option<Uuid>,
 ) -> ApiResult<()> {
     let mut body = serde_json::json!({"type": kind, "for": recipient.to_string(), "key": key, "data": data, "metadata": {}});
-    if let Some(from) = from {
-        body["from"] = serde_json::json!(from);
-    }
+    if let Some(from) = from { body["from"] = serde_json::json!(from); }
     sqlx::query("insert into outbox (type, recipient, key, body) values ($1, $2, $3, $4) on conflict (key) do nothing")
         .bind(kind)
         .bind(recipient)
@@ -74,17 +67,11 @@ pub async fn enqueue_from(
 
 /// What hands one ting to Silicon Ting: `calc_ting::Publisher` in the service, a stand-in in tests.
 pub trait TingSender: Send + Sync {
-    fn send<'a>(
-        &'a self,
-        body: &'a Value,
-    ) -> BoxFuture<'a, Result<calc_ting::Accepted, calc_ting::Error>>;
+    fn send<'a>(&'a self, body: &'a Value) -> BoxFuture<'a, Result<calc_ting::Accepted, calc_ting::Error>>;
 }
 
 impl TingSender for calc_ting::Publisher {
-    fn send<'a>(
-        &'a self,
-        body: &'a Value,
-    ) -> BoxFuture<'a, Result<calc_ting::Accepted, calc_ting::Error>> {
+    fn send<'a>(&'a self, body: &'a Value) -> BoxFuture<'a, Result<calc_ting::Accepted, calc_ting::Error>> {
         Box::pin(calc_ting::Publisher::send(self, body))
     }
 }
@@ -96,15 +83,12 @@ pub const POLL: Duration = Duration::from_secs(3);
 /// The longest wait before trying a row again.
 pub const MAX_BACKOFF: Duration = Duration::from_secs(300);
 /// What `not_configured` rows say.
-pub const NOT_CONFIGURED: &str =
-    "SILICON_TING_BACKEND_URL is not set, so Silicon Calc keeps this ting without sending it.";
+pub const NOT_CONFIGURED: &str = "SILICON_TING_BACKEND_URL is not set, so Silicon Calc keeps this ting without sending it.";
 
 /// The wait before the next try of a row that failed `attempts` times: 1 s, 2 s, 4 s, … up to 5 minutes, each
 /// within ±20% so many rows that failed together don't come back together.
 pub fn backoff(attempts: i32) -> Duration {
-    let base = 2f64
-        .powi((attempts - 1).clamp(0, 30))
-        .min(MAX_BACKOFF.as_secs_f64());
+    let base = 2f64.powi((attempts - 1).clamp(0, 30)).min(MAX_BACKOFF.as_secs_f64());
     let jitter = rand::rng().random_range(0.8..1.2);
     Duration::from_secs_f64((base * jitter).min(MAX_BACKOFF.as_secs_f64()))
 }
@@ -146,15 +130,9 @@ pub async fn send_due(state: &AppState, sender: &dyn TingSender, limit: usize) -
         .bind((SEND_WITHIN + Duration::from_secs(15)).as_secs_f64())
         .fetch_optional(&state.db)
         .await?;
-        let Some((id, body, attempts)) = row else {
-            break;
-        };
+        let Some((id, body, attempts)) = row else { break };
         let sent = tokio::time::timeout(SEND_WITHIN, sender.send(&body)).await;
-        match sent.unwrap_or_else(|_| {
-            Err(calc_ting::Error::Transport(
-                "Silicon Ting took too long to answer".into(),
-            ))
-        }) {
+        match sent.unwrap_or_else(|_| Err(calc_ting::Error::Transport("Silicon Ting took too long to answer".into()))) {
             Ok(accepted) => {
                 sqlx::query(
                     "update outbox set status = $4, ting_id = $2, sent_at = case when $4 = 'sent' then now() else null end, attempts = $3, last_error = null
@@ -166,11 +144,7 @@ pub async fn send_due(state: &AppState, sender: &dyn TingSender, limit: usize) -
                 .bind(if accepted.blocked { "blocked" } else { "sent" })
                 .execute(&state.db)
                 .await?;
-                if accepted.blocked {
-                    round.blocked += 1;
-                } else {
-                    round.sent += 1;
-                }
+                if accepted.blocked { round.blocked += 1; } else { round.sent += 1; }
             }
             Err(e) if e.retryable() => {
                 sqlx::query(
@@ -184,10 +158,7 @@ pub async fn send_due(state: &AppState, sender: &dyn TingSender, limit: usize) -
                 .execute(&state.db)
                 .await?;
                 round.retried += 1;
-                if matches!(
-                    e,
-                    calc_ting::Error::Transport(_) | calc_ting::Error::Authority(_)
-                ) {
+                if matches!(e, calc_ting::Error::Transport(_) | calc_ting::Error::Authority(_)) {
                     round.unreachable = Some(e.to_string());
                     break;
                 }
@@ -208,12 +179,10 @@ pub async fn send_due(state: &AppState, sender: &dyn TingSender, limit: usize) -
 
 /// Marks every waiting row `not_configured` (each once; rows are never deleted). For running without Ting.
 pub async fn mark_not_configured(state: &AppState) -> ApiResult<u64> {
-    let res = sqlx::query(
-        "update outbox set status = 'not_configured', last_error = $1 where status = 'pending'",
-    )
-    .bind(NOT_CONFIGURED)
-    .execute(&state.db)
-    .await?;
+    let res = sqlx::query("update outbox set status = 'not_configured', last_error = $1 where status = 'pending'")
+        .bind(NOT_CONFIGURED)
+        .execute(&state.db)
+        .await?;
     Ok(res.rows_affected())
 }
 
@@ -224,9 +193,7 @@ async fn next_due_in(state: &AppState) -> ApiResult<Option<Duration>> {
     )
     .fetch_optional(&state.db)
     .await?;
-    Ok(secs
-        .and_then(|s| s.0)
-        .map(|s| Duration::from_secs_f64(s.max(0.0))))
+    Ok(secs.and_then(|s| s.0).map(|s| Duration::from_secs_f64(s.max(0.0))))
 }
 
 /// Waits until woken, until the next row is due, or for `POLL`, whichever comes first.
@@ -279,13 +246,8 @@ pub fn spawn_worker(state: AppState) -> tokio::task::JoinHandle<()> {
             while !state.stopping.begun() {
                 match mark_not_configured(&state).await {
                     Ok(0) => {}
-                    Ok(n) => tracing::info!(
-                        count = n,
-                        "SILICON_TING_BACKEND_URL is not set: kept tings without sending them"
-                    ),
-                    Err(e) => {
-                        tracing::warn!(error = %e.message, "marking tings as not sent failed")
-                    }
+                    Ok(n) => tracing::info!(count = n, "SILICON_TING_BACKEND_URL is not set: kept tings without sending them"),
+                    Err(e) => tracing::warn!(error = %e.message, "marking tings as not sent failed"),
                 }
                 tokio::select! {
                     _ = state.notify.woken() => {}
@@ -319,9 +281,6 @@ pub fn spawn_worker(state: AppState) -> tokio::task::JoinHandle<()> {
 }
 
 /// Starts the sender with a given `TingSender` (tests, or another way to reach Ting).
-pub fn spawn_worker_with(
-    state: AppState,
-    sender: Arc<dyn TingSender>,
-) -> tokio::task::JoinHandle<()> {
+pub fn spawn_worker_with(state: AppState, sender: Arc<dyn TingSender>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(run(state, sender))
 }

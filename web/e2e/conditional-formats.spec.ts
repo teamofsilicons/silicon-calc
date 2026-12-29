@@ -5,8 +5,8 @@ async function select(page:Page,range:string){await page.getByTestId("name-box")
 test("conditional rules, scales, alternating rows and chips update and persist",async({browser})=>{
  const context=await accountsSession(browser,"carbon",{bypassCSP:true,reducedMotion:"reduce"});const page=await context.newPage();const errors=watchErrors(page);
  await signIn(page,runAccounts().carbon.email);await page.getByRole("button",{name:"New sheet",exact:true}).click();await expect(page.getByTestId("grid")).toBeVisible();const id=new URL(page.url()).pathname.split("/")[2];
- const edit=async(edits:unknown[])=>page.request.post(`/api/sheets/${id}/edits`,{headers:sameOrigin(),data:{edits}});
- const cell=async(address:string)=>(await(await page.request.get(`/api/sheets/${id}/tabs/1/cells?range=${address}`)).json()).cells[0];
+ const edit=async(edits:unknown[])=>page.request.post(`/api/v1/sheets/${id}/edits`,{headers:sameOrigin(),data:{edits}});
+ const cell=async(address:string)=>(await(await page.request.get(`/api/v1/sheets/${id}/tabs/1/cells?range=${address}`)).json()).cells[0];
  await edit([{type:"set",tab:1,at:"A1",rows:[["Item","Amount","Status"],["One","50"],["Two","150"],["Three","200"]]},{type:"set",tab:1,at:"E2",rows:[["someone@example.com","https://example.com/report.pdf"]]}]);
  await select(page,"A1:C4");await page.getByRole("button",{name:"Alternating colours",exact:true}).click();await audit(page,"alternating colours");await page.getByRole("button",{name:"Apply",exact:true}).click();
  await expect.poll(async()=>(await cell("A1"))?.cs?.fill).toBe("#E3E3E3");await expect.poll(async()=>(await cell("A3"))?.cs?.fill).toBe("#D5E5DA");

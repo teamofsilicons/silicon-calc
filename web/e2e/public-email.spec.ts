@@ -6,10 +6,10 @@ test("public email collection remembers guests and gives only the owner viewer h
   const owner = await accountsSession(browser, "carbon", { bypassCSP: true, reducedMotion: "reduce" });
   const page = await owner.newPage();
   await signIn(page, runAccounts().carbon.email);
-  const created = await page.request.post("/api/sheets", { headers: sameOrigin(), data: { title: "Email collection test" } });
+  const created = await page.request.post("/api/v1/sheets", { headers: sameOrigin(), data: { title: "Email collection test" } });
   expect(created.ok()).toBeTruthy();
   const { id } = await created.json() as { id: string };
-  const base = `/api/sheets/${id}`;
+  const base = `/api/v1/sheets/${id}`;
   const policy = async (require_email: boolean) => {
     expect((await page.request.put(`${base}/public`, { headers: sameOrigin(), data: { enabled: true, access: "view", require_email } })).ok()).toBeTruthy();
   };
@@ -29,7 +29,7 @@ test("public email collection remembers guests and gives only the owner viewer h
   expect(await guest.content()).not.toContain("Email collection test");
   const apiBase = process.env.E2E_BACKEND_URL!;
   for (const suffix of ["", "/tabs/1/cells?range=A1", "/download?format=csv", "/events"]) {
-    const response = await anon.request.get(`${apiBase}/sheets/${id}${suffix}`);
+    const response = await anon.request.get(`${apiBase}/v1/sheets/${id}${suffix}`);
     expect(response.status()).toBe(403);
     expect((await response.json()).error.code).toBe("email_required");
   }

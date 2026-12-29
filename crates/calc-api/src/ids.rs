@@ -6,9 +6,7 @@ const ALPHABET: &[u8] = b"abcdefghijkmnopqrstuvwxyz23456789";
 
 fn short(prefix: &str) -> String {
     let mut rng = rand::rng();
-    let body: String = (0..12 - prefix.len())
-        .map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char)
-        .collect();
+    let body: String = (0..12 - prefix.len()).map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char).collect();
     format!("{prefix}{body}")
 }
 
@@ -35,7 +33,5 @@ pub fn main_line(sheet: &str) -> String {
 
 /// Whether text could be an id of ours (so a bad id is a 404, never a query on junk).
 pub fn looks_like_id(s: &str) -> bool {
-    s.len() == 12
-        && s.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    s.len() == 12 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }

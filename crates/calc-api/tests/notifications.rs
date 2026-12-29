@@ -20,7 +20,7 @@ struct Ting {
 impl Ting {
     async fn start(&self) -> String {
         let router = Router::new()
-            .route("/{*path}", post(call))
+            .route("/v1/{*path}", post(call))
             .with_state(self.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -87,7 +87,7 @@ async fn notifications_require_explicit_consent_and_use_only_the_verified_recipi
     let h = support::Harness::start_with_ting(Some(ting.start().await)).await;
     let ada = h.carbon("c:ada", "Ada");
     let bob = h.carbon("c:bob", "Bob");
-    let path = "/me/notifications";
+    let path = "/v1/me/notifications";
     assert_eq!(h.get_anon(path).await.0, StatusCode::UNAUTHORIZED);
     assert!(ting.calls.lock().unwrap().is_empty());
 
@@ -175,7 +175,7 @@ async fn someone_who_switched_calc_off_in_ting_is_told_where_to_allow_it_again()
     let ting = Ting::default();
     let h = support::Harness::start_with_ting(Some(ting.start().await)).await;
     let ada = h.carbon("c:ada", "Ada");
-    let path = "/me/notifications";
+    let path = "/v1/me/notifications";
     assert_eq!(h.post(&ada, path, json!({})).await.0, StatusCode::OK);
     let switch = |off: bool| {
         let mut grants = ting.grants.lock().unwrap();
@@ -206,8 +206,8 @@ async fn notification_status_and_enable_fail_closed_when_ting_is_unavailable() {
     let ada = h.carbon("c:ada", "Ada");
     *ting.fail.lock().unwrap() = true;
     for (status, body) in [
-        h.get(&ada, "/me/notifications").await,
-        h.post(&ada, "/me/notifications", json!({})).await,
+        h.get(&ada, "/v1/me/notifications").await,
+        h.post(&ada, "/v1/me/notifications", json!({})).await,
     ] {
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(body["error"]["code"], "unavailable");
@@ -217,7 +217,7 @@ async fn notification_status_and_enable_fail_closed_when_ting_is_unavailable() {
     let unconfigured = support::Harness::start().await;
     let ada = unconfigured.carbon("c:ada", "Ada");
     assert_eq!(
-        unconfigured.get(&ada, "/me/notifications").await.0,
+        unconfigured.get(&ada, "/v1/me/notifications").await.0,
         StatusCode::SERVICE_UNAVAILABLE
     );
     assert!(unconfigured.accounts.proof_requests().is_empty());

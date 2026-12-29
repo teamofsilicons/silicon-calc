@@ -1,16 +1,16 @@
 //! Optional public-link email collection. An entered address is a claim, never authentication.
 use crate::{
+    perms::{self, SheetRow},
     auth::{Caller, MaybeCaller},
     error::{ApiError, ApiResult, JsonBody},
-    perms::{self, SheetRow},
     state::AppState,
 };
 use axum::{
     Json, Router,
+    routing::{get, post},
     extract::DefaultBodyLimit,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
-    routing::{get, post},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -36,10 +36,7 @@ fn normalize_email(value: &str) -> ApiResult<String> {
                 && !domain.contains('@')
         });
     if !valid {
-        return Err(ApiError::invalid_field(
-            "email",
-            "Enter a valid email address.",
-        ));
+        return Err(ApiError::invalid_field("email", "Enter a valid email address."));
     }
     Ok(value)
 }
@@ -48,19 +45,10 @@ fn hash(value: &str) -> String {
 }
 async fn account_email(state: &AppState, caller: &Caller) -> ApiResult<Option<String>> {
     // Only an Accounts-provided email can be labelled as an account email.
-    let email: Option<String> =
-        sqlx::query_scalar("select email::text from known_accounts where uuid=$1")
-            .bind(caller.uuid)
-            .fetch_optional(&state.db)
-            .await?
-            .flatten();
-    if let Some(email) = email.filter(|e| !e.is_empty()) {
-        return Ok(Some(email.to_lowercase()));
-    }
-    let app = state.accounts.client().as_app(
-        state.accounts.app_id().to_owned(),
-        state.accounts.app_secret().to_owned(),
-    );
+    let email: Option<String> = sqlx::query_scalar("select email::text from known_accounts where uuid=$1")
+        .bind(caller.uuid).fetch_optional(&state.db).await?.flatten();
+    if let Some(email) = email.filter(|e| !e.is_empty()) { return Ok(Some(email.to_lowercase())); }
+    let app = state.accounts.client().as_app(state.accounts.app_id().to_owned(), state.accounts.app_secret().to_owned());
     if let Ok(info) = app.userinfo(&caller.token).await {
         if let Some(email) = info.account.email.filter(|e| !e.is_empty()) {
             // Do not put unverified/entered emails in known_accounts: that table also accepts invitations.
@@ -94,7 +82,10 @@ pub async fn ensure(
     headers: &HeaderMap,
     log: bool,
 ) -> ApiResult<()> {
-    if !doc.require_email || !doc.public_enabled || caller.is_some_and(|c| c.uuid == doc.owner) {
+    if !doc.require_email
+        || !doc.public_enabled
+        || caller.is_some_and(|c| c.uuid == doc.owner)
+    {
         return Ok(());
     }
     if let Some(caller) = caller {
@@ -126,59 +117,26 @@ pub async fn ensure(
 }
 
 /// Applied by both auth extractors, including downloads, copies and historical versions.
-pub async fn guard(
-    state: &AppState,
-    caller: Option<&Caller>,
-    path: &str,
-    headers: &HeaderMap,
-    method: &axum::http::Method,
-) -> ApiResult<()> {
-    let path = path.strip_prefix("/").unwrap_or(path);
+pub async fn guard(state: &AppState, caller: Option<&Caller>, path: &str, headers: &HeaderMap, method: &axum::http::Method) -> ApiResult<()> {
+    let path = path.strip_prefix("/v1").unwrap_or(path);
     let parts: Vec<_> = path.trim_matches('/').split('/').collect();
-    if parts.len() < 2 || parts[0] != "sheets" || parts[1] == "import" {
-        return Ok(());
-    }
-    if parts[1].contains('%') {
-        return Err(ApiError::invalid_field(
-            "sheet",
-            "Use the unencoded sheet identifier.",
-        ));
-    }
+    if parts.len() < 2 || parts[0] != "sheets" || parts[1] == "import" { return Ok(()); }
+    if parts[1].contains('%') { return Err(ApiError::invalid_field("sheet", "Use the unencoded sheet identifier.")); }
     let access = perms::sheet_access(state, caller, parts[1]).await?;
     crate::tab_scope::guard(&access, &parts[2..], method)?;
-    if parts
-        .get(2)
-        .is_some_and(|p| matches!(*p, "visits" | "viewers" | "public" | "sharing"))
-    {
-        return Ok(());
-    }
-    ensure(
-        state,
-        caller,
-        &access.sheet,
-        headers,
-        method == axum::http::Method::GET,
-    )
-    .await
+    if parts.get(2).is_some_and(|p| matches!(*p, "visits" | "viewers" | "public" | "sharing")) { return Ok(()); }
+    ensure(state, caller, &access.sheet, headers, method == axum::http::Method::GET).await
 }
 
 /// Rechecked on live events so changing the public-link policy also closes existing streams.
-pub async fn live_access(
-    state: &AppState,
-    caller: Option<&Caller>,
-    id: &str,
-    headers: &HeaderMap,
-) -> ApiResult<()> {
+pub async fn live_access(state: &AppState, caller: Option<&Caller>, id: &str, headers: &HeaderMap) -> ApiResult<()> {
     let access = perms::sheet_access(state, caller, id).await?;
     ensure(state, caller, &access.sheet, headers, false).await
 }
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route(
-            "/sheets/{sheet}/visits",
-            post(visit).layer(DefaultBodyLimit::max(1024)),
-        )
+        .route("/sheets/{sheet}/visits", post(visit).layer(DefaultBodyLimit::max(1024)))
         .route("/sheets/{sheet}/viewers", get(list))
 }
 #[derive(Deserialize)]
@@ -196,8 +154,7 @@ pub async fn visit(
     let doc = access.sheet;
     if !doc.require_email || !doc.public_enabled || access.in_trash {
         return Err(ApiError::conflict(
-            "This file isn't collecting viewer emails.",
-            "Open the file again.",
+            "This file isn't collecting viewer emails.", "Open the file again.",
         ));
     }
     if caller
@@ -215,11 +172,7 @@ pub async fn visit(
         }
     }
     let email = normalize_email(&body.email)?;
-    let token = format!(
-        "{}{}",
-        uuid::Uuid::new_v4().simple(),
-        uuid::Uuid::new_v4().simple()
-    );
+    let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
     sqlx::query("delete from sheet_view_grants where sheet_id=$1 and expires_at < now()")
         .bind(&id)
         .execute(&state.db)
@@ -248,12 +201,7 @@ pub async fn list(
     Query(query): Query<ListQuery>,
 ) -> ApiResult<Json<Value>> {
     let access = perms::sheet_access(&state, Some(&caller), &id).await?;
-    if access.sheet.owner != caller.uuid {
-        return Err(ApiError::not_allowed(
-            "Only the owner can see viewers.",
-            "Ask the file owner.",
-        ));
-    }
+    if access.sheet.owner != caller.uuid { return Err(ApiError::not_allowed("Only the owner can see viewers.", "Ask the file owner.")); }
     let offset = query.offset.clamp(0, 1_000_000);
     let rows: Vec<(String, Option<uuid::Uuid>, String, time::OffsetDateTime, time::OffsetDateTime)> = sqlx::query_as("select email, account_uuid, email_source, first_viewed_at, last_viewed_at from sheet_viewers where sheet_id=$1 order by last_viewed_at desc, viewer_key limit 50 offset $2")
         .bind(&id).bind(offset).fetch_all(&state.db).await?;

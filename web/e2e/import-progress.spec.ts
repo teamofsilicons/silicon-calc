@@ -12,9 +12,9 @@ async function throttle(context: BrowserContext, page: Page, rate: number) {
 async function cleanup(context: BrowserContext, names: string[]) {
   await context.setOffline(false);
   const jobs = await imports(context).catch(() => []);
-  for (const job of jobs) if (names.includes(job.request.filename)) await context.request.delete(`/api/imports/${job.id}`, { headers: sameOrigin() }).catch(() => undefined);
+  for (const job of jobs) if (names.includes(job.request.filename)) await context.request.delete(`/api/v1/imports/${job.id}`, { headers: sameOrigin() }).catch(() => undefined);
 }
-async function imports(context: BrowserContext) { return (await (await context.request.get("/api/imports")).json()).imports as { id: string; request: { filename: string }; state: string; updated_at: number; uploaded: number; chunks: number[]; result?: { sheet: string; tabs: number[] } }[]; }
+async function imports(context: BrowserContext) { return (await (await context.request.get("/api/v1/imports")).json()).imports as { id: string; request: { filename: string }; state: string; updated_at: number; uploaded: number; chunks: number[]; result?: { sheet: string; tabs: number[] } }[]; }
 
 test("only active and recently finished imports appear, including after reload", async ({ browser }) => {
   const context = await accountsSession(browser, "friend", { reducedMotion: "reduce" });
@@ -55,7 +55,7 @@ test("imports survive navigation, refresh, and closing the uploading tab without
   let page = await context.newPage();
   const errors = watchErrors(page);
   await signIn(page, runAccounts().carbon.email);
-  const existing = await (await page.request.post("/api/sheets", { headers: sameOrigin(), data: { title: "Work during import" } })).json();
+  const existing = await (await page.request.post("/api/v1/sheets", { headers: sameOrigin(), data: { title: "Work during import" } })).json();
   await page.reload();
   let network = await throttle(context, page, 256 * 1024);
   const name = "persistent-progress.csv";
@@ -88,7 +88,7 @@ test("imports survive navigation, refresh, and closing the uploading tab without
     await expect(panel.locator(`[aria-label="${name}"]`).getByRole("link", { name: "Open sheet" })).toBeVisible({ timeout: 45_000 });
     await expect(page).toHaveURL(new RegExp(`/s/${existing.id}$`));
     const done = (await imports(context)).find(job => job.request.filename === name)!;
-    const cells = await (await page.request.get(`/api/sheets/${done.result!.sheet}/tabs/${done.result!.tabs[0]}/cells?range=A1:B3&format=values`)).json();
+    const cells = await (await page.request.get(`/api/v1/sheets/${done.result!.sheet}/tabs/${done.result!.tabs[0]}/cells?range=A1:B3&format=values`)).json();
     expect(cells.values).toEqual([["item", "value"], ["First", 12], ["Second", 24]]);
     // Reopening the page must discover the same receipt rather than create another sheet.
     await page.reload();
@@ -117,7 +117,7 @@ test("a lost connection resumes automatically and server processing survives clo
     await started;
     const job = (await imports(context)).find(job => job.request.filename === name)!;
     await page.close();
-    await expect.poll(async () => (await (await context.request.get(`/api/imports/${job.id}`)).json()).state).toBe("completed");
+    await expect.poll(async () => (await (await context.request.get(`/api/v1/imports/${job.id}`)).json()).state).toBe("completed");
     page = await context.newPage();
     await page.goto("/sheets");
     panel = page.getByRole("region", { name: "Import progress" });
@@ -151,7 +151,7 @@ test("one failed file does not block other imports, editing, or additional queue
     await expect(failed.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
     await page.locator('input[type="file"]').first().setInputFiles(csv("another.csv"));
     await expect(page.getByRole("tab", { name: "another", exact: true })).toBeVisible();
-    for (const job of await imports(context)) if (["kept.csv", "broken.xlsx", "after-error.csv", "another.csv"].includes(job.request.filename)) await page.request.delete(`/api/imports/${job.id}`, { headers: sameOrigin() });
+    for (const job of await imports(context)) if (["kept.csv", "broken.xlsx", "after-error.csv", "another.csv"].includes(job.request.filename)) await page.request.delete(`/api/v1/imports/${job.id}`, { headers: sameOrigin() });
   } finally { await cleanup(context, ["kept.csv", "broken.xlsx", "after-error.csv", "another.csv"]); await context.close(); }
 });
 
