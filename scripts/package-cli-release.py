@@ -124,6 +124,17 @@ def check_build(source, target, version, fingerprint):
     return binary, receipt
 
 
+def pack(stage, archive):
+    """The same archive without the `silicon-apps` program. Windows has no executable bit, so the mode is written here."""
+    with tarfile.open(archive, "x:gz") as package:
+        for path in sorted(p for p in stage.rglob("*") if p.is_file()):
+            name = path.relative_to(stage).as_posix()
+            entry = tarfile.TarInfo(name)
+            entry.size, entry.mode = path.stat().st_size, 0o755 if name.startswith("bin/") else 0o644
+            with path.open("rb") as stream:
+                package.addfile(entry, stream)
+
+
 def package_target(source, target, output, version, fingerprint, apps):
     binary, build = check_build(source, target, version, fingerprint)
     manifest = (f"schema_version: 1\napp_id: calc\nversion: {version}\ncommand: calc\n"
@@ -137,11 +148,15 @@ def package_target(source, target, output, version, fingerprint, apps):
             (stage / "bin").mkdir()
             shutil.copyfile(binary, stage / "bin" / binary.name)
             (stage / "bin" / binary.name).chmod(0o755)
-            (stage / "apps.yaml").write_text(manifest)
-            run([apps, "validate", str(stage)])
-            run([apps, "pack", str(stage), "--output", str(archive)])
+            (stage / "apps.yaml").write_bytes(manifest.encode())
+            if apps:
+                run([apps, "validate", str(stage)])
+                run([apps, "pack", str(stage), "--output", str(archive)])
+            else:
+                pack(stage, archive)
     verify_archive(archive, target, build["binarySha256"], manifest)
-    run([apps, "validate", str(archive)])
+    if apps:
+        run([apps, "validate", str(archive)])
     receipt = {**build, "archive": str(archive), "archiveSha256": sha256(archive),
                "archiveBytes": archive.stat().st_size, "validation": "local-package-only"}
     (output / f"{archive.name}.sha256").write_text(f"{receipt['archiveSha256']}  {archive.name}\n")
@@ -165,6 +180,7 @@ def main():
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--target", action="append", choices=TARGETS, help="Explicit partial package set; default requires all four targets")
     parser.add_argument("--apps", default="silicon-apps")
+    parser.add_argument("--without-apps", action="store_true", help="Pack without the silicon-apps program, as GitHub does; Silicon Apps checks the package when it is uploaded")
     args = parser.parse_args()
     targets = args.target or list(REQUIRED)
     if len(targets) != len(set(targets)):
@@ -177,7 +193,7 @@ def main():
         check_build(args.binaries_dir / target, target, version, fingerprint)
     if (output / "release-manifest.json").exists():
         raise ValueError("Refusing to overwrite release-manifest.json")
-    receipts = [package_target(args.binaries_dir / target, target, output, version, fingerprint, args.apps) for target in targets]
+    receipts = [package_target(args.binaries_dir / target, target, output, version, fingerprint, None if args.without_apps else args.apps) for target in targets]
     if source_fingerprint() != fingerprint:
         raise ValueError("CLI source changed while packaging; release is not frozen")
     manifest = {"appId": "calc", "version": version, "sourceFingerprint": fingerprint,
