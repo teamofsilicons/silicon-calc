@@ -157,8 +157,13 @@ async fn completion_receipt_and_tab_changes_roll_back_together() {
     sqlx::raw_sql("create function fail_import_receipt() returns trigger language plpgsql as $$ begin if new.state='completed' then raise exception 'simulated transaction failure'; end if; return new; end $$; create trigger fail_receipt before update on import_jobs for each row execute function fail_import_receipt();").execute(&h.state.db).await.unwrap();
     lock.end().await;
     calc_api::imports::work_once(&h.state).await.unwrap();
-    let queued = wait(&h, &a, &id, "queued").await;
-    assert!(queued["error"].is_object());
+    // It is queued before the first try too. Only the error says that the try is over.
+    let mut tries = 0;
+    while !wait(&h, &a, &id, "queued").await["error"].is_object() {
+        tries += 1;
+        assert!(tries < 200, "the failed try left no error");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     let (_, tabs) = h.get(&a, &format!("/v1/sheets/{sheet}/tabs")).await;
     assert_eq!(tabs["tabs"].as_array().unwrap().len(), 1);
     sqlx::raw_sql("drop trigger fail_receipt on import_jobs; drop function fail_import_receipt(); update import_jobs set next_attempt_at=now();").execute(&h.state.db).await.unwrap();
