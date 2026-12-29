@@ -664,9 +664,7 @@ def live(t, kind):
     late = t.stream(ada, f"{line}/events?since=99999")
     t.same("a version it doesn't know", (late.wait("reset") or {}).get("version"), version)
     late.close()
-    byurl = t.stream(None, f"{line}/events?access_token={ada.token}")
-    t.that("a sign-in in the address works here", byurl.wait("presence") is not None, byurl.seen)
-    byurl.close()
+    t.stream(None, f"{line}/events?access_token={ada.token}", status=401)
 
     t.stream(None, f"{line}/events", status=401)
     t.stream(eve, f"{line}/events", status=404, case=OTHER)

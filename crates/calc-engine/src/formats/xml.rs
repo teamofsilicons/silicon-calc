@@ -110,7 +110,11 @@ pub(crate) fn reader<R: BufRead>(r: R) -> Reader<R> {
 
 /// Reads everything up to the end of the element just started (`depth` 1), collecting its text, skipping the
 /// text of children named in `skip` (like phonetic runs).
-pub(crate) fn read_text<R: BufRead>(reader: &mut Reader<R>, buf: &mut Vec<u8>, skip: &[&[u8]]) -> String {
+pub(crate) fn read_text<R: BufRead>(
+    reader: &mut Reader<R>,
+    buf: &mut Vec<u8>,
+    skip: &[&[u8]],
+) -> String {
     let mut out = String::new();
     let mut depth = 1usize;
     let mut skipping = 0usize;
@@ -129,9 +133,7 @@ pub(crate) fn read_text<R: BufRead>(reader: &mut Reader<R>, buf: &mut Vec<u8>, s
             }
             Event::End(_) => {
                 depth -= 1;
-                if skipping > 0 {
-                    skipping -= 1;
-                }
+                skipping = skipping.saturating_sub(1);
                 if depth == 0 {
                     break;
                 }
@@ -166,33 +168,6 @@ pub(crate) fn skip_element<R: BufRead>(reader: &mut Reader<R>, buf: &mut Vec<u8>
     }
 }
 
-/// Text made safe for XML content and attribute values. Characters XML can't hold are dropped; line breaks and
-/// tabs in attributes are written as character references so they survive.
-#[cfg(any(test, feature = "formats-wip"))]
-pub(crate) fn escape(s: &str) -> Cow<'_, str> {
-    if !s.bytes().any(|b| matches!(b, b'&' | b'<' | b'>' | b'"' | b'\'' | b'\n' | b'\r' | b'\t') || b < 0x20)
-        && !s.contains(['\u{FFFE}', '\u{FFFF}'])
-    {
-        return Cow::Borrowed(s);
-    }
-    let mut out = String::with_capacity(s.len() + 16);
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            '\n' => out.push_str("&#10;"),
-            '\r' => out.push_str("&#13;"),
-            '\t' => out.push_str("&#9;"),
-            c if (c as u32) < 0x20 || c == '\u{FFFE}' || c == '\u{FFFF}' => {}
-            c => out.push(c),
-        }
-    }
-    Cow::Owned(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,7 +188,5 @@ mod tests {
         }
         let t = read_text(&mut r, &mut buf, &[b"rPh"]);
         assert_eq!(t, "a & b A\nc");
-        assert_eq!(escape("a<b>&\"x\"\n"), "a&lt;b&gt;&amp;&quot;x&quot;&#10;");
-        assert_eq!(escape("plain"), "plain");
     }
 }

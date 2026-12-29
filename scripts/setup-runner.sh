@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds Python for the trusted file converters: a virtual environment at .dev/runner-venv with exactly the packages in
-# runner/requirements.txt (pandas, numpy, pyarrow, duckdb, numbers-parser, xlwt).
+# runner/requirements.txt (numbers-parser and xlwt).
 #
 #   scripts/setup-runner.sh            # create or update it
 #   scripts/setup-runner.sh --fresh    # throw the old one away first
@@ -39,13 +39,9 @@ echo "setup-runner: installing runner/requirements.txt"
 
 # Check the converter environment so missing dependencies are reported during setup.
 "$venv/bin/python" -I -B - <<'PY'
-import importlib, sys
-mods = ["pandas", "numpy", "pyarrow", "pyarrow.parquet", "duckdb", "numbers_parser", "xlwt"]
-for m in mods:
-    importlib.import_module(m)
-import pandas, numpy, pyarrow, duckdb, numbers_parser
-print(f"setup-runner: Python {sys.version.split()[0]}, pandas {pandas.__version__}, numpy {numpy.__version__}, "
-      f"pyarrow {pyarrow.__version__}, duckdb {duckdb.__version__}, numbers-parser {numbers_parser.__version__}")
+import sys
+import numbers_parser, xlwt
+print(f"setup-runner: Python {sys.version.split()[0]}, numbers-parser {numbers_parser.__version__}, xlwt {xlwt.__VERSION__}")
 PY
 
 echo "setup-runner: ready. CALC_RUNNER_PYTHON=$venv/bin/python"

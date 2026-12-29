@@ -56,3 +56,6 @@ base64.workspace = true
 [dev-dependencies]
 zip.workspace = true
 ed25519-dalek = "3"
+
+[lints]
+workspace = true

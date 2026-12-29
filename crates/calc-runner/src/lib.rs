@@ -72,7 +72,7 @@ pub struct Limits {
     pub output_bytes: usize,
     /// The most cells a result kept whole (written into a tab) may have.
     pub result_cells: u64,
-    /// Threads DuckDB (and numpy, pyarrow) may use.
+    /// Threads DuckDB may use.
     pub threads: usize,
     /// The most bytes a converter may keep in its scratch folder.
     pub scratch_bytes: u64,
@@ -95,8 +95,8 @@ impl Default for Limits {
 /// How the runner is set up.
 #[derive(Clone, Debug)]
 pub struct RunnerConfig {
-    /// The Python with pandas, numpy, pyarrow, duckdb, numbers-parser and xlwt (`scripts/setup-runner.sh` makes
-    /// one at `.dev/runner-venv`).
+    /// The Python with numbers-parser and xlwt (`scripts/setup-runner.sh` makes one at
+    /// `.dev/runner-venv`).
     pub python: PathBuf,
     pub sandbox: SandboxMode,
     /// Where each run gets its scratch folder (default: the system's temporary folder).
