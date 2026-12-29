@@ -157,6 +157,42 @@ fn parquet_xls_and_numbers_round_trip_values() {
     }
 }
 #[test]
+fn parquet_keeps_empty_cells() {
+    use calc_engine::ops::CellWrite;
+    let runner = runner();
+    let mut wb = workbook();
+    let id = wb.tabs[0].id;
+    let cell = |input: &str| CellWrite {
+        input: Some(input.into()),
+        ..Default::default()
+    };
+    // The fifth row has no amount.
+    let writes = vec![
+        (4, 0, cell("west")),
+        (5, 0, cell("north")),
+        (5, 1, cell("7")),
+    ];
+    let op = wb.prepare_writes(id, writes).unwrap();
+    wb.apply(
+        &op,
+        &Actor {
+            account: "test",
+            at: 2,
+        },
+    )
+    .unwrap();
+    let bytes = runner
+        .export_file(&wb, Format::Parquet, &ExportOptions::default())
+        .unwrap();
+    let imported = runner
+        .import_file(Format::Parquet, &bytes, &ImportOptions::default())
+        .unwrap();
+    let columns = &imported.tabs[0].1.columns;
+    assert_eq!(columns[0].values[4], Value::text("west"));
+    assert_eq!(columns[1].values[4], Value::Empty);
+    assert_eq!(columns[1].values[5], Value::Number(7.));
+}
+#[test]
 fn ods_and_pdf_use_real_office_conversion() {
     let runner = runner();
     let wb = workbook();

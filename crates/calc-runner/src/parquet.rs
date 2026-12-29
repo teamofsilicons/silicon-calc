@@ -29,7 +29,8 @@ struct Options {
 /// The process inside the box: reads the file in the current folder and leaves its columns there.
 pub fn read_parquet() -> std::io::Result<()> {
     let found = read();
-    let bytes = rmp_serde::to_vec(&found).map_err(std::io::Error::other)?;
+    // With names. Without them an empty value can be written, but not read again.
+    let bytes = rmp_serde::to_vec_named(&found).map_err(std::io::Error::other)?;
     std::fs::write(OUTPUT, bytes)
 }
 
