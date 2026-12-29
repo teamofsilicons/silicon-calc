@@ -1,6 +1,6 @@
 # runner: the file converters' programs
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 Three fixed files used by the [calc-runner](../crates/calc-runner/README.md) crate, which starts them in a sandbox:
 
@@ -23,9 +23,9 @@ interpreter and system libraries and write only their private scratch directory.
 `CALC_CODE_TIMEOUT_SECONDS` and `CALC_CODE_SANDBOX` now apply only to these conversions.
 `CALC_CODE_SANDBOX=off` disables converter confinement and is for local development only.
 
-Parquet uses bundled DuckDB with a new in-memory database per conversion. Queries and file paths are
-constructed internally, automatic extensions are disabled, and no database cache is shared across
-conversions. The tab's first row supplies column names.
+Parquet uses bundled DuckDB with a new in-memory database per conversion. Files are written in the service's own process.
+To read one, the service starts its own program again as `calc-api read-parquet` in the same sandbox as the Python
+converters: it reaches only its scratch folder, and no network. Automatic extensions are disabled. The tab's first row supplies column names.
 
 LibreOffice is required for XLS, ODS and PDF exports and XLS and ODS imports. Install the native app on
 macOS or `libreoffice` on Linux, or set `CALC_RUNNER_LIBREOFFICE` to the `soffice` executable.

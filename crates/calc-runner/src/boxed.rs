@@ -53,8 +53,8 @@ mod linux {
 
     fn unavailable(error: &Error) -> RunError {
         RunError::unavailable(
-            format!("XLS, ODS, PDF and Numbers files can't be converted here: {error}."),
-            "Use XLSX, CSV, TSV, JSON or Parquet.",
+            format!("XLS, ODS, PDF, Numbers and Parquet files can't be opened here: {error}."),
+            "Use XLSX, CSV, TSV or JSON.",
         )
     }
 
@@ -79,6 +79,7 @@ mod linux {
         read.extend(spawn.read.iter().chain(&spawn.exec).cloned());
         // LibreOffice reserves far more memory than it uses and starts short-lived helpers, so only what they all really use
         // together counts. Python starts nothing, so its limit is what it may reserve.
+        // DuckDB starts nothing either, but reserves more than it uses.
         // `memory_limit` in deploy/pod.yaml must leave room for the server beside LibreOffice.
         let largest = if spawn.desktop_converter {
             1280 << 20
@@ -91,7 +92,7 @@ mod linux {
         } else {
             Limits {
                 processes: 1,
-                memory: most,
+                memory: if spawn.address_space { most } else { 16 << 30 },
                 ..Limits::default()
             }
         };

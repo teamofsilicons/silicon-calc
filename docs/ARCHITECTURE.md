@@ -9,7 +9,7 @@
 | `crates/calc-engine` | The spreadsheet itself, no I/O: workbook model, cell storage, formulas (parser, evaluator, functions, recalculation), number formats, operations and their inverses, diff and three-way merge, snapshots, CSV/TSV/JSON/XLSX codecs and the legacy XLS reader. |
 | `crates/calc-api` | The service (`calc-api` binary): Postgres, blob storage, Silicon Accounts sign-in, sharing, comments, versions, copies, live editing over SSE, command result and conversion routes, Ting. |
 | `crates/confine` | The box around LibreOffice and Python in containers. The same code as in Silicon Write. |
-| `crates/calc-runner` | Trusted Parquet conversions through DuckDB, sandboxed file converters, LibreOffice and optional native Numbers conversion. |
+| `crates/calc-runner` | Parquet through DuckDB, sandboxed file converters, LibreOffice and optional native Numbers conversion. |
 | `crates/silicon-calc-client` | The Rust client for the service's HTTP API (used by the CLI and tests). |
 | `crates/calc-cli` | The `calc` command line. |
 | `runner/` | Fixed file conversion programs and their Python requirements. |
@@ -113,8 +113,9 @@ imports currently read the uploaded bytes into memory and exports build the outp
 response. The synchronous import endpoint records an import operation at version 1. Durable imports create a new workbook at version 0, or record one import operation when adding tabs to an existing line. Imported cell notes become anchored
 comment threads, retaining the file author's name in the comment text.
 
-CSV, TSV, JSON and XLSX use engine codecs. Parquet uses a fresh in-process DuckDB database per conversion,
-with internally generated queries and paths; no database is shared between conversions. XLS and ODS imports convert to XLSX through
+CSV, TSV, JSON and XLSX use engine codecs. Parquet uses a fresh DuckDB database per conversion,
+with internally generated queries and paths; no database is shared between conversions. Files are written in the service's
+process and read in a second one, in the converters' sandbox (`calc-api read-parquet`). XLS and ODS imports convert to XLSX through
 LibreOffice; XLS, ODS and PDF exports convert from engine-produced XLSX. LibreOffice uses a fresh profile,
 disabled macros and link updates, OS sandboxing and runner resource limits. Its trusted converter profile
 allows local UNIX IPC; IP network access remains denied.

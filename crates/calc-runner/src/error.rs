@@ -1,7 +1,7 @@
 //! What can go wrong converting a file, in words for the Carbon or Silicon who asked.
 
 /// Why a run (or a conversion) failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum RunErrorKind {
     /// The file cannot be read or written in the requested format.
     Failed,
@@ -18,7 +18,7 @@ pub enum RunErrorKind {
 }
 
 /// A failed run: what happened and why (`message`), what to do (`hint`), and what the converter printed.
-#[derive(Clone, Debug, thiserror::Error)]
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, thiserror::Error)]
 #[error("{message}")]
 pub struct RunError {
     pub kind: RunErrorKind,
